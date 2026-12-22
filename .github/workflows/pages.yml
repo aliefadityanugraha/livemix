@@ -16,7 +16,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: pages
+  group: "pages"
   cancel-in-progress: true
 
 jobs:
@@ -26,17 +26,38 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-    - uses: actions/checkout@v6
-    - name: Assemble the site
-      run: |
-        mkdir _site
-        cp -r docs/site/. _site/
-        cp -r docs/screenshots _site/screenshots
-        cp app/assets/livemix-icon.png _site/icon.png
-        touch _site/.nojekyll
-    - uses: actions/configure-pages@v5
-    - uses: actions/upload-pages-artifact@v3
-      with:
-        path: _site
-    - id: deployment
-      uses: actions/deploy-pages@v4
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Assemble the site
+        run: |
+          rm -rf _site
+          mkdir -p _site
+
+          # Salin seluruh isi docs/site ke root _site
+          cp -r docs/site/. _site/
+
+          # Salin folder screenshots jika ada (mencegah error jika folder kosong/belum dibuat)
+          if [ -d "docs/screenshots" ]; then
+            cp -r docs/screenshots _site/screenshots
+          fi
+
+          # Salin file icon jika ada
+          if [ -f "app/assets/livemix-icon.png" ]; then
+            cp app/assets/livemix-icon.png _site/icon.png
+          fi
+
+          # Nonaktifkan pemrosesan Jekyll agar file/folder berawalan underscore tidak diabaikan
+          touch _site/.nojekyll
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
