@@ -127,6 +127,7 @@ pub(crate) fn inputs_panel(ctx: &egui::Context, s: &mut Switcher, t: f64) {
                 let cr = ui.style().visuals.widgets.inactive.corner_radius;
                 let square = |ui: &mut egui::Ui, col: Color32, sel: bool, tip: String| -> bool {
                     let (r, resp) = ui.allocate_exact_size(Vec2::new(28.0, 24.0), Sense::click());
+                    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
                     ui.painter().rect_filled(r, cr, col);
                     if sel {
                         ui.painter().rect_stroke(r.shrink(1.0), cr, Stroke::new(2.0_f32, Color32::WHITE), egui::StrokeKind::Inside);
@@ -237,13 +238,15 @@ pub(crate) fn inputs_panel(ctx: &egui::Context, s: &mut Switcher, t: f64) {
                         }
                         None => {
                             let r = egui::Rect::from_min_size(r.min, Vec2::new(tile_w, tile_h));
-                            let resp = ui.interact(r, egui::Id::new("add-input-tile"), Sense::click());
+                            let resp = ui.interact(r, egui::Id::new("add-input-tile"), Sense::click())
+                                .on_hover_cursor(egui::CursorIcon::PointingHand);
                             let p = ui.painter();
                             let cr = ui.style().visuals.widgets.inactive.corner_radius;
                             if resp.hovered() {
-                                p.rect_filled(r.shrink(2.0), cr, Color32::from_white_alpha(12));
+                                p.rect_filled(r.shrink(2.0), cr, Color32::from_white_alpha(18));
                             }
-                            p.rect_stroke(r.shrink(2.0), cr, Stroke::new(1.0_f32, EDGE), egui::StrokeKind::Inside);
+                            let stroke_col = if resp.hovered() { Color32::from_white_alpha(120) } else { EDGE };
+                            p.rect_stroke(r.shrink(2.0), cr, Stroke::new(1.0_f32, stroke_col), egui::StrokeKind::Inside);
                             p.text(r.center() - Vec2::new(0.0, 8.0), egui::Align2::CENTER_CENTER, "+", egui::FontId::proportional(30.0), TEXT_DIM);
                             p.text(r.center() + Vec2::new(0.0, 18.0), egui::Align2::CENTER_CENTER, tr(ui, "Add Input"), egui::FontId::proportional(12.0), TEXT_DIM);
                             if resp.clicked() {
@@ -303,11 +306,12 @@ pub(crate) fn tile_btn(ui: &mut egui::Ui, text: &str, w: f32, active: bool, enab
         .stroke(Stroke::NONE)
         .corner_radius(0)
         .min_size(Vec2::new(w, TILE_ROW));
-    ui.add_enabled_ui(enabled, |ui| {
+    let resp = ui.add_enabled_ui(enabled, |ui| {
         ui.spacing_mut().button_padding.x = ui.spacing().button_padding.x.min(2.0);
         ui.spacing_mut().button_padding.y = 1.0;
         ui.add_sized([w, TILE_ROW], b)
-    }).inner
+    }).inner;
+    if enabled { resp.on_hover_cursor(egui::CursorIcon::PointingHand) } else { resp }
 }
 
 pub(crate) fn tile(ui: &mut egui::Ui, s: &mut Switcher, id: u32, number: usize, t: f64) {
@@ -339,6 +343,8 @@ pub(crate) fn tile(ui: &mut egui::Ui, s: &mut Switcher, id: u32, number: usize, 
         // Header bar: green when on Output, orange when in Preview (as in the original).
         let hsize = if shrunk { Vec2::new(TILE_HEADER, tile_h) } else { Vec2::new(tile_w, TILE_HEADER) };
         let (hr, header) = ui.allocate_exact_size(hsize, Sense::click_and_drag());
+        let header_dragged = header.dragged();
+        let header = header.on_hover_cursor(if header_dragged { egui::CursorIcon::Grabbing } else { egui::CursorIcon::PointingHand });
         // Dragging the title bar carries the input (dropped on another input in inputs_panel).
         header.dnd_set_drag_payload(id);
         let hcol = if is_out { s.cfg.output_colour } else if is_prev { s.cfg.preview_colour } else { BTN };
@@ -348,6 +354,7 @@ pub(crate) fn tile(ui: &mut egui::Ui, s: &mut Switcher, id: u32, number: usize, 
             Vec2::splat(TILE_HEADER),
         );
         let close = ui.interact(close_rect, ui.id().with(("input-close", id)), Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
             .on_hover_text("Close this Input");
         let p = ui.painter();
         p.rect_filled(hr, 0.0, hcol);
@@ -494,6 +501,7 @@ pub(crate) fn tile(ui: &mut egui::Ui, s: &mut Switcher, id: u32, number: usize, 
         let tw = pic_w;
         let th = pic_h;
         let (r, resp) = ui.allocate_exact_size(Vec2::new(tw, th), Sense::click());
+        let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
         let painter = ui.painter_at(r);
         if let Some(inp) = s.input(id) {
             if inp.kind.transparent() {

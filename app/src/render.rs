@@ -278,6 +278,9 @@ fn draw_raw(p: &Painter, r: Rect, inp: &Input, a: f32, t: f64, cue: Cue) {
         }
         Kind::Blank | Kind::Mix { .. } => {}
         Kind::Bars => {
+            // Broadcast-style engineering test card (SMPTE bars, grayscale ramp, PLUGE,
+            // center reticle, live timecode and safe-frame brackets).
+            let stroke_w = (h * 0.004).max(1.0);
             let cols = [
                 Color32::from_rgb(191, 191, 191),
                 Color32::from_rgb(191, 191, 0),
@@ -288,19 +291,114 @@ fn draw_raw(p: &Painter, r: Rect, inp: &Input, a: f32, t: f64, cue: Cue) {
                 Color32::from_rgb(0, 0, 191),
             ];
             let bw = w / 7.0;
+            // Top 62%: SMPTE 75% colour bars
+            let y1 = r.top() + h * 0.62;
             for (k, c) in cols.iter().enumerate() {
-                let br = Rect::from_min_size(pos2(r.left() + bw * k as f32, r.top()), Vec2::new(bw + 0.5, h * 0.67));
+                let br = Rect::from_min_max(pos2(r.left() + bw * k as f32, r.top()), pos2(r.left() + bw * (k + 1) as f32 + 0.5, y1));
                 p.rect_filled(br, 0.0, fade(*c, a));
             }
-            let mid = [cols[6], Color32::from_rgb(19, 19, 19), cols[4], Color32::from_rgb(19, 19, 19), cols[2], Color32::from_rgb(19, 19, 19), cols[0]];
+            // Middle 10%: reverse castellation bars
+            let y2 = r.top() + h * 0.72;
+            let mid = [
+                cols[6],
+                Color32::from_rgb(19, 19, 19),
+                cols[4],
+                Color32::from_rgb(19, 19, 19),
+                cols[2],
+                Color32::from_rgb(19, 19, 19),
+                cols[0],
+            ];
             for (k, c) in mid.iter().enumerate() {
-                let br = Rect::from_min_size(pos2(r.left() + bw * k as f32, r.top() + h * 0.67), Vec2::new(bw + 0.5, h * 0.08));
+                let br = Rect::from_min_max(pos2(r.left() + bw * k as f32, y1), pos2(r.left() + bw * (k + 1) as f32 + 0.5, y2));
                 p.rect_filled(br, 0.0, fade(*c, a));
             }
-            let low = Rect::from_min_max(pos2(r.left(), r.top() + h * 0.75), r.right_bottom());
-            p.rect_filled(low, 0.0, fade(Color32::from_rgb(16, 16, 16), a));
-            let wr = Rect::from_min_size(pos2(r.left() + bw * 1.25, low.top()), Vec2::new(bw * 1.25, low.height()));
-            p.rect_filled(wr, 0.0, fade(Color32::from_rgb(235, 235, 235), a));
+            // Lower 14%: 8-step grayscale luminance wedge
+            let y3 = r.top() + h * 0.86;
+            let sw = w / 8.0;
+            for k in 0..8 {
+                let luma = ((k as f32 / 7.0) * 255.0).round() as u8;
+                let sr = Rect::from_min_max(pos2(r.left() + sw * k as f32, y2), pos2(r.left() + sw * (k + 1) as f32 + 0.5, y3));
+                p.rect_filled(sr, 0.0, fade(Color32::from_gray(luma), a));
+                if h >= 140.0 {
+                    let txt_col = if luma > 130 { Color32::from_gray(24) } else { Color32::from_gray(225) };
+                    let pct = ((k as f32 / 7.0) * 100.0).round() as u8;
+                    p.text(sr.center(), Align2::CENTER_CENTER, format!("{pct}%"), FontId::monospace((h * 0.028).max(7.0)), fade(txt_col, a * 0.9));
+                }
+            }
+            // Bottom 14%: dark PLUGE calibration & reference strip
+            let low = Rect::from_min_max(pos2(r.left(), y3), r.right_bottom());
+            p.rect_filled(low, 0.0, fade(Color32::from_rgb(16, 18, 22), a));
+            let pluge_w = bw * 0.42;
+            let pluge_x = r.left() + bw * 0.25;
+            for (i, shade) in [8u8, 16u8, 28u8].iter().enumerate() {
+                let pr = Rect::from_min_size(pos2(pluge_x + pluge_w * i as f32, low.top() + low.height() * 0.16), Vec2::new(pluge_w, low.height() * 0.68));
+                p.rect_filled(pr, 0.0, fade(Color32::from_gray(*shade), a));
+            }
+            let chip = Rect::from_min_size(pos2(r.left() + bw * 1.7, low.top() + low.height() * 0.16), Vec2::new(bw * 0.85, low.height() * 0.68));
+            p.rect_filled(chip, 0.0, fade(Color32::from_rgb(235, 235, 235), a));
+            if h >= 110.0 {
+                p.text(
+                    pos2(r.right() - w * 0.03, low.center().y),
+                    Align2::RIGHT_CENTER,
+                    "BT.709 · 16:9 · REF -18 dBFS",
+                    FontId::monospace((h * 0.032).max(7.0)),
+                    fade(Color32::from_rgb(190, 200, 215), a),
+                );
+            }
+            // Subtle inner 90% safe-area border & corner registration brackets
+            let inset = Vec2::new(w * 0.04, h * 0.05);
+            let safe = Rect::from_min_max(r.min + inset, r.max - inset);
+            let arm = (h * 0.055).max(5.0);
+            let bcol = fade(Color32::from_white_alpha(200), a);
+            for (cx, cy, dx, dy) in [
+                (safe.left(), safe.top(), 1.0, 1.0),
+                (safe.right(), safe.top(), -1.0, 1.0),
+                (safe.left(), safe.bottom(), 1.0, -1.0),
+                (safe.right(), safe.bottom(), -1.0, -1.0),
+            ] {
+                p.line_segment([pos2(cx, cy), pos2(cx + arm * dx, cy)], Stroke::new(stroke_w, bcol));
+                p.line_segment([pos2(cx, cy), pos2(cx, cy + arm * dy)], Stroke::new(stroke_w, bcol));
+            }
+            // Center circular broadcast reticle with LiveMix branding & live timecode
+            let c = pos2(r.center().x, r.top() + h * 0.34);
+            let rad = (h * 0.22).max(18.0);
+            p.circle_filled(c, rad, fade(Color32::from_rgba_unmultiplied(15, 20, 28, 222), a));
+            p.circle_stroke(c, rad, Stroke::new(stroke_w * 1.3, fade(Color32::from_rgb(235, 240, 248), a)));
+            p.circle_stroke(c, rad * 0.88, Stroke::new((stroke_w * 0.7).max(0.75), fade(Color32::from_rgba_unmultiplied(96, 165, 250, 140), a)));
+            // Short outer crosshair ticks
+            let tick = rad * 0.16;
+            let tick_c = fade(Color32::from_white_alpha(220), a);
+            p.line_segment([pos2(c.x - rad - tick, c.y), pos2(c.x - rad, c.y)], Stroke::new(stroke_w, tick_c));
+            p.line_segment([pos2(c.x + rad, c.y), pos2(c.x + rad + tick, c.y)], Stroke::new(stroke_w, tick_c));
+            p.line_segment([pos2(c.x, c.y - rad - tick), pos2(c.x, c.y - rad)], Stroke::new(stroke_w, tick_c));
+            p.line_segment([pos2(c.x, c.y + rad), pos2(c.x, c.y + rad + tick)], Stroke::new(stroke_w, tick_c));
+            // Text inside center reticle
+            p.text(
+                c - Vec2::new(0.0, rad * 0.34),
+                Align2::CENTER_CENTER,
+                "LIVEMIX",
+                FontId::proportional((rad * 0.30).max(6.0)),
+                fade(Color32::WHITE, a),
+            );
+            p.text(
+                c + Vec2::new(0.0, rad * 0.04),
+                Align2::CENTER_CENTER,
+                clock(t),
+                FontId::monospace((rad * 0.28).max(6.0)),
+                fade(Color32::from_rgb(251, 191, 36), a),
+            );
+            p.text(
+                c + Vec2::new(0.0, rad * 0.38),
+                Align2::CENTER_CENTER,
+                "TEST CARD",
+                FontId::proportional((rad * 0.19).max(5.0)),
+                fade(Color32::from_rgb(134, 239, 172), a),
+            );
+            if h >= 150.0 {
+                let pulse = (t * 2.5).sin() * 0.5 + 0.5;
+                let dot_a = (0.45 + 0.55 * pulse as f32) * a;
+                p.circle_filled(pos2(c.x - rad * 0.52, c.y - rad * 0.34), (rad * 0.055).max(2.0), fade(Color32::from_rgb(34, 197, 94), dot_a));
+            }
         }
         Kind::GtTitle { document, texts, .. } => {
             if let Some(document) = document {
@@ -345,30 +443,75 @@ fn draw_raw(p: &Painter, r: Rect, inp: &Input, a: f32, t: f64, cue: Cue) {
         Kind::Camera(seed) => {
             let sd = *seed as f32;
             let tint = (sd * 0.27) % 1.0;
-            // studio backdrop
-            vgrad(p, r, fade(hsv(0.6 + tint * 0.3, 0.45, 0.42), a), fade(hsv(0.62 + tint * 0.3, 0.55, 0.16), a));
-            let floor = Rect::from_min_max(pos2(r.left(), r.top() + h * 0.72), r.right_bottom());
-            vgrad(p, floor, fade(Color32::from_rgb(0x2a, 0x22, 0x1c), a), fade(Color32::from_rgb(0x12, 0x0e, 0x0c), a));
-            // light spots
+            // Clean broadcast studio backdrop
+            vgrad(p, r, fade(hsv(0.58 + tint * 0.14, 0.42, 0.28), a), fade(hsv(0.60 + tint * 0.14, 0.48, 0.11), a));
+            // Subtle technical grid for alignment
+            let gc = fade(Color32::from_white_alpha(16), a);
+            for k in 1..4 {
+                let gx = r.left() + w * (k as f32 / 4.0);
+                let gy = r.top() + h * (k as f32 / 4.0);
+                p.line_segment([pos2(gx, r.top()), pos2(gx, r.bottom())], Stroke::new(1.0_f32, gc));
+                p.line_segment([pos2(r.left(), gy), pos2(r.right(), gy)], Stroke::new(1.0_f32, gc));
+            }
+            let floor = Rect::from_min_max(pos2(r.left(), r.top() + h * 0.74), r.right_bottom());
+            vgrad(p, floor, fade(Color32::from_rgb(0x1f, 0x24, 0x2e), a), fade(Color32::from_rgb(0x0f, 0x12, 0x18), a));
+            // Overhead soft studio lights
             for k in 0..3 {
                 let cx = r.left() + w * (0.2 + 0.3 * k as f32);
-                p.circle_filled(pos2(cx, r.top() + h * 0.12), h * 0.05, fade(Color32::from_rgba_unmultiplied(255, 250, 220, 40), a));
+                p.circle_filled(pos2(cx, r.top() + h * 0.13), h * 0.055, fade(Color32::from_rgba_unmultiplied(186, 230, 253, 28), a));
             }
-            // desk
-            let desk = Rect::from_min_max(pos2(r.left() + w * 0.18, r.top() + h * 0.66), pos2(r.left() + w * 0.82, r.top() + h * 0.8));
-            p.rect_filled(desk, h * 0.02, fade(Color32::from_rgb(0x3a, 0x3e, 0x48), a));
-            // person(s), slight sway
+            // Studio desk
+            let desk = Rect::from_min_max(pos2(r.left() + w * 0.18, r.top() + h * 0.67), pos2(r.left() + w * 0.82, r.top() + h * 0.80));
+            p.rect_filled(desk, h * 0.015, fade(Color32::from_rgb(0x2b, 0x33, 0x42), a));
+            p.line_segment([desk.left_top(), desk.right_top()], Stroke::new(1.0_f32, fade(Color32::from_rgba_unmultiplied(96, 165, 250, 120), a)));
+            // Presenter silhouette(s) with gentle sway
             let people = if seed % 2 == 0 { 2 } else { 1 };
             for k in 0..people {
-                let sway = ((t * 0.9 + sd as f64 + k as f64 * 2.0).sin() as f32) * w * 0.01;
+                let sway = ((t * 0.9 + sd as f64 + k as f64 * 2.0).sin() as f32) * w * 0.008;
                 let cx = if people == 1 { r.center().x } else { r.left() + w * (0.36 + 0.28 * k as f32) } + sway;
-                let shirt = hsv(0.05 + 0.4 * ((sd + k as f32) * 0.37 % 1.0), 0.5, 0.55);
-                let body = Rect::from_center_size(pos2(cx, r.top() + h * 0.6), Vec2::new(w * 0.16, h * 0.26));
-                p.rect_filled(body, h * 0.06, fade(shirt, a));
-                p.circle_filled(pos2(cx, r.top() + h * 0.38), h * 0.085, fade(Color32::from_rgb(0xd8, 0xa8, 0x84), a));
-                p.circle_filled(pos2(cx, r.top() + h * 0.34), h * 0.07, fade(Color32::from_rgb(0x3a, 0x26, 0x1a), a));
+                let shirt = hsv(0.55 + 0.12 * ((sd + k as f32) * 0.37 % 1.0), 0.42, 0.45);
+                let body = Rect::from_center_size(pos2(cx, r.top() + h * 0.60), Vec2::new(w * 0.15, h * 0.25));
+                p.rect_filled(body, h * 0.05, fade(shirt, a));
+                p.circle_filled(pos2(cx, r.top() + h * 0.38), h * 0.082, fade(Color32::from_rgb(0xd8, 0xa8, 0x84), a));
+                p.circle_filled(pos2(cx, r.top() + h * 0.34), h * 0.068, fade(Color32::from_rgb(0x3a, 0x26, 0x1a), a));
             }
-            p.text(r.left_top() + Vec2::new(w * 0.03, h * 0.04), Align2::LEFT_TOP, format!("CAM {seed}"), FontId::proportional((h * 0.06).max(5.0)), fade(Color32::from_white_alpha(160), a));
+            // Corner framing brackets
+            let inset = Vec2::new(w * 0.03, h * 0.04);
+            let safe = Rect::from_min_max(r.min + inset, r.max - inset);
+            let arm = (h * 0.05).max(4.0);
+            let bcol = fade(Color32::from_white_alpha(110), a);
+            for (cx, cy, dx, dy) in [
+                (safe.left(), safe.top(), 1.0, 1.0),
+                (safe.right(), safe.top(), -1.0, 1.0),
+                (safe.left(), safe.bottom(), 1.0, -1.0),
+                (safe.right(), safe.bottom(), -1.0, -1.0),
+            ] {
+                p.line_segment([pos2(cx, cy), pos2(cx + arm * dx, cy)], Stroke::new(1.0_f32, bcol));
+                p.line_segment([pos2(cx, cy), pos2(cx, cy + arm * dy)], Stroke::new(1.0_f32, bcol));
+            }
+            // Top-left camera pill
+            let badge_h = (h * 0.095).clamp(14.0, 26.0);
+            let badge = Rect::from_min_size(r.left_top() + Vec2::new(w * 0.035, h * 0.045), Vec2::new((w * 0.16).clamp(44.0, 110.0), badge_h));
+            p.rect_filled(badge, 4.0, fade(Color32::from_black_alpha(175), a));
+            p.rect_stroke(badge, 4.0, Stroke::new(1.0_f32, fade(Color32::from_white_alpha(60), a)), egui::StrokeKind::Inside);
+            let pulse = (t * 2.2 + sd as f64).sin() * 0.5 + 0.5;
+            p.circle_filled(pos2(badge.left() + badge_h * 0.42, badge.center().y), (badge_h * 0.17).max(2.0), fade(Color32::from_rgb(56, 189, 248), (0.55 + 0.45 * pulse as f32) * a));
+            p.text(pos2(badge.left() + badge_h * 0.78, badge.center().y), Align2::LEFT_CENTER, format!("CAM {seed}"), FontId::monospace((badge_h * 0.52).max(6.5)), fade(Color32::WHITE, a));
+            // Informative metadata on larger monitors
+            if h >= 110.0 {
+                let tag = Rect::from_min_size(pos2(r.right() - w * 0.035 - (w * 0.28).clamp(80.0, 165.0), h * 0.045 + r.top()), Vec2::new((w * 0.28).clamp(80.0, 165.0), badge_h));
+                p.rect_filled(tag, 4.0, fade(Color32::from_black_alpha(150), a));
+                p.text(tag.center(), Align2::CENTER_CENTER, "TEST FEED · STANDBY", FontId::monospace((badge_h * 0.42).max(6.0)), fade(Color32::from_rgb(186, 230, 253), a));
+            }
+            if h >= 135.0 {
+                p.text(
+                    pos2(r.left() + w * 0.04, r.bottom() - h * 0.055),
+                    Align2::LEFT_BOTTOM,
+                    format!("{} · Add Input → Camera", clock(t)),
+                    FontId::monospace((h * 0.033).max(7.0)),
+                    fade(Color32::from_white_alpha(150), a),
+                );
+            }
         }
         Kind::Video { hue } => {
             let ph = inp.pos * 0.05;

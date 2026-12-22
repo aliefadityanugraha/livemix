@@ -1388,11 +1388,15 @@ fn camera_mode_section(ui: &mut egui::Ui, d: &mut AddDialog, link: Option<String
 pub(crate) fn gear_btn(ui: &mut egui::Ui, open: bool, tip: &str) -> egui::Response {
     let tip = tr(ui, tip);
     let (r, resp) = ui.allocate_exact_size(Vec2::new(38.0, 30.0), Sense::click());
+    let cr = ui.style().visuals.widgets.inactive.corner_radius;
     let p = ui.painter();
     let fill = if open { HOVER } else if resp.hovered() { BTN } else { BTN_DARK };
-    p.rect_filled(r, 0.0, fill);
+    p.rect_filled(r, cr, fill);
+    if resp.hovered() {
+        p.rect_stroke(r, cr, Stroke::new(1.0_f32, Color32::from_white_alpha(80)), egui::StrokeKind::Inside);
+    }
     gear_icon(p, r.center(), 8.0, Color32::WHITE, fill);
-    resp.on_hover_text(tip)
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tip)
 }
 
 /// A cog wheel: eight teeth round a ring with a hole.
@@ -1411,8 +1415,13 @@ pub(crate) fn gear_icon(p: &egui::Painter, c: egui::Pos2, radius: f32, col: Colo
 pub(crate) fn big_btn(ui: &mut egui::Ui, text: &str, active: bool, active_col: Option<Color32>) -> egui::Response {
     let text = tr(ui, text);
     let fill = if active { active_col.unwrap_or(HOVER) } else { BTN_DARK };
-    let b = egui::Button::new(RichText::new(text).strong().size(13.0).color(Color32::WHITE)).fill(fill).stroke(Stroke::NONE).min_size(Vec2::new(116.0, 30.0));
-    ui.add(b)
+    let cr = ui.style().visuals.widgets.inactive.corner_radius;
+    let b = egui::Button::new(RichText::new(text).strong().size(13.0).color(Color32::WHITE))
+        .fill(fill)
+        .stroke(Stroke::NONE)
+        .corner_radius(cr)
+        .min_size(Vec2::new(116.0, 30.0));
+    ui.add(b).on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 fn vertical_layout_window(ctx: &egui::Context, s: &mut Switcher, changed: &mut bool) {
@@ -1429,15 +1438,22 @@ fn vertical_layout_window(ctx: &egui::Context, s: &mut Switcher, changed: &mut b
         safe_zones: bool,
         grid: bool,
         snap_center: bool,
+        lock_aspect: bool,
         platform: u8, // 0 = TikTok Live, 1 = IG Reels, 2 = YT Shorts
     }
     impl Default for VlUiState {
         fn default() -> Self {
-            Self { selected: 0, safe_zones: true, grid: true, snap_center: true, platform: 0 }
+            Self { selected: 0, safe_zones: true, grid: true, snap_center: true, lock_aspect: true, platform: 0 }
         }
     }
     let st_id = egui::Id::new("vl-editor-ui-state");
+    let backup_id = egui::Id::new("vl-editor-backup");
+    if ctx.data(|d| d.get_temp::<VerticalLayout>(backup_id)).is_none() {
+        let initial = s.cfg.vertical_layout.clone();
+        ctx.data_mut(|d| d.insert_temp(backup_id, initial));
+    }
     let mut st = ctx.data_mut(|d| d.get_temp::<VlUiState>(st_id).unwrap_or_default());
+    let mut applied = false;
 
     fn vl_has_source(input: Option<u32>, sources: &[(u32, String)]) -> bool {
         input.is_some_and(|id| sources.iter().any(|(sid, _)| *sid == id))
@@ -1735,26 +1751,48 @@ fn vertical_layout_window(ctx: &egui::Context, s: &mut Switcher, changed: &mut b
                         p.line_segment([c - Vec2::new(0.0, 8.0), c + Vec2::new(0.0, 8.0)], Stroke::new(1.0_f32, Color32::from_white_alpha(90)));
                     }
 
-                    // Platform Safe Zones
+                    // Platform Safe Zones (accurate ratios for TikTok Live, IG Reels, YT Shorts)
                     if st.safe_zones {
+                        let (top_f, bot_f, right_w_f, right_top_f, plat_txt) = match st.platform {
+                            1 => (0.12_f32, 0.21_f32, 0.16_f32, 0.45_f32, "LIVE • IG Reels"),
+                            2 => (0.10_f32, 0.16_f32, 0.15_f32, 0.48_f32, "LIVE • YT Shorts"),
+                            _ => (0.10_f32, 0.19_f32, 0.18_f32, 0.40_f32, "LIVE • TikTok"),
+                        };
                         let red_fill = Color32::from_rgba_unmultiplied(0xef, 0x44, 0x44, 30);
                         let red_line = Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(0xef, 0x44, 0x44, 140));
                         let amber_fill = Color32::from_rgba_unmultiplied(0xf5, 0x9e, 0x0b, 28);
                         let amber_line = Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(0xf5, 0x9e, 0x0b, 140));
-                        let top_r = egui::Rect::from_min_max(stage.left_top(), egui::pos2(stage.right(), stage.top() + stage.height() * 0.10));
-                        let bot_r = egui::Rect::from_min_max(egui::pos2(stage.left(), stage.bottom() - stage.height() * 0.18), stage.right_bottom());
+                        let top_r = egui::Rect::from_min_max(stage.left_top(), egui::pos2(stage.right(), stage.top() + stage.height() * top_f));
+                        let bot_r = egui::Rect::from_min_max(egui::pos2(stage.left(), stage.bottom() - stage.height() * bot_f), stage.right_bottom());
                         let right_r = egui::Rect::from_min_max(
-                            egui::pos2(stage.right() - stage.width() * 0.18, stage.top() + stage.height() * 0.42),
-                            egui::pos2(stage.right(), stage.bottom() - stage.height() * 0.18),
+                            egui::pos2(stage.right() - stage.width() * right_w_f, stage.top() + stage.height() * right_top_f),
+                            egui::pos2(stage.right(), stage.bottom() - stage.height() * bot_f),
                         );
                         p.rect_filled(top_r, 0.0, red_fill);
                         p.line_segment([top_r.left_bottom(), top_r.right_bottom()], red_line);
-                        let plat_txt = ["LIVE • TikTok", "LIVE • IG Reels", "LIVE • YT Shorts"][usize::from(st.platform).min(2)];
                         p.text(top_r.left_top() + Vec2::new(6.0, 5.0), egui::Align2::LEFT_TOP, plat_txt, egui::FontId::proportional(9.0), Color32::from_white_alpha(200));
                         p.rect_filled(right_r, 0.0, amber_fill);
                         p.line_segment([right_r.left_top(), right_r.left_bottom()], amber_line);
                         p.rect_filled(bot_r, 0.0, red_fill);
                         p.line_segment([bot_r.left_top(), bot_r.right_top()], red_line);
+                    }
+
+                    // Direct horizontal crop panning on the canvas when Main Video is selected in Fill (Crop) mode
+                    if st.selected == 0 && s.cfg.vertical_layout.fit_mode == 0 && s.cfg.vertical_layout.rotate != 1 && s.cfg.vertical_layout.rotate != 3 {
+                        let pan_resp = ui.interact(stage, egui::Id::new("vl-canvas-main-pan"), Sense::drag());
+                        let pan_dragged = pan_resp.dragged();
+                        let pan_resp = pan_resp
+                            .on_hover_cursor(if pan_dragged { egui::CursorIcon::Grabbing } else { egui::CursorIcon::Grab })
+                            .on_hover_text(tr(ui, "Drag left or right to pan horizontal crop"));
+                        if pan_resp.dragged() {
+                            let d = pan_resp.drag_delta();
+                            let delta_pct = -(d.x / stage.width().max(1.0)) * 120.0;
+                            let next = (f32::from(s.cfg.vertical_layout.crop_x) + delta_pct).round().clamp(-100.0, 100.0) as i8;
+                            if next != s.cfg.vertical_layout.crop_x {
+                                s.cfg.vertical_layout.crop_x = next;
+                                *changed = true;
+                            }
+                        }
                     }
 
                     // Interactive Overlay Handles + Drag/Resize on Canvas
@@ -1806,11 +1844,27 @@ fn vertical_layout_window(ctx: &egui::Context, s: &mut Switcher, changed: &mut b
                             p.rect_filled(handle, 1.5, blue);
                             p.rect_stroke(handle, 1.5, Stroke::new(1.0_f32, Color32::WHITE), egui::StrokeKind::Inside);
                             let r_resp = ui.interact(hit, egui::Id::new(("vl-canvas-resize", idx)), Sense::drag())
-                                .on_hover_cursor(egui::CursorIcon::ResizeNwSe);
+                                .on_hover_cursor(egui::CursorIcon::ResizeNwSe)
+                                .on_hover_text(tr(ui, "Drag to resize (hold Shift to lock aspect ratio)"));
                             if r_resp.dragged() {
                                 let d = r_resp.drag_delta();
-                                ov.w = (ov.w + d.x / stage.width()).clamp(0.08, 1.0 - ov.x);
-                                ov.h = (ov.h + d.y / stage.height()).clamp(0.05, 1.0 - ov.y);
+                                let lock = st.lock_aspect || ui.input(|i| i.modifiers.shift);
+                                if lock && ov.h > 0.001 {
+                                    let aspect_px = (ov.w * 1080.0) / (ov.h * 1920.0);
+                                    let mut new_w = (ov.w + d.x / stage.width()).clamp(0.08, 1.0 - ov.x);
+                                    let mut new_h = (new_w * 1080.0) / (aspect_px * 1920.0);
+                                    if ov.y + new_h > 1.0 {
+                                        new_h = 1.0 - ov.y;
+                                        new_w = (new_h * 1920.0 * aspect_px) / 1080.0;
+                                    }
+                                    if new_h >= 0.05 && new_w >= 0.08 {
+                                        ov.w = new_w.clamp(0.08, 1.0 - ov.x);
+                                        ov.h = new_h.clamp(0.05, 1.0 - ov.y);
+                                    }
+                                } else {
+                                    ov.w = (ov.w + d.x / stage.width()).clamp(0.08, 1.0 - ov.x);
+                                    ov.h = (ov.h + d.y / stage.height()).clamp(0.05, 1.0 - ov.y);
+                                }
                                 *changed = true;
                             }
                         }
@@ -1921,6 +1975,16 @@ fn vertical_layout_window(ctx: &egui::Context, s: &mut Switcher, changed: &mut b
                                 ui.label(RichText::new(tr(ui, "Background")).size(11.0).color(TEXT_DIM));
                                 if ui.color_edit_button_srgb(&mut vl.bg_color).on_hover_cursor(egui::CursorIcon::PointingHand).changed() { *changed = true; }
                             });
+                            if vl.main_input.is_none() {
+                                ui.add_space(4.0);
+                                if ui.checkbox(&mut vl.include_program_overlays, tr(ui, "Include Program Overlays"))
+                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                    .on_hover_text(tr(ui, "Keep active 16:9 Program overlays (titles, logos) inside the Follow Program video"))
+                                    .changed()
+                                {
+                                    *changed = true;
+                                }
+                            }
                         } else {
                             // Overlay 1 / 2 Inspector
                             let ov = &mut vl.overlays[st.selected - 1];
@@ -1980,7 +2044,9 @@ fn vertical_layout_window(ctx: &egui::Context, s: &mut Switcher, changed: &mut b
                                 });
                             });
                             if ui.add(egui::Slider::new(&mut ov.opacity, 0.0..=1.0).show_value(false)).changed() { *changed = true; }
-                            ui.add_space(8.0);
+                            ui.checkbox(&mut st.lock_aspect, tr(ui, "Lock Aspect Ratio on resize"))
+                                .on_hover_cursor(egui::CursorIcon::PointingHand);
+                            ui.add_space(6.0);
                             ui.label(RichText::new(tr(ui, "QUICK FIT & ALIGN")).strong().size(10.0).color(TEXT_DIM));
                             ui.add_space(4.0);
                             let qfw = ((ui.available_width() - 6.0) / 2.0).max(80.0);
@@ -2022,8 +2088,29 @@ fn vertical_layout_window(ctx: &egui::Context, s: &mut Switcher, changed: &mut b
                             .clicked()
                             {
                                 *changed = true;
+                                applied = true;
                                 s.vertical_editor_open = false;
                             }
+                            ui.add_space(4.0);
+                            let half = ((ui.available_width() - 6.0) / 2.0).max(60.0);
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 6.0;
+                                if ui.add_sized([half, 26.0], egui::Button::new(tr(ui, "Reset")).fill(input_bg).stroke(Stroke::new(1.0_f32, border)).corner_radius(4.0))
+                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                    .on_hover_text(tr(ui, "Restore default 9:16 layout"))
+                                    .clicked()
+                                {
+                                    s.cfg.vertical_layout = VerticalLayout::default();
+                                    *changed = true;
+                                }
+                                if ui.add_sized([half, 26.0], egui::Button::new(tr(ui, "Cancel")).fill(input_bg).stroke(Stroke::new(1.0_f32, border)).corner_radius(4.0))
+                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                    .on_hover_text(tr(ui, "Discard changes made in this session"))
+                                    .clicked()
+                                {
+                                    open = false;
+                                }
+                            });
                         });
                     });
                 });
@@ -2031,7 +2118,16 @@ fn vertical_layout_window(ctx: &egui::Context, s: &mut Switcher, changed: &mut b
         });
 
     ctx.data_mut(|d| d.insert_temp(st_id, st));
-    if !open {
+    if applied {
+        ctx.data_mut(|d| d.remove::<VerticalLayout>(backup_id));
+    } else if !open {
+        if let Some(backup) = ctx.data_mut(|d| {
+            let saved = d.get_temp::<VerticalLayout>(backup_id);
+            d.remove::<VerticalLayout>(backup_id);
+            saved
+        }) {
+            s.cfg.vertical_layout = backup;
+        }
         s.vertical_editor_open = false;
     }
 }

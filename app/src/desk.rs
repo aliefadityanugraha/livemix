@@ -52,6 +52,7 @@ pub(crate) fn top_bar(ctx: &egui::Context, s: &mut Switcher) {
                 }
                 // External Output indicator beside Fullscreen (lit while the External window is on).
                 let (r, resp) = ui.allocate_exact_size(Vec2::new(40.0, 24.0), Sense::click());
+                let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
                 let on = s.external[0].open || s.decklink_active[0];
                 let cr = ui.style().visuals.widgets.inactive.corner_radius;
                 ui.painter().rect_filled(r, cr, if on { ACTIVE_RED } else { BTN_DARK });
@@ -162,7 +163,7 @@ pub(crate) fn bar_btn(ui: &mut egui::Ui, text: &str, active: bool) -> egui::Resp
         .stroke(if active { Stroke::new(1.0_f32, Color32::from_white_alpha(70)) } else { Stroke::NONE })
         .corner_radius(cr)
         .min_size(Vec2::new(min_w, 24.0));
-    ui.add(b)
+    ui.add(b).on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 // ---------------------------------------------------------------- monitors
@@ -230,7 +231,8 @@ pub(crate) fn monitor(ui: &mut egui::Ui, s: &mut Switcher, t: f64, is_output: bo
             for tool in 0..2 {
                 let r = egui::Rect::from_min_size(egui::pos2(x - 24.0, bar.top() + 3.0), Vec2::new(24.0, 20.0));
                 x = r.left() - 4.0;
-                let resp = ui.interact(r, egui::Id::new(("preview-tool", tool)), Sense::click());
+                let resp = ui.interact(r, egui::Id::new(("preview-tool", tool)), Sense::click())
+                    .on_hover_cursor(egui::CursorIcon::PointingHand);
                 let on = if tool == 0 { s.cfg.safe_type != 0 } else { s.cfg.wave_type != 0 };
                 let p = ui.painter();
                 p.rect_filled(r, 2.0, if on { Color32::from_black_alpha(140) } else if resp.hovered() { Color32::from_black_alpha(70) } else { Color32::TRANSPARENT });
@@ -450,6 +452,12 @@ pub(crate) fn video_transport(ui: &mut egui::Ui, inp: &mut Input, width: f32, pi
     let controls_w = if presentation { 164.0 } else { 104.0 };
     ui.add_space(6.0);
     let (rect, response) = ui.allocate_exact_size(Vec2::new((width - controls_w).max(1.0), 22.0), Sense::click_and_drag());
+    let response = if can_seek {
+        let cur = if response.dragged() { egui::CursorIcon::Grabbing } else { egui::CursorIcon::PointingHand };
+        response.on_hover_cursor(cur)
+    } else {
+        response
+    };
     let p = ui.painter_at(rect);
     let track = rect.shrink2(Vec2::new(6.0_f32.min(rect.width() * 0.25), 0.0));
     let y = rect.center().y;
@@ -542,6 +550,7 @@ pub(crate) fn video_transport(ui: &mut egui::Ui, inp: &mut Input, width: f32, pi
         inp.restart_req = true;
     }
     let (button, response) = ui.allocate_exact_size(Vec2::new(26.0, 22.0), Sense::click());
+    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
     let p = ui.painter();
     p.rect(button, 0.0, if response.hovered() { BTN_HOVER } else { BTN }, Stroke::new(1.0_f32, EDGE), egui::StrokeKind::Inside);
     let c = button.center();
@@ -598,7 +607,8 @@ pub(crate) fn center_column(ui: &mut egui::Ui, s: &mut Switcher, w: f32, h: f32)
                 {
                     s.start_transition_button(k);
                 }
-                let (r, resp) = ui.allocate_exact_size(Vec2::new(16.0, bh), Sense::click());
+                let (r, resp) = ui.allocate_exact_size(Vec2::new(20.0, bh), Sense::click());
+                let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
                 ui.painter().rect_filled(r, 2.0, if resp.hovered() { BTN_HOVER } else { BTN });
                 let c = r.center();
                 ui.painter().add(egui::Shape::convex_polygon(vec![c + Vec2::new(-4.0, -2.0), c + Vec2::new(4.0, -2.0), c + Vec2::new(0.0, 3.0)], TEXT, Stroke::NONE));
@@ -685,6 +695,8 @@ pub(crate) fn center_column(ui: &mut egui::Ui, s: &mut Switcher, w: f32, h: f32)
 /// move goes the other way (ms::zzzzzze @0x133cc0 + hm::set_s @0x8ad04, 0–255 scale).
 pub(crate) fn tbar(ui: &mut egui::Ui, s: &mut Switcher, w: f32, h: f32) {
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, h), Sense::click_and_drag());
+    let dragged = resp.dragged();
+    let resp = resp.on_hover_cursor(if dragged { egui::CursorIcon::Grabbing } else { egui::CursorIcon::Grab });
     let p = ui.painter();
     let handle_w = 24.0_f32.min(w / 4.0);
     // The handle's centre travels from half a handle in from the left to half in from the right.
@@ -756,7 +768,7 @@ pub(crate) fn draw_vertical_canvas(painter: &egui::Painter, rect: egui::Rect, s:
                 draw_source(target, video_rect, inp, 1.0, t, &s.inputs);
             }
         } else {
-            draw_output_opts(target, video_rect, s, t, false);
+            draw_output_opts(target, video_rect, s, t, vl.include_program_overlays);
         }
     };
     if vl.rotate == 0 {

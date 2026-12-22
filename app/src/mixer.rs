@@ -450,6 +450,7 @@ pub(crate) fn meter_fraction(level: f32) -> f32 {
 
 pub(crate) fn headphone_knob(ui: &mut egui::Ui, volume: &mut f32) {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(23.0), Sense::click_and_drag());
+    let response = response.on_hover_cursor(egui::CursorIcon::ResizeVertical);
     if response.dragged() {
         *volume = (*volume - ui.input(|input| input.pointer.delta().y)).clamp(0.0, 100.0);
     }
@@ -542,12 +543,21 @@ pub(crate) fn mixer_section(ui: &mut egui::Ui, name: &str, height: f32) -> bool 
     let id = ui.make_persistent_id(name);
     let mut open = ui.data(|data| data.get_temp::<bool>(id)).unwrap_or(true);
     let (rect, response) = ui.allocate_exact_size(Vec2::new(22.0, height), Sense::click());
+    let hovered = response.hovered();
+    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
     if response.on_hover_text(format!("{} {name}", if open { "Collapse" } else { "Expand" })).clicked() {
         open = !open;
         ui.data_mut(|data| data.insert_temp(id, open));
     }
     let p = ui.painter();
-    p.rect_filled(rect, 0.0, if open { Color32::from_rgb(0, 103, 169) } else { BTN });
+    let fill = if open {
+        if hovered { Color32::from_rgb(0x0c, 0x7b, 0xc4) } else { Color32::from_rgb(0, 103, 169) }
+    } else if hovered {
+        BTN_HOVER
+    } else {
+        BTN
+    };
+    p.rect_filled(rect, 0.0, fill);
     let galley = p.layout_no_wrap(name.to_owned(), egui::FontId::proportional(11.0), Color32::WHITE);
     let pos = rect.center() + Vec2::new(-galley.size().y / 2.0, galley.size().x / 2.0);
     p.add(egui::epaint::TextShape::new(pos, galley, Color32::WHITE)

@@ -1842,6 +1842,7 @@ pub struct VerticalLayout {
     pub crop_x: i8,
     pub rotate: u8,
     pub bg_color: [u8; 3],
+    pub include_program_overlays: bool,
     pub overlays: [VerticalOverlay; 2],
 }
 
@@ -1853,6 +1854,7 @@ impl Default for VerticalLayout {
             crop_x: 0,
             rotate: 0,
             bg_color: [12, 14, 18],
+            include_program_overlays: false,
             overlays: [
                 VerticalOverlay { input: None, x: 0.0, y: 0.0, w: 1.0, h: 1.0, opacity: 1.0 },
                 VerticalOverlay { input: None, x: 0.0, y: 0.0, w: 1.0, h: 1.0, opacity: 1.0 },
@@ -2229,6 +2231,7 @@ impl Switcher {
                 "crop_x": c.vertical_layout.crop_x,
                 "rotate": c.vertical_layout.rotate,
                 "bg_color": c.vertical_layout.bg_color,
+                "include_program_overlays": c.vertical_layout.include_program_overlays,
                 "overlays": c.vertical_layout.overlays.iter().map(|o| serde_json::json!({
                     "input": o.input, "x": o.x, "y": o.y, "w": o.w, "h": o.h, "opacity": o.opacity
                 })).collect::<Vec<_>>(),
@@ -2455,6 +2458,7 @@ impl Switcher {
                         c.vertical_layout.fit_mode = val["fit_mode"].as_u64().unwrap_or(0).min(2) as u8;
                         c.vertical_layout.crop_x = val["crop_x"].as_i64().unwrap_or(0).clamp(-100, 100) as i8;
                         c.vertical_layout.rotate = val["rotate"].as_u64().unwrap_or(0).min(3) as u8;
+                        c.vertical_layout.include_program_overlays = val["include_program_overlays"].as_bool().unwrap_or(false);
                         if let Some(bg) = val["bg_color"].as_array() {
                             if bg.len() == 3 {
                                 c.vertical_layout.bg_color = [
@@ -5151,6 +5155,7 @@ mod portable_settings_tests {
         s.cfg.vertical_layout.crop_x = 35;
         s.cfg.vertical_layout.rotate = 1;
         s.cfg.vertical_layout.bg_color = [20, 30, 40];
+        s.cfg.vertical_layout.include_program_overlays = true;
         s.cfg.vertical_layout.overlays[0] = VerticalOverlay {
             input: Some(3), x: 0.0, y: 0.0, w: 1.0, h: 1.0, opacity: 0.85,
         };
@@ -5167,6 +5172,7 @@ mod portable_settings_tests {
         assert_eq!(restored.cfg.vertical_layout.crop_x, 35);
         assert_eq!(restored.cfg.vertical_layout.rotate, 1);
         assert_eq!(restored.cfg.vertical_layout.bg_color, [20, 30, 40]);
+        assert!(restored.cfg.vertical_layout.include_program_overlays);
         assert_eq!(restored.cfg.vertical_layout.overlays[0].input, Some(3));
         assert!((restored.cfg.vertical_layout.overlays[0].opacity - 0.85).abs() < 1e-4);
         assert_eq!(restored.cfg.vertical_layout.overlays[1].w, 1.0);

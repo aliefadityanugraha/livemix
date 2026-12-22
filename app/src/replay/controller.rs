@@ -95,7 +95,8 @@ fn monitors_row(ui: &mut egui::Ui, s: &mut Switcher, t: f64, cameras: &[usize], 
         if s.replay_channel == channel || s.replay_channel == 2 {
             painter.rect_stroke(rect, 0.0, Stroke::new(2.0_f32, Color32::WHITE), egui::StrokeKind::Inside);
         }
-        let response = ui.interact(rect, ui.id().with(("replay-monitor", channel)), Sense::click());
+        let response = ui.interact(rect, ui.id().with(("replay-monitor", channel)), Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
         if response.clicked() && !s.replay_ui.preview_mode { s.replay_channel = channel; }
     }
     let cell = Vec2::new((monitor - gap) / 2.0, (height - gap) / 2.0);
@@ -115,7 +116,8 @@ fn monitors_row(ui: &mut egui::Ui, s: &mut Switcher, t: f64, cameras: &[usize], 
             }
         }
         strip(&painter, rect, &text, shade);
-        let response = ui.interact(rect, ui.id().with(("replay-camera", angle)), Sense::click());
+        let response = ui.interact(rect, ui.id().with(("replay-camera", angle)), Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
         if response.clicked() {
             for channel in 0..2 {
                 if s.replay_channel == channel || s.replay_channel == 2 { s.replay_cameras[channel] = angle; }
