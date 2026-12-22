@@ -25,13 +25,4 @@ Pick the guide that matches what you want to do.
 | Understand the source layout and the checks to run before a change | [Agent and developer guide](../AGENTS.md) |
 | Verify streaming with a local MediaMTX server | [Streaming integration test](SETUP.md#streaming-integration-test) |
 
-## Project notes
-
-These two documents are in Portuguese and describe internal working plans.
-
-| Document | Content |
-| --- | --- |
-| [Plano de estabilização](PLANO-ESTABILIZACAO.md) | Stabilization plan with acceptance criteria |
-| [Auditoria dos modais](AUDITORIA-MODAIS.md) | Audit of dialogs and settings against the reference application |
-
 Third-party DSP and VISCA code is covered by the [MIT notice](THIRD-PARTY-MIT.txt).

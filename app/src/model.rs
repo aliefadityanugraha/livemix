@@ -1290,6 +1290,7 @@ pub struct Switcher {
     /// (frmmain cmdRecSetup, cmdStreamingSetup, cmdMultiCorderSetup, cmdPlayListSetup).
     pub rec_setup: bool,
     pub stream_setup: bool,
+    pub vertical_editor_open: bool,
     pub stream_slot: usize,
     pub stream_active: [bool; crate::stream::COUNT],
     pub stream_status: [String; crate::stream::COUNT],
@@ -1778,6 +1779,8 @@ pub struct Settings {
     pub mc_omt_direct: bool,
     /// Streaming Settings (frmStreaming): destination, URL, stream name or key, quality.
     pub streams: [crate::stream::Destination; crate::stream::COUNT],
+    /// Custom Vertical (9:16) composition layout for Portrait streams.
+    pub vertical_layout: VerticalLayout,
     /// PlayList (frmPlaylist chkLoop): start again after the last input.
     pub playlist_loop: bool,
     /// Project format (Settings → Display "Output Size", "Master Frame Rate", interlaced):
@@ -1815,6 +1818,43 @@ pub struct Settings {
     /// Checked MIDI devices (indexes from `midi::Input::devices`).
     pub midi_devices: Vec<usize>,
     pub midi_feedback: Vec<crate::controls::Feedback>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct VerticalOverlay {
+    pub input: Option<u32>,
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    pub opacity: f32,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct VerticalLayout {
+    pub main_input: Option<u32>,
+    /// 0 = Fill (Crop 9:16), 1 = Fit (Letterbox), 2 = Top-Third (16:9 + graphics space)
+    pub fit_mode: u8,
+    pub crop_x: i8,
+    pub rotate: u8,
+    pub bg_color: [u8; 3],
+    pub overlays: [VerticalOverlay; 2],
+}
+
+impl Default for VerticalLayout {
+    fn default() -> Self {
+        Self {
+            main_input: None,
+            fit_mode: 0,
+            crop_x: 0,
+            rotate: 0,
+            bg_color: [12, 14, 18],
+            overlays: [
+                VerticalOverlay { input: None, x: 0.0, y: 0.0, w: 1.0, h: 1.0, opacity: 1.0 },
+                VerticalOverlay { input: None, x: 0.0, y: 0.0, w: 1.0, h: 1.0, opacity: 1.0 },
+            ],
+        }
+    }
 }
 
 impl Default for Settings {
@@ -1902,6 +1942,7 @@ impl Default for Settings {
             mc_ndi_mkv: false,
             mc_omt_direct: false,
             streams: Default::default(),
+            vertical_layout: Default::default(),
             playlist_loop: false,
             out_size: 6,
             out_rate: 6,
@@ -2175,7 +2216,19 @@ impl Switcher {
             format!("streams={}", serde_json::Value::Array(c.streams.iter().map(|d|
                 serde_json::json!({"provider": d.provider, "url": d.url, "key": d.key,
                     "quality": d.quality, "source": d.source, "hardware": d.hardware, "hevc": d.hevc,
-                    "direct": d.direct, "bitrate": d.bitrate, "source_audio": d.source_audio})).collect())),
+                    "direct": d.direct, "bitrate": d.bitrate, "source_audio": d.source_audio,
+                    "vertical": d.vertical, "vertical_fit": d.vertical_fit, "crop_x": d.crop_x,
+                    "custom_vertical": d.custom_vertical})).collect())),
+            format!("vertical_layout={}", serde_json::json!({
+                "main_input": c.vertical_layout.main_input,
+                "fit_mode": c.vertical_layout.fit_mode,
+                "crop_x": c.vertical_layout.crop_x,
+                "rotate": c.vertical_layout.rotate,
+                "bg_color": c.vertical_layout.bg_color,
+                "overlays": c.vertical_layout.overlays.iter().map(|o| serde_json::json!({
+                    "input": o.input, "x": o.x, "y": o.y, "w": o.w, "h": o.h, "opacity": o.opacity
+                })).collect::<Vec<_>>(),
+            })),
             format!("playlist_loop={}", b(c.playlist_loop)),
             format!("out_size={}", c.out_size),
             format!("out_rate={}", c.out_rate),
@@ -2385,6 +2438,37 @@ impl Switcher {
                             destination.hevc = stream["hevc"].as_bool().unwrap_or(false);
                             destination.direct = stream["direct"].as_u64().and_then(|value| u32::try_from(value).ok());
                             destination.bitrate = stream["bitrate"].as_u64().map(|value| value.clamp(1, 100) as u32);
+                            destination.vertical = stream["vertical"].as_bool().unwrap_or(false);
+                            destination.vertical_fit = stream["vertical_fit"].as_u64().unwrap_or(0).min(1) as u8;
+                            destination.crop_x = stream["crop_x"].as_i64().unwrap_or(0).clamp(-100, 100) as i8;
+                            destination.custom_vertical = stream["custom_vertical"].as_bool().unwrap_or(false);
+                        }
+                    }
+                }
+                "vertical_layout" => {
+                    if let Ok(val) = serde_json::from_str::<serde_json::Value>(v) {
+                        c.vertical_layout.main_input = val["main_input"].as_u64().and_then(|n| u32::try_from(n).ok());
+                        c.vertical_layout.fit_mode = val["fit_mode"].as_u64().unwrap_or(0).min(2) as u8;
+                        c.vertical_layout.crop_x = val["crop_x"].as_i64().unwrap_or(0).clamp(-100, 100) as i8;
+                        c.vertical_layout.rotate = val["rotate"].as_u64().unwrap_or(0).min(3) as u8;
+                        if let Some(bg) = val["bg_color"].as_array() {
+                            if bg.len() == 3 {
+                                c.vertical_layout.bg_color = [
+                                    bg[0].as_u64().unwrap_or(12).min(255) as u8,
+                                    bg[1].as_u64().unwrap_or(14).min(255) as u8,
+                                    bg[2].as_u64().unwrap_or(18).min(255) as u8,
+                                ];
+                            }
+                        }
+                        if let Some(ovs) = val["overlays"].as_array() {
+                            for (dst, src) in c.vertical_layout.overlays.iter_mut().zip(ovs) {
+                                dst.input = src["input"].as_u64().and_then(|n| u32::try_from(n).ok());
+                                dst.x = src["x"].as_f64().unwrap_or(dst.x as f64).clamp(0.0, 0.95) as f32;
+                                dst.y = src["y"].as_f64().unwrap_or(dst.y as f64).clamp(0.0, 0.95) as f32;
+                                dst.w = src["w"].as_f64().unwrap_or(dst.w as f64).clamp(0.05, 1.0) as f32;
+                                dst.h = src["h"].as_f64().unwrap_or(dst.h as f64).clamp(0.05, 1.0) as f32;
+                                dst.opacity = src["opacity"].as_f64().unwrap_or(dst.opacity as f64).clamp(0.0, 1.0) as f32;
+                            }
                         }
                     }
                 }
@@ -2476,6 +2560,7 @@ impl Switcher {
             fullscreen: [false; 2],
             rec_setup: false,
             stream_setup: false,
+            vertical_editor_open: false,
             stream_slot: 0,
             stream_active: Default::default(),
             stream_status: Default::default(),
@@ -5030,5 +5115,40 @@ mod portable_settings_tests {
         let deck = s.input(deck_id).unwrap();
         assert!(!deck.playing, "global play_active must not autoplay a paused PowerPoint deck");
         assert_eq!(deck.pos, 2.0, "global restart_active must not reset the selected slide");
+    }
+
+    #[test]
+    fn vertical_layout_and_vertical_stream_settings_round_trip() {
+        let mut s = Switcher::empty();
+        s.cfg.streams[0].vertical = false;
+        s.cfg.streams[1].vertical = true;
+        s.cfg.streams[1].vertical_fit = 1;
+        s.cfg.streams[1].crop_x = -40;
+        s.cfg.streams[1].custom_vertical = true;
+        s.cfg.vertical_layout.main_input = Some(2);
+        s.cfg.vertical_layout.fit_mode = 2;
+        s.cfg.vertical_layout.crop_x = 35;
+        s.cfg.vertical_layout.rotate = 1;
+        s.cfg.vertical_layout.bg_color = [20, 30, 40];
+        s.cfg.vertical_layout.overlays[0] = VerticalOverlay {
+            input: Some(3), x: 0.0, y: 0.0, w: 1.0, h: 1.0, opacity: 0.85,
+        };
+
+        let encoded = s.portable_settings().unwrap();
+        let restored = Switcher::parse_portable_settings(&encoded).unwrap();
+        assert!(!restored.cfg.streams[0].vertical);
+        assert!(restored.cfg.streams[1].vertical);
+        assert_eq!(restored.cfg.streams[1].vertical_fit, 1);
+        assert_eq!(restored.cfg.streams[1].crop_x, -40);
+        assert!(restored.cfg.streams[1].custom_vertical);
+        assert_eq!(restored.cfg.vertical_layout.main_input, Some(2));
+        assert_eq!(restored.cfg.vertical_layout.fit_mode, 2);
+        assert_eq!(restored.cfg.vertical_layout.crop_x, 35);
+        assert_eq!(restored.cfg.vertical_layout.rotate, 1);
+        assert_eq!(restored.cfg.vertical_layout.bg_color, [20, 30, 40]);
+        assert_eq!(restored.cfg.vertical_layout.overlays[0].input, Some(3));
+        assert!((restored.cfg.vertical_layout.overlays[0].opacity - 0.85).abs() < 1e-4);
+        assert_eq!(restored.cfg.vertical_layout.overlays[1].w, 1.0);
+        assert_eq!(restored.cfg.vertical_layout.overlays[1].h, 1.0);
     }
 }

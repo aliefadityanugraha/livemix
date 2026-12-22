@@ -296,9 +296,11 @@ impl App {
             }
             let leader = groups.iter().position(|group| group.first().is_some_and(|(_, first)| {
                 !first.is_srt() && !destination.is_srt()
-                    && (first.source, first.direct, first.quality, first.bitrate, first.hardware, first.hevc, first.source_audio, first.audio_rate())
+                    && (first.source, first.direct, first.quality, first.bitrate, first.hardware, first.hevc, first.source_audio,
+                        first.audio_rate(), first.vertical, first.vertical_fit, first.crop_x, first.custom_vertical)
                     == (destination.source, destination.direct, destination.quality, destination.bitrate, destination.hardware,
-                        destination.hevc, destination.source_audio, destination.audio_rate())
+                        destination.hevc, destination.source_audio, destination.audio_rate(), destination.vertical,
+                        destination.vertical_fit, destination.crop_x, destination.custom_vertical)
             })).unwrap_or(index);
             groups[leader].push((index, destination.clone()));
         }
@@ -320,8 +322,12 @@ impl App {
                     for (index, _) in &group { self.s.stream_status[*index] = text.clone(); }
                     continue;
                 }
-                let (size, fps) = self.record_format;
+                let (proj_size, fps) = self.record_format;
                 let destinations: Vec<_> = group.iter().map(|(_, destination)| destination).collect();
+                let size = destinations.first()
+                    .filter(|d| d.vertical && d.custom_vertical)
+                    .map(|d| d.target_resolution())
+                    .unwrap_or(proj_size);
                 if retry.attempts() == 0 { for (index, _) in &group { self.s.stream_logs[*index].clear(); } }
                 match stream::Output::start_group(&destinations, size, fps) {
                     Ok(output) => { *slot = Some((self.record_format, group.clone(), output)); retry.connected(now); }

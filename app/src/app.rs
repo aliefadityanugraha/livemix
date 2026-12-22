@@ -446,6 +446,13 @@ impl App {
             live.extend(tr.stinger.as_ref().map(|stinger| stinger.input));
         }
         live.extend(s.overlays.iter().filter(|c| c.on || c.level > 0.0).filter_map(|c| c.input));
+        let custom_vertical_active = s.vertical_editor_open
+            || ctx.data(|d| d.get_temp::<u8>(egui::Id::new("output-monitor-view")).unwrap_or(0) > 0)
+            || s.cfg.streams.iter().zip(&s.stream_active).any(|(d, active)| *active && d.vertical && d.custom_vertical);
+        if custom_vertical_active {
+            live.extend(s.cfg.vertical_layout.main_input.filter(|id| s.input(*id).is_some()));
+            live.extend(s.cfg.vertical_layout.overlays.iter().filter(|o| o.opacity > 0.0).filter_map(|o| o.input).filter(|id| s.input(*id).is_some()));
+        }
         // A Video Delay keeps its source reading even while the source is not on screen.
         live.extend(s.inputs.iter().filter_map(|input| match &input.kind {
             Kind::VideoDelay { source, .. } => *source,
@@ -864,6 +871,7 @@ impl App {
             let state = self.program.lock().unwrap();
             (state.error.is_none(), state.scope_error.is_none(),
                 state.target.as_ref().is_some_and(program::Target::has_pending)
+                || state.vertical_target.as_ref().is_some_and(program::Target::has_pending)
                 || state.scope_target.as_ref().is_some_and(program::Target::has_pending))
         };
         let mut frames = Vec::new();
@@ -932,10 +940,20 @@ impl App {
                     groups.push((route, route.source, program::Destinations { streams: vec![sink.clone()], ..Default::default() }));
                 }
             }
+            let mut vertical_groups: Vec<([u32; 2], u32, program::Destinations)> = Vec::new();
             for (index, (_, _, sink)) in self.stream_outputs.iter().enumerate().filter_map(|(index, sink)| sink.as_ref().map(|sink| (index, sink))) {
                 let destination = &self.s.cfg.streams[index];
                 let route = stream_route(&self.s, destination);
                 let audio_source = if destination.source_audio { route.source } else { SRC_OUTPUT };
+                if destination.vertical && destination.custom_vertical {
+                    let vsize = destination.target_resolution();
+                    if let Some((_, _, destinations)) = vertical_groups.iter_mut().find(|(s0, audio, _)| *s0 == vsize && *audio == audio_source) {
+                        destinations.streams.push(sink.clone());
+                    } else {
+                        vertical_groups.push((vsize, audio_source, program::Destinations { streams: vec![sink.clone()], ..Default::default() }));
+                    }
+                    continue;
+                }
                 if let Some((_, _, destinations)) = groups.iter_mut().find(|(existing, audio, destinations)| *existing == route && *audio == audio_source && !destinations.key_fill) {
                     destinations.streams.push(sink.clone());
                 } else {
@@ -1016,6 +1034,25 @@ impl App {
                 });
                 frames.push((size, ctx.tessellate(shapes, 1.0), captured_at, recorders));
             }
+            for (vsize, audio_source, mut recorders) in vertical_groups {
+                let vroute = OutputRoute { source: audio_source, overlays: false };
+                let cursor = match self.group_audio.iter().position(|(key, _)| *key == (vroute, audio_source)) {
+                    Some(index) => &mut self.group_audio[index].1,
+                    None => {
+                        self.group_audio.push(((vroute, audio_source), audio::AudioCursor::default()));
+                        &mut self.group_audio.last_mut().unwrap().1
+                    }
+                };
+                let (end, count) = cursor.window(captured_at, nominal);
+                recorders.audio = self.mix_audio(audio_source, end, count);
+                let vrect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(vsize[0] as f32, vsize[1] as f32));
+                let painter = egui::Painter::new(ctx.clone(), layer, vrect);
+                draw_vertical_canvas(&painter, vrect, &self.s, now);
+                let shapes = ctx.graphics_mut(|graphics| {
+                    std::mem::take(graphics.entry(layer)).all_entries().cloned().collect()
+                });
+                frames.push((vsize, ctx.tessellate(shapes, 1.0), captured_at, recorders));
+            }
         }
         if scopes_available && self.scope_key.1 != 0 && now >= self.next_wave {
             self.next_wave = now + 0.1;
@@ -1071,6 +1108,9 @@ impl App {
                                 if let Some(target) = state.target.as_mut() {
                                     target.collect(painter.gl())?;
                                 }
+                                if let Some(target) = state.vertical_target.as_mut() {
+                                    target.collect(painter.gl())?;
+                                }
                                 if let Some(target) = state.scope_target.as_mut() {
                                     if let Err(error) = target.collect(painter.gl()) {
                                         state.scope_error = Some(error);
@@ -1085,6 +1125,13 @@ impl App {
                                             state.scope_target.as_mut().unwrap().capture(painter, *size, meshes, *captured_at, destinations)
                                         })();
                                         if let Err(error) = capture { state.scope_error = Some(error); }
+                                        continue;
+                                    }
+                                    if size[1] > size[0] {
+                                        if state.vertical_target.is_none() {
+                                            state.vertical_target = Some(program::Target::new(painter.gl())?);
+                                        }
+                                        state.vertical_target.as_mut().unwrap().capture(painter, *size, meshes, *captured_at, destinations)?;
                                         continue;
                                     }
                                     if state.target.is_none() {

@@ -1,223 +1,887 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LiveMix: open-source live video switcher and streaming studio</title>
-<meta name="description" content="LiveMix is a free, open-source live video production switcher written in Rust for Windows and Apple Silicon. Switch cameras, clips and network video, mix stereo audio, record, stream, run instant replay and a teleprompter.">
-<meta name="keywords" content="live video switcher, video mixer, live streaming software, production switcher, instant replay, teleprompter, NDI, SRT, RTMP, DeckLink, open source, Rust">
-<link rel="canonical" href="https://mrbocao.github.io/livemix/">
-<link rel="icon" type="image/png" href="icon.png">
+<title>LiveMix by aliefadityanugraha — Futuristic Live Video Switcher &amp; Vertical Streaming Studio</title>
+<meta name="description" content="LiveMix by aliefadityanugraha (forked from mrbocao/livemix) is an open-source Rust live video production switcher and streaming studio for Windows and Apple Silicon with simultaneous 16:9 Landscape and 9:16 Vertical streaming.">
+<meta name="keywords" content="LiveMix, aliefadityanugraha, mrbocao, live video switcher, vertical streaming, 9:16 TikTok stream, RTMP, SRT, NDI, OMT, DeckLink, Rust, instant replay, teleprompter">
+<link rel="icon" type="image/png" href="../../app/assets/livemix-icon.png">
 <meta property="og:type" content="website">
-<meta property="og:title" content="LiveMix: open-source live video switcher and streaming studio">
-<meta property="og:description" content="Switch cameras, clips and network video, mix stereo audio, record, stream and run instant replay and a teleprompter. Windows and Apple Silicon.">
-<meta property="og:url" content="https://mrbocao.github.io/livemix/">
-<meta property="og:image" content="https://mrbocao.github.io/livemix/screenshots/switcher.png">
+<meta property="og:title" content="LiveMix by aliefadityanugraha — Live Video Switcher &amp; Vertical Streaming Studio">
+<meta property="og:description" content="Forked from mrbocao/livemix. Simultaneous 16:9 &amp; 9:16 streaming, Custom Vertical Layout Editor, PowerPoint/PDF slides, Instant Replay, Stereo DSP, NDI/OMT/SRT.">
+<meta property="og:image" content="../screenshots/switcher.png">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="LiveMix: open-source live video switcher">
-<meta name="twitter:description" content="Preview and Program switching, stereo audio, recording, streaming, instant replay and a teleprompter.">
-<meta name="twitter:image" content="https://mrbocao.github.io/livemix/screenshots/switcher.png">
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
-  "name": "LiveMix",
+  "name": "LiveMix by aliefadityanugraha",
   "applicationCategory": "MultimediaApplication",
-  "operatingSystem": "Windows, macOS (Apple Silicon)",
-  "description": "Open-source live video production switcher with Preview and Program, stereo audio mixing, recording, streaming, instant replay and a teleprompter.",
-  "url": "https://mrbocao.github.io/livemix/",
-  "downloadUrl": "https://github.com/mrbocao/livemix/releases",
-  "codeRepository": "https://github.com/mrbocao/livemix",
+  "operatingSystem": "Windows x64, macOS (Apple Silicon)",
+  "description": "Open-source live video production switcher and dual-orientation (16:9 + 9:16) streaming studio written in Rust, forked from mrbocao/livemix.",
+  "codeRepository": "https://github.com/aliefadityanugraha/livemix",
+  "isBasedOn": "https://github.com/mrbocao/livemix",
   "programmingLanguage": "Rust",
   "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
 }
 </script>
-<script type="application/ld+json">
-{
-  "@context": "https://schema.org",
-  "@type": "FAQPage",
-  "mainEntity": [
-    { "@type": "Question", "name": "Which systems does LiveMix run on?",
-      "acceptedAnswer": { "@type": "Answer", "text": "Windows x64 and Apple Silicon Macs. The two platforms have separate media backends." } },
-    { "@type": "Question", "name": "Does LiveMix need special hardware?",
-      "acceptedAnswer": { "@type": "Answer", "text": "No. A webcam or the built-in test sources are enough to try it. DeckLink, NDI and OMT need their own drivers or runtimes." } },
-    { "@type": "Question", "name": "Is LiveMix ready for a live show?",
-      "acceptedAnswer": { "@type": "Answer", "text": "LiveMix is alpha software. Rehearse first and check the roadmap for hardware combinations that still need testing." } }
-  ]
-}
-</script>
 <style>
 :root {
-  --bg: #f6f7f9; --panel: #ffffff; --text: #151a21; --dim: #566170; --line: #dfe3e8;
-  --accent: #1f6feb; --accent-text: #ffffff; --program: #1b9e4b; --preview: #d9822b; --shot: #0b0f14;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0a0f14; --panel: #131a22; --text: #e8edf2; --dim: #9aa6b4; --line: #26303b;
-    --accent: #4c8dff; --accent-text: #08111f; --shot: #000;
-  }
+  --bg: #05080f;
+  --bg-2: #0a101d;
+  --panel: rgba(15, 23, 42, 0.72);
+  --panel-solid: #0f172a;
+  --border: rgba(148, 163, 184, 0.16);
+  --border-glow: rgba(59, 130, 246, 0.45);
+  --text: #f1f5f9;
+  --dim: #94a3b8;
+  --blue: #3b82f6;
+  --cyan: #06b6d4;
+  --green: #10b981;
+  --amber: #f59e0b;
+  --red: #ef4444;
 }
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; }
-body { margin: 0; background: var(--bg); color: var(--text);
-  font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-a { color: var(--accent); }
-.wrap { width: min(1080px, 100% - 32px); margin: 0 auto; }
-header { border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; z-index: 5; }
-header .wrap { display: flex; align-items: center; gap: 24px; min-height: 56px; }
-.brand { display: flex; align-items: center; gap: 10px; font-weight: 700; color: var(--text); text-decoration: none; }
-.brand img { width: 28px; height: 28px; border-radius: 6px; }
-nav { display: flex; gap: 18px; margin-left: auto; flex-wrap: wrap; font-size: 15px; }
-nav a { color: var(--dim); text-decoration: none; }
-nav a:hover { color: var(--text); }
-.hero { padding: 56px 0 24px; }
-.hero h1 { font-size: clamp(30px, 5vw, 48px); line-height: 1.15; margin: 0 0 16px; max-width: 18ch; }
-.hero p.lead { font-size: 19px; color: var(--dim); max-width: 60ch; margin: 0 0 24px; }
-.tags { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 24px; padding: 0; list-style: none; }
-.tags li { border: 1px solid var(--line); background: var(--panel); border-radius: 999px; padding: 2px 12px; font-size: 14px; color: var(--dim); }
-.cta { display: flex; gap: 12px; flex-wrap: wrap; }
-.btn { display: inline-block; padding: 10px 20px; border-radius: 8px; text-decoration: none; font-weight: 600; border: 1px solid var(--line); color: var(--text); background: var(--panel); }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
-.shot { margin: 32px 0 0; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); background: var(--shot); }
-.shot img { display: block; width: 100%; height: auto; }
-.shot figcaption { padding: 8px 14px; font-size: 14px; color: var(--dim); background: var(--panel); border-top: 1px solid var(--line); }
-section { padding: 48px 0 8px; }
-h2 { font-size: 28px; margin: 0 0 8px; }
-.sub { color: var(--dim); margin: 0 0 24px; max-width: 64ch; }
-.grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); }
-.card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 20px; }
-.card h3 { margin: 0 0 6px; font-size: 18px; }
-.card p { margin: 0; color: var(--dim); font-size: 15px; }
-.bar { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 8px; background: var(--program); }
-.card:nth-child(2n) .bar { background: var(--preview); }
-.card:nth-child(3n) .bar { background: var(--accent); }
-.gallery { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
-.gallery .shot { margin: 0; }
-ul.plain { padding-left: 20px; color: var(--dim); }
-ul.plain li { margin: 4px 0; }
-details { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 18px; margin: 10px 0; }
-summary { cursor: pointer; font-weight: 600; }
-details p { color: var(--dim); margin: 8px 0 0; }
-footer { margin-top: 56px; border-top: 1px solid var(--line); padding: 24px 0 40px; color: var(--dim); font-size: 14px; }
-footer .wrap { display: flex; flex-wrap: wrap; gap: 8px 24px; }
-:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
-@media (max-width: 560px) { nav { display: none; } }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 16px/1.65 "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  overflow-x: hidden;
+}
+/* Futuristic ambient grid + glow */
+.ambient-bg {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background:
+    radial-gradient(ellipse 75% 50% at 18% 8%, rgba(59, 130, 246, 0.16), transparent 60%),
+    radial-gradient(ellipse 60% 45% at 85% 15%, rgba(6, 182, 212, 0.13), transparent 55%),
+    radial-gradient(ellipse 50% 40% at 50% 90%, rgba(16, 185, 129, 0.08), transparent 60%),
+    linear-gradient(to right, rgba(148, 163, 184, 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.04) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 100% 100%, 48px 48px, 48px 48px;
+  animation: ambientShift 16s ease-in-out infinite alternate;
+}
+@keyframes ambientShift {
+  0% { transform: scale(1) translate3d(0, 0, 0); opacity: 0.95; }
+  100% { transform: scale(1.04) translate3d(0, -10px, 0); opacity: 1; }
+}
+@keyframes fadeUp {
+  from { opacity: 0; transform: translateY(18px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes scanline {
+  0% { transform: translateY(-100%); opacity: 0; }
+  30% { opacity: 0.55; }
+  70% { opacity: 0.55; }
+  100% { transform: translateY(220%); opacity: 0; }
+}
+@keyframes floatSlow {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-5px); }
+}
+.hero .fork-pill { animation: fadeUp .55s cubic-bezier(.22,1,.36,1) both; }
+.hero h1 { animation: fadeUp .65s .08s cubic-bezier(.22,1,.36,1) both; }
+.hero .lead { animation: fadeUp .65s .16s cubic-bezier(.22,1,.36,1) both; }
+.hero-badges { animation: fadeUp .65s .22s cubic-bezier(.22,1,.36,1) both; }
+.cta { animation: fadeUp .65s .28s cubic-bezier(.22,1,.36,1) both; }
+.hero-frame { animation: fadeUp .75s .35s cubic-bezier(.22,1,.36,1) both; }
+.reveal {
+  opacity: 0;
+  transform: translateY(20px);
+  transition: opacity .6s cubic-bezier(.22,1,.36,1), transform .6s cubic-bezier(.22,1,.36,1);
+}
+.reveal.in {
+  opacity: 1;
+  transform: translateY(0);
+}
+@media (prefers-reduced-motion: reduce) {
+  .ambient-bg, .hero *, .screen-9-16, .screen-16-9::after { animation: none !important; }
+  .reveal { opacity: 1; transform: none; transition: none; }
+}
+a { color: #60a5fa; text-decoration: none; }
+a:hover { color: #93c5fd; }
+.wrap { width: min(1160px, 100% - 32px); margin: 0 auto; }
+
+/* Header */
+header {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  background: rgba(5, 8, 15, 0.78);
+  border-bottom: 1px solid var(--border);
+}
+header .wrap {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 64px;
+  gap: 16px;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-weight: 700;
+  font-size: 16px;
+  color: #fff;
+  letter-spacing: -0.01em;
+}
+.brand-mark {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(96,165,250,0.45);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  box-shadow: 0 0 18px rgba(59,130,246,0.28);
+  transition: transform .2s, box-shadow .2s;
+}
+.brand:hover .brand-mark {
+  transform: scale(1.06) rotate(-2deg);
+  box-shadow: 0 0 24px rgba(6,182,212,0.45);
+}
+.brand-mark img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.brand-sub {
+  display: block;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--dim);
+}
+nav {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  font-size: 14px;
+  font-weight: 500;
+}
+nav a { color: var(--dim); transition: color .15s; }
+nav a:hover { color: #fff; }
+.nav-pill {
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(59, 130, 246, 0.14);
+  border: 1px solid rgba(59, 130, 246, 0.4);
+  color: #93c5fd !important;
+}
+.nav-pill:hover {
+  background: rgba(59, 130, 246, 0.25);
+  color: #fff !important;
+}
+
+/* Hero */
+.hero {
+  padding: 64px 0 32px;
+  text-align: center;
+}
+.fork-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid var(--border);
+  font-size: 12.5px;
+  color: var(--dim);
+  margin-bottom: 22px;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.35);
+}
+.pulse-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--green);
+  box-shadow: 0 0 10px var(--green);
+  animation: pulse 2s infinite;
+}
+@keyframes pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.85); }
+}
+.hero h1 {
+  font-size: clamp(34px, 5.2vw, 58px);
+  line-height: 1.08;
+  letter-spacing: -0.03em;
+  margin: 0 auto 18px;
+  max-width: 19ch;
+  background: linear-gradient(135deg, #ffffff 25%, #93c5fd 65%, #22d3ee 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.hero .lead {
+  font-size: clamp(16px, 2vw, 19px);
+  color: var(--dim);
+  max-width: 66ch;
+  margin: 0 auto 28px;
+}
+.hero-badges {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 30px;
+  padding: 0;
+  list-style: none;
+}
+.hero-badges li {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  padding: 4px 11px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.78);
+  border: 1px solid var(--border);
+  color: #cbd5e1;
+}
+.cta {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 22px;
+  border-radius: 10px;
+  font-weight: 600;
+  font-size: 14.5px;
+  border: 1px solid var(--border);
+  background: rgba(15, 23, 42, 0.85);
+  color: #fff;
+  transition: transform .15s, border-color .15s, box-shadow .15s;
+}
+.btn:hover {
+  transform: translateY(-1px);
+  border-color: rgba(148, 163, 184, 0.45);
+  color: #fff;
+}
+.btn.primary {
+  background: linear-gradient(135deg, #2563eb, #0891b2);
+  border-color: rgba(96, 165, 250, 0.5);
+  box-shadow: 0 8px 28px rgba(37, 99, 235, 0.35);
+}
+.btn.primary:hover {
+  box-shadow: 0 12px 34px rgba(6, 182, 212, 0.42);
+}
+
+/* Futuristic Showcase Frame */
+.hero-frame {
+  margin: 42px auto 0;
+  border-radius: 14px;
+  padding: 10px;
+  background: linear-gradient(180deg, rgba(59,130,246,0.22), rgba(15,23,42,0.5));
+  border: 1px solid rgba(96, 165, 250, 0.32);
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.75), 0 0 60px rgba(37, 99, 235, 0.14);
+}
+.frame-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 10px 10px;
+  font-size: 12px;
+  color: var(--dim);
+}
+.dots { display: flex; gap: 6px; }
+.dots span { width: 10px; height: 10px; border-radius: 50%; background: rgba(148,163,184,0.3); }
+.dots span:nth-child(1) { background: #ef4444; }
+.dots span:nth-child(2) { background: #f59e0b; }
+.dots span:nth-child(3) { background: #10b981; }
+.hero-frame img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 8px;
+  cursor: zoom-in;
+}
+
+/* Sections */
+section { padding: 72px 0 8px; }
+.sec-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 28px;
+  flex-wrap: wrap;
+}
+.kicker {
+  display: inline-block;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--cyan);
+  margin-bottom: 6px;
+}
+h2 {
+  font-size: clamp(26px, 3.4vw, 36px);
+  margin: 0;
+  letter-spacing: -0.02em;
+  color: #fff;
+}
+.sub { color: var(--dim); margin: 6px 0 0; max-width: 62ch; font-size: 15.5px; }
+
+/* Highlight Dual-Orientation Card */
+.dual-box {
+  display: grid;
+  grid-template-columns: 1.15fr 0.85fr;
+  gap: 24px;
+  background: var(--panel);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--border-glow);
+  border-radius: 16px;
+  padding: 28px;
+  box-shadow: 0 20px 50px rgba(0,0,0,0.45);
+}
+.dual-visual {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  background: rgba(5, 8, 15, 0.75);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 20px;
+}
+.screen-16-9 {
+  width: 64%;
+  aspect-ratio: 16 / 9;
+  border-radius: 8px;
+  background: linear-gradient(135deg, #0f172a, #1e3a8a);
+  border: 1.5px solid var(--green);
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+  color: #bbf7d0;
+  box-shadow: 0 0 24px rgba(16,185,129,0.18);
+}
+.screen-16-9::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  height: 40%;
+  background: linear-gradient(to bottom, transparent, rgba(16,185,129,0.16), transparent);
+  animation: scanline 4.5s linear infinite;
+}
+.screen-9-16 {
+  width: 24%;
+  aspect-ratio: 9 / 16;
+  border-radius: 10px;
+  background: linear-gradient(180deg, #172554, #0f172a, #312e81);
+  border: 1.5px solid var(--cyan);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 6px;
+  font-family: ui-monospace, monospace;
+  font-size: 11px;
+  color: #a5f3fc;
+  box-shadow: 0 0 24px rgba(6,182,212,0.22);
+  animation: floatSlow 4s ease-in-out infinite;
+}
+.mini-ov {
+  width: 85%;
+  padding: 3px 0;
+  text-align: center;
+  font-size: 9px;
+  border-radius: 4px;
+  background: rgba(59, 130, 246, 0.35);
+  border: 1px dashed rgba(147, 197, 253, 0.7);
+}
+.dual-list {
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+  color: #cbd5e1;
+  font-size: 14.5px;
+}
+.dual-list li::before {
+  content: "▸ ";
+  color: var(--cyan);
+  font-weight: 700;
+}
+
+/* Feature Cards */
+.grid {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+}
+.card {
+  background: var(--panel);
+  backdrop-filter: blur(10px);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 22px;
+  transition: transform .18s, border-color .18s, box-shadow .18s;
+}
+.card:hover {
+  transform: translateY(-3px);
+  border-color: rgba(96, 165, 250, 0.45);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+}
+.card-tag {
+  display: inline-block;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 3px 8px;
+  border-radius: 5px;
+  margin-bottom: 10px;
+  background: rgba(59,130,246,0.14);
+  color: #93c5fd;
+  border: 1px solid rgba(59,130,246,0.28);
+}
+.card:nth-child(2n) .card-tag {
+  background: rgba(16,185,129,0.14);
+  color: #6ee7b7;
+  border-color: rgba(16,185,129,0.28);
+}
+.card:nth-child(3n) .card-tag {
+  background: rgba(6,182,212,0.14);
+  color: #67e8f9;
+  border-color: rgba(6,182,212,0.28);
+}
+.card h3 { margin: 0 0 8px; font-size: 18px; color: #fff; }
+.card p { margin: 0; color: var(--dim); font-size: 14.5px; }
+
+/* Modern Gallery + Lightbox */
+.gallery {
+  display: grid;
+  gap: 18px;
+  grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+}
+.shot {
+  margin: 0;
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  transition: transform .2s, border-color .2s, box-shadow .2s;
+}
+.shot:hover {
+  transform: translateY(-4px);
+  border-color: var(--border-glow);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.55);
+}
+.shot-img-wrap {
+  overflow: hidden;
+  background: #020408;
+  aspect-ratio: 16 / 9;
+}
+.shot img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  cursor: zoom-in;
+  transition: transform .35s ease;
+}
+.shot:hover img { transform: scale(1.03); }
+.shot figcaption {
+  padding: 12px 16px;
+  font-size: 13.5px;
+  color: #cbd5e1;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-top: 1px solid var(--border);
+}
+.shot figcaption span {
+  font-size: 11px;
+  color: var(--dim);
+  font-family: ui-monospace, monospace;
+}
+
+/* Lightbox */
+#lightbox {
+  position: fixed;
+  inset: 0;
+  background: rgba(2, 4, 10, 0.9);
+  backdrop-filter: blur(8px);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+  padding: 24px;
+}
+#lightbox.open { display: flex; }
+#lightbox img {
+  max-width: 96vw;
+  max-height: 88vh;
+  border-radius: 10px;
+  border: 1px solid var(--border-glow);
+  box-shadow: 0 24px 70px rgba(0,0,0,0.85);
+}
+#lightbox-close {
+  position: fixed;
+  top: 18px;
+  right: 24px;
+  background: var(--panel-solid);
+  color: #fff;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 12px;
+  cursor: pointer;
+  font-size: 14px;
+}
+
+/* FAQ */
+details {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px 20px;
+  margin: 10px 0;
+}
+summary { cursor: pointer; font-weight: 600; color: #fff; }
+details p { color: var(--dim); margin: 8px 0 0; font-size: 14.5px; }
+
+/* Footer */
+footer {
+  margin-top: 72px;
+  border-top: 1px solid var(--border);
+  background: rgba(5, 8, 15, 0.85);
+  padding: 32px 0 44px;
+  color: var(--dim);
+  font-size: 13.5px;
+}
+footer .wrap {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px 24px;
+}
+.footer-links { display: flex; gap: 20px; flex-wrap: wrap; }
+
+@media (max-width: 820px) {
+  .dual-box { grid-template-columns: 1fr; }
+}
+@media (max-width: 640px) {
+  nav { display: none; }
+}
 </style>
 </head>
 <body>
+<div class="ambient-bg" aria-hidden="true"></div>
+
 <header>
   <div class="wrap">
-    <a class="brand" href="#top"><img src="icon.png" alt="" width="28" height="28">LiveMix</a>
+    <a class="brand" href="#top">
+      <div class="brand-mark">
+        <img src="../../app/assets/livemix-icon.png" alt="LiveMix icon" width="34" height="34">
+      </div>
+      <div>
+        LiveMix
+        <span class="brand-sub">by aliefadityanugraha · forked from mrbocao</span>
+      </div>
+    </a>
     <nav aria-label="Main">
+      <a href="#vertical">9:16 Studio</a>
       <a href="#features">Features</a>
-      <a href="#screenshots">Screenshots</a>
+      <a href="#screenshots">Gallery</a>
       <a href="#docs">Docs</a>
       <a href="#faq">FAQ</a>
-      <a href="https://github.com/mrbocao/livemix">GitHub</a>
+      <a class="nav-pill" href="https://github.com/aliefadityanugraha/livemix">GitHub</a>
     </nav>
   </div>
 </header>
 
 <main id="top">
-<div class="wrap">
-  <div class="hero">
-    <h1>Open-source live video switcher and streaming studio</h1>
-    <p class="lead">Switch cameras, clips, graphics and network video in a Preview and Program workflow. Mix stereo audio, record, stream, replay the last play and read a script on a teleprompter, all from one desktop app written in Rust.</p>
-    <ul class="tags" aria-label="Supported platforms and protocols">
-      <li>Windows x64</li><li>Apple Silicon</li><li>NDI</li><li>OMT</li><li>SRT</li><li>RTMP</li><li>DeckLink</li><li>VISCA</li><li>MIDI</li>
-    </ul>
-    <div class="cta">
-      <a class="btn primary" href="https://github.com/mrbocao/livemix/releases">Download a test build</a>
-      <a class="btn" href="https://github.com/mrbocao/livemix">View on GitHub</a>
-      <a class="btn" href="https://github.com/mrbocao/livemix/blob/main/docs/SETUP.md">Setup guide</a>
-    </div>
-    <figure class="shot">
-      <img src="screenshots/switcher.png" alt="LiveMix with Preview and Program monitors, transition buttons and a row of input cards" width="1600" height="900">
-      <figcaption>The switching desk with demo inputs.</figcaption>
-    </figure>
+  <div class="wrap">
+    <section class="hero">
+      <div class="fork-pill">
+        <span class="pulse-dot"></span>
+        <span><strong>LiveMix by aliefadityanugraha</strong> · Forked from <a href="https://github.com/mrbocao/livemix">mrbocao/livemix</a></span>
+      </div>
+      <h1>Next-Gen Rust Live Video Switcher &amp; Dual-Stream Studio</h1>
+      <p class="lead">
+        Switch cameras, clips, PowerPoint/PDF decks, and network video in a fast Preview &amp; Program workflow.
+        Stream simultaneously to <strong>16:9 YouTube</strong> and <strong>9:16 TikTok / IG Reels</strong> with a custom vertical canvas, stereo DSP audio, instant replay, and teleprompter.
+      </p>
+      <ul class="hero-badges">
+        <li>Windows x64</li>
+        <li>Apple Silicon</li>
+        <li>16:9 + 9:16 Dual Stream</li>
+        <li>RTMP / SRT</li>
+        <li>OMT / NDI</li>
+        <li>DeckLink</li>
+        <li>PowerPoint &amp; PDF</li>
+        <li>EN / PT-BR / ID</li>
+      </ul>
+      <div class="cta">
+        <a class="btn primary" href="https://github.com/aliefadityanugraha/livemix/releases">Download Release Build</a>
+        <a class="btn" href="https://github.com/aliefadityanugraha/livemix">View Fork on GitHub</a>
+        <a class="btn" href="../SETUP.md">Setup &amp; Dependencies</a>
+      </div>
+
+      <figure class="hero-frame">
+        <div class="frame-bar">
+          <div class="dots"><span></span><span></span><span></span></div>
+          <span>LiveMix Studio · Modern Theme · Preview / Program Desk</span>
+          <span>1080p • Rust + OpenGL</span>
+        </div>
+        <img src="../screenshots/switcher.png" alt="LiveMix switching desk with Preview and Program monitors, T-bar, and input grid" onclick="openLightbox(this.src, this.alt)">
+      </figure>
+    </section>
   </div>
-</div>
 
-<div class="wrap" id="features">
-  <section>
-    <h2>What LiveMix does</h2>
-    <p class="sub">Alpha software for operators who want to run a multi-camera production from a single machine.</p>
-    <div class="grid">
-      <div class="card"><h3><span class="bar"></span>Switch and compose</h3><p>Cut, timed transitions, T-bar, stingers, eight overlay channels, layers, crop, chroma and luma key, 3D LUTs, and waveform, parade and vectorscope scopes.</p></div>
-      <div class="card"><h3><span class="bar"></span>Mix stereo audio</h3><p>48 kHz capture and monitoring, Master, A and B buses, and per-input EQ, gate, compression, gain and delay.</p></div>
-      <div class="card"><h3><span class="bar"></span>Record and distribute</h3><p>Four independently routed outputs to windows, DeckLink, NDI, OMT or SRT. Two recordings plus MultiCorder, and shared encoders for RTMP destinations.</p></div>
-      <div class="card"><h3><span class="bar"></span>Instant Replay</h3><p>Mark events across up to eight camera angles, cue A/B players, build playlists and export clips.</p></div>
-      <div class="card"><h3><span class="bar"></span>Capture hardware</h3><p>Webcams, capture cards, DeckLink, NDI and OMT. Pick the resolution, frame rate and video format the device reports, and attach the card's audio.</p></div>
-      <div class="card"><h3><span class="bar"></span>Teleprompter</h3><p>A scrolling script with a reading line, mirror and flip for a prompter glass, text file import, and keyboard, MIDI and automation control.</p></div>
-      <div class="card"><h3><span class="bar"></span>Studio scenes</h3><p>Web pages and presentations as inputs, and a Virtual Set with backdrop, presenter and foreground layers.</p></div>
-      <div class="card"><h3><span class="bar"></span>Control the show</h3><p>Telestrator, keyboard and MIDI shortcuts, a local web switcher, scripts and VISCA PTZ over UDP.</p></div>
-      <div class="card"><h3><span class="bar"></span>Your language</h3><p>Choose the interface language in Settings. English and Brazilian Portuguese are included, and the catalogs are plain JSON.</p></div>
-    </div>
-  </section>
-</div>
+  <!-- Highlight: Dual Orientation 16:9 + 9:16 -->
+  <div class="wrap" id="vertical">
+    <section>
+      <div class="sec-head">
+        <div>
+          <span class="kicker">New in this Fork</span>
+          <h2>Simultaneous 16:9 Landscape &amp; 9:16 Vertical Studio</h2>
+          <p class="sub">Stream YouTube (16:9) and TikTok / Instagram Reels (9:16) at the same time from one machine, with independent encoders and custom vertical composition.</p>
+        </div>
+      </div>
 
-<div class="wrap" id="screenshots">
-  <section>
-    <h2>Screenshots</h2>
-    <p class="sub">Windows interface with demo sources.</p>
-    <div class="gallery">
-      <figure class="shot"><img loading="lazy" src="screenshots/video-scopes.png" alt="Waveform and vectorscope shown in Preview" width="1600" height="900"><figcaption>Video scopes</figcaption></figure>
-      <figure class="shot"><img loading="lazy" src="screenshots/replay.png" alt="Replay camera monitors with event controls" width="1600" height="900"><figcaption>Instant Replay</figcaption></figure>
-      <figure class="shot"><img loading="lazy" src="screenshots/replay-controller.png" alt="Replay controller with event list, playlist and tag buttons" width="1600" height="900"><figcaption>Replay controller</figcaption></figure>
-      <figure class="shot"><img loading="lazy" src="screenshots/teleprompter.png" alt="Teleprompter in Preview with a highlighted reading line" width="1600" height="900"><figcaption>Teleprompter</figcaption></figure>
-      <figure class="shot"><img loading="lazy" src="screenshots/timing-tower.png" alt="Live timing tower GT title over a camera" width="1600" height="900"><figcaption>Live timing tower</figcaption></figure>
-      <figure class="shot"><img loading="lazy" src="screenshots/studio.png" alt="Virtual Set in Preview and a presentation in Program" width="1600" height="900"><figcaption>Virtual Set and presentation</figcaption></figure>
-      <figure class="shot"><img loading="lazy" src="screenshots/input-layers.png" alt="Input Settings showing layers" width="1600" height="900"><figcaption>Input layers</figcaption></figure>
-      <figure class="shot"><img loading="lazy" src="screenshots/network-outputs.png" alt="Network output settings" width="1600" height="900"><figcaption>Network outputs</figcaption></figure>
-    </div>
-  </section>
-</div>
+      <div class="dual-box">
+        <div>
+          <h3 style="margin:0 0 8px;color:#fff;font-size:21px;">Custom Vertical Layout Editor (9:16)</h3>
+          <p style="margin:0;color:var(--dim);font-size:14.5px;">
+            Design a dedicated 9:16 scene independently from your 16:9 Program Output, complete with live preview, drag-and-resize overlays, snap-to-center guides, and platform safe zones.
+          </p>
+          <ul class="dual-list">
+            <li><strong>Two Modes:</strong> Auto Crop/Fit (from Program with <code>9:16</code> guide) or dedicated <strong>Custom Vertical Layout</strong> offscreen canvas.</li>
+            <li><strong>Framing &amp; Rotation:</strong> Fill (Crop with X pan), Fit (Letterbox), Top-Third graphics space, plus <strong>0° / 90° / 180° / 270°</strong> rotation.</li>
+            <li><strong>Dual Overlays:</strong> Two independent vertical overlay slots with drag/resize, pixel inspector, opacity, and quick presets.</li>
+            <li><strong>Program Monitor Toggle:</strong> Switch the Output monitor between <code>16:9</code> (default), <code>9:16</code>, or <code>Both</code> side-by-side.</li>
+            <li><strong>1 · 2 · 3 Stream Marking:</strong> 3-second countdown overlay on Stream start/stop with click-again-to-cancel protection.</li>
+          </ul>
+        </div>
+        <div class="dual-visual" aria-hidden="true">
+          <div class="screen-16-9">
+            <span>PROGRAM 16:9<br>YouTube · 1920×1080</span>
+          </div>
+          <div class="screen-9-16">
+            <div class="mini-ov">OV1 · Banner</div>
+            <span>9:16<br>1080×1920</span>
+            <div class="mini-ov">OV2 · Lower 3rd</div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
 
-<div class="wrap" id="docs">
-  <section>
-    <h2>Get started</h2>
-    <p class="sub">Download a test build, install FFmpeg for the features that use it, add an input, put it in Preview and press Cut.</p>
-    <div class="grid">
-      <div class="card"><h3><a href="https://github.com/mrbocao/livemix/blob/main/docs/SETUP.md">Setup and dependencies</a></h3><p>Windows and Mac builds, FFmpeg, NDI, OMT, DeckLink, permissions and GPU setup.</p></div>
-      <div class="card"><h3><a href="https://github.com/mrbocao/livemix/blob/main/docs/OPERATOR.md">Operator guide</a></h3><p>Switching, audio, recording, streaming, Replay, Telestrator, Teleprompter and automation.</p></div>
-      <div class="card"><h3><a href="https://github.com/mrbocao/livemix/blob/main/docs/ROADMAP.md">Roadmap</a></h3><p>Open work and the hardware tests that would help most.</p></div>
-      <div class="card"><h3><a href="https://github.com/mrbocao/livemix/blob/main/CHANGELOG.md">Changelog</a></h3><p>What changed and when it applies.</p></div>
-    </div>
-  </section>
-</div>
+  <!-- Core & Updated Features -->
+  <div class="wrap" id="features">
+    <section>
+      <div class="sec-head">
+        <div>
+          <span class="kicker">Capabilities</span>
+          <h2>Everything Built Into LiveMix</h2>
+          <p class="sub">Engineered for low-latency live production, resilient streaming, and clean operator ergonomics.</p>
+        </div>
+      </div>
 
-<div class="wrap">
-  <section>
-    <h2>Help test it</h2>
-    <p class="sub">LiveMix needs operators with real hardware as much as it needs developers.</p>
-    <ul class="plain">
-      <li>Run a 30-minute rehearsal and report audio and video drift.</li>
-      <li>Test DeckLink, NDI, OMT or SRT on another machine, with the driver and signal you use.</li>
-      <li>Film a flash with two cameras to check Replay sync.</li>
-      <li>Translate the interface into your language.</li>
-    </ul>
-    <p><a class="btn primary" href="https://github.com/mrbocao/livemix/issues/new/choose">Report a result or a bug</a> <a class="btn" href="https://github.com/mrbocao/livemix/blob/main/CONTRIBUTING.md">Contributing guide</a></p>
-  </section>
-</div>
+      <div class="grid">
+        <div class="card">
+          <span class="card-tag">Streaming</span>
+          <h3>Resilient RTMP &amp; SRT</h3>
+          <p>Decoupled audio/video buffering prevents audio dropouts, jitter-tolerant frame pacing keeps motion smooth, and automatic reconnection recovers dropped uplinks.</p>
+        </div>
+        <div class="card">
+          <span class="card-tag">Switching</span>
+          <h3>Switch &amp; Compose</h3>
+          <p>Cut, timed transitions, T-bar with progress readout, GT stingers, 8 overlay channels, chroma/luma key, 3D LUTs, and waveform/vectorscope scopes.</p>
+        </div>
+        <div class="card">
+          <span class="card-tag">Audio DSP</span>
+          <h3>48 kHz Stereo Mixer</h3>
+          <p>Master, A, and B buses, non-blocking Headphone Monitoring (<code>HP</code>), Windows Media Foundation fallback, per-input EQ, gate, compressor, and ITU-R BS.1770 loudness.</p>
+        </div>
+        <div class="card">
+          <span class="card-tag">Presentations</span>
+          <h3>PowerPoint &amp; Direct PDF</h3>
+          <p>Open <code>.pptx</code>, <code>.ppt</code>, <code>.odp</code>, or <code>.pdf</code> directly (via <code>pdftoppm</code>) with transport seek, <code>‹ / ›</code> slide buttons, and <code>NextSlide</code>/<code>PreviousSlide</code> shortcuts.</p>
+        </div>
+        <div class="card">
+          <span class="card-tag">Network I/O</span>
+          <h3>OMT, NDI, SRT &amp; DeckLink</h3>
+          <p>Capture and output via Open Media Transport (OMT), NDI, SRT, and Blackmagic DeckLink, plus 4 independent output routes and MultiCorder.</p>
+        </div>
+        <div class="card">
+          <span class="card-tag">Sports &amp; Live</span>
+          <h3>Instant Replay &amp; Telestrator</h3>
+          <p>Mark events across up to 8 camera angles, cue A/B players, build highlight playlists, and draw live annotations with the Telestrator.</p>
+        </div>
+        <div class="card">
+          <span class="card-tag">Studio</span>
+          <h3>Virtual Set &amp; Teleprompter</h3>
+          <p>Multi-layer Virtual Set with animated camera moves, plus a mirror/flip Teleprompter controllable via keyboard, MIDI, or scripts.</p>
+        </div>
+        <div class="card">
+          <span class="card-tag">Automation</span>
+          <h3>MIDI, Rhai &amp; Web Controller</h3>
+          <p>Full MIDI learn &amp; activator feedback, Rhai scripting, VISCA PTZ over UDP, and a built-in browser switcher on port <code>8088</code>.</p>
+        </div>
+        <div class="card">
+          <span class="card-tag">Interface</span>
+          <h3>Modern UI &amp; 3 Languages</h3>
+          <p>Quick input search, persistent <code>+ Add Input</code> button, tally-framed monitors, and full translations in English, Português (BR), and Bahasa Indonesia.</p>
+        </div>
+      </div>
+    </section>
+  </div>
 
-<div class="wrap" id="faq">
-  <section>
-    <h2>Frequently asked questions</h2>
-    <details><summary>Which systems does LiveMix run on?</summary><p>Windows x64 and Apple Silicon Macs. The two platforms have separate media backends; the setup guide lists what each one supports.</p></details>
-    <details><summary>Does it need special hardware?</summary><p>No. A webcam or the built-in test sources are enough to try it. DeckLink, NDI and OMT need their own drivers or runtimes.</p></details>
-    <details><summary>Can I open presets from other switchers?</summary><p>Partly. The import report lists missing media and unsupported input types.</p></details>
-    <details><summary>Is it ready for a live show?</summary><p>It is alpha software. Rehearse first, and check the roadmap for combinations that still need hardware testing.</p></details>
-  </section>
-</div>
+  <!-- Modern Gallery -->
+  <div class="wrap" id="screenshots">
+    <section>
+      <div class="sec-head">
+        <div>
+          <span class="kicker">Visual Tour</span>
+          <h2>Studio Interface &amp; Tools</h2>
+          <p class="sub">Click any screenshot to inspect it in full-screen lightbox view.</p>
+        </div>
+      </div>
+
+      <div class="gallery">
+        <figure class="shot">
+          <div class="shot-img-wrap"><img loading="lazy" src="../screenshots/video-scopes.png" alt="Waveform and vectorscope in Preview" onclick="openLightbox(this.src, this.alt)"></div>
+          <figcaption>Video Scopes &amp; Parade <span>SCOPES</span></figcaption>
+        </figure>
+        <figure class="shot">
+          <div class="shot-img-wrap"><img loading="lazy" src="../screenshots/replay.png" alt="Instant Replay 8-angle monitors" onclick="openLightbox(this.src, this.alt)"></div>
+          <figcaption>Instant Replay (8 Angles) <span>REPLAY</span></figcaption>
+        </figure>
+        <figure class="shot">
+          <div class="shot-img-wrap"><img loading="lazy" src="../screenshots/replay-controller.png" alt="Replay controller and event list" onclick="openLightbox(this.src, this.alt)"></div>
+          <figcaption>Replay Event Controller <span>PLAYLIST</span></figcaption>
+        </figure>
+        <figure class="shot">
+          <div class="shot-img-wrap"><img loading="lazy" src="../screenshots/teleprompter.png" alt="Teleprompter with highlighted reading line" onclick="openLightbox(this.src, this.alt)"></div>
+          <figcaption>Teleprompter <span>SCRIPT</span></figcaption>
+        </figure>
+        <figure class="shot">
+          <div class="shot-img-wrap"><img loading="lazy" src="../screenshots/timing-tower.png" alt="Live timing tower GT overlay" onclick="openLightbox(this.src, this.alt)"></div>
+          <figcaption>Live Timing Tower GT <span>GRAPHICS</span></figcaption>
+        </figure>
+        <figure class="shot">
+          <div class="shot-img-wrap"><img loading="lazy" src="../screenshots/studio.png" alt="Virtual Set and presentation deck" onclick="openLightbox(this.src, this.alt)"></div>
+          <figcaption>Virtual Set &amp; Slides <span>STUDIO</span></figcaption>
+        </figure>
+        <figure class="shot">
+          <div class="shot-img-wrap"><img loading="lazy" src="../screenshots/input-layers.png" alt="Input Settings multi-layer compositing" onclick="openLightbox(this.src, this.alt)"></div>
+          <figcaption>Multi-Layer Input Settings <span>LAYERS</span></figcaption>
+        </figure>
+        <figure class="shot">
+          <div class="shot-img-wrap"><img loading="lazy" src="../screenshots/network-outputs.png" alt="Network outputs NDI OMT SRT" onclick="openLightbox(this.src, this.alt)"></div>
+          <figcaption>Network Outputs (OMT / NDI / SRT) <span>I/O</span></figcaption>
+        </figure>
+      </div>
+    </section>
+  </div>
+
+  <!-- Docs & Testing -->
+  <div class="wrap" id="docs">
+    <section>
+      <div class="sec-head">
+        <div>
+          <span class="kicker">Documentation</span>
+          <h2>Guides, Testing &amp; Architecture</h2>
+          <p class="sub">Everything you need to build, configure, automate, and stress-test LiveMix.</p>
+        </div>
+      </div>
+      <div class="grid">
+        <div class="card"><h3><a href="../SETUP.md">Setup &amp; Dependencies</a></h3><p>Windows &amp; macOS build steps, FFmpeg, OMT, NDI, DeckLink, and GPU acceleration.</p></div>
+        <div class="card"><h3><a href="../OPERATOR.md">Operator Guide</a></h3><p>Switching, stereo audio, 16:9 &amp; 9:16 streaming, PowerPoint/PDF, Replay, and automation.</p></div>
+        <div class="card"><h3><a href="../TESTING.md">Automated &amp; Stress Testing</a></h3><p>Run <code>scripts/run-all-tests.ps1</code> (211+ unit tests + selftest) and <code>scripts/stress-test.ps1</code> for CPU monitoring.</p></div>
+        <div class="card"><h3><a href="../../CHANGELOG.md">Changelog</a></h3><p>Full release notes covering RTMP stability, Vertical Studio, UI polish, and audio fixes.</p></div>
+      </div>
+    </section>
+  </div>
+
+  <!-- FAQ -->
+  <div class="wrap" id="faq">
+    <section>
+      <div class="sec-head">
+        <div>
+          <span class="kicker">FAQ</span>
+          <h2>Frequently Asked Questions</h2>
+        </div>
+      </div>
+      <details><summary>Which systems does LiveMix run on?</summary><p>Windows x64 (Media Foundation + D3D11/OpenGL) and Apple Silicon Macs (FFmpeg + Metal/OpenGL).</p></details>
+      <details><summary>Can I stream Horizontal (YouTube) and Vertical (TikTok) at the same time?</summary><p>Yes. Configure Stream 1 as Landscape (16:9) and Stream 2 as Portrait (9:16) with either Auto Crop/Fit or the Custom Vertical Layout Editor.</p></details>
+      <details><summary>What is the relationship to mrbocao/livemix?</summary><p>This project is <strong>LiveMix by aliefadityanugraha</strong>, forked from <a href="https://github.com/mrbocao/livemix">mrbocao/livemix</a> under its open-source license, adding dual-orientation 9:16 vertical studio, RTMP stability improvements, PowerPoint/PDF slide controls, Indonesian localization, and UI/UX upgrades.</p></details>
+    </section>
+  </div>
 </main>
 
 <footer>
   <div class="wrap">
-    <span>LiveMix is in alpha.</span>
-    <a href="https://github.com/mrbocao/livemix">Source on GitHub</a>
-    <a href="https://github.com/mrbocao/livemix/issues">Issues</a>
-    <a href="https://github.com/mrbocao/livemix/releases">Releases</a>
+    <span><strong>LiveMix by aliefadityanugraha</strong> · Forked from <a href="https://github.com/mrbocao/livemix">mrbocao/livemix</a></span>
+    <div class="footer-links">
+      <a href="https://github.com/aliefadityanugraha/livemix">Fork GitHub</a>
+      <a href="https://github.com/mrbocao/livemix">Upstream (mrbocao)</a>
+      <a href="../../CHANGELOG.md">Changelog</a>
+      <a href="../OPERATOR.md">Operator Guide</a>
+    </div>
   </div>
 </footer>
+
+<!-- Lightbox -->
+<div id="lightbox" onclick="closeLightbox()">
+  <button id="lightbox-close" type="button" onclick="closeLightbox()">Close ×</button>
+  <img id="lightbox-img" src="" alt="">
+</div>
+<script>
+function openLightbox(src, alt) {
+  const lb = document.getElementById('lightbox');
+  const img = document.getElementById('lightbox-img');
+  img.src = src;
+  img.alt = alt || '';
+  lb.classList.add('open');
+}
+function closeLightbox() {
+  document.getElementById('lightbox').classList.remove('open');
+}
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeLightbox(); });
+// Scroll-reveal for cards, dual-box, and gallery screenshots
+const targets = document.querySelectorAll('.dual-box, .card, .gallery .shot, details');
+targets.forEach((el, idx) => {
+  el.classList.add('reveal');
+  el.style.transitionDelay = `${Math.min((idx % 6) * 55, 275)}ms`;
+});
+if ('IntersectionObserver' in window) {
+  const io = new IntersectionObserver((entries) => {
+    entries.forEach((entry) => {
+      if (entry.isIntersecting) {
+        entry.target.classList.add('in');
+        io.unobserve(entry.target);
+      }
+    });
+  }, { threshold: 0.08 });
+  targets.forEach((el) => io.observe(el));
+} else {
+  targets.forEach((el) => el.classList.add('in'));
+}
+</script>
 </body>
 </html>

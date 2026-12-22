@@ -222,7 +222,19 @@ fn apply_style(ctx: &egui::Context, theme: InterfaceTheme) {
         v.faint_bg_color = Color32::from_white_alpha(9);
         v.window_corner_radius = egui::CornerRadius::same(10);
         v.menu_corner_radius = egui::CornerRadius::same(8);
-        v.window_stroke = Stroke::new(1.0_f32, edge);
+        v.window_stroke = Stroke::new(1.25_f32, hovered.gamma_multiply(1.15));
+        v.window_shadow = egui::epaint::Shadow {
+            offset: [0, 8],
+            blur: 24,
+            spread: 2,
+            color: Color32::from_black_alpha(185),
+        };
+        v.popup_shadow = egui::epaint::Shadow {
+            offset: [0, 4],
+            blur: 14,
+            spread: 1,
+            color: Color32::from_black_alpha(165),
+        };
         v.selection.bg_fill = accent.gamma_multiply(0.43);
         v.selection.stroke = Stroke::new(1.0_f32, accent);
         for widget in [&mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open] {
@@ -238,8 +250,10 @@ fn apply_style(ctx: &egui::Context, theme: InterfaceTheme) {
         v.widgets.active.bg_fill = v.selection.bg_fill;
         v.widgets.active.weak_bg_fill = v.selection.bg_fill;
         v.widgets.active.bg_stroke = v.selection.stroke;
-        style.spacing.window_margin = egui::Margin::same(12);
-        style.spacing.menu_margin = egui::Margin::same(7);
+        style.spacing.window_margin = egui::Margin::same(14);
+        style.spacing.menu_margin = egui::Margin::same(8);
+        style.spacing.item_spacing = Vec2::new(8.0, 6.0);
+        style.spacing.button_padding = Vec2::new(10.0, 5.0);
     }
     style.visuals = v;
     ctx.set_style(style);
@@ -499,6 +513,7 @@ struct ProgramCapture {
     input_bridge: Option<Result<dx_interop::Bridge, String>>,
     target: Option<program::Target>,
     error: Option<String>,
+    vertical_target: Option<program::Target>,
     scope_target: Option<program::Target>,
     scope_error: Option<String>,
 }
@@ -1055,6 +1070,9 @@ impl eframe::App for App {
                 unsafe { bridge.destroy(gl) };
             }
             if let Some(target) = capture.target.take() {
+                unsafe { target.destroy(gl) };
+            }
+            if let Some(target) = capture.vertical_target.take() {
                 unsafe { target.destroy(gl) };
             }
             if let Some(target) = capture.scope_target.take() {

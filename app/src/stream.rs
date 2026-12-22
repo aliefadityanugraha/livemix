@@ -20,17 +20,30 @@ pub struct Destination {
     pub direct: Option<u32>,
     pub bitrate: Option<u32>,
     pub source_audio: bool,
+    pub vertical: bool,
+    pub vertical_fit: u8,
+    pub crop_x: i8,
+    pub custom_vertical: bool,
 }
 
 impl Default for Destination {
     fn default() -> Self {
-        Self { provider: 0, url: String::new(), key: String::new(), quality: 1, source: 0, hardware: false, hevc: false, direct: None, bitrate: None, source_audio: false }
+        Self {
+            provider: 0, url: String::new(), key: String::new(), quality: 1, source: 0,
+            hardware: false, hevc: false, direct: None, bitrate: None, source_audio: false,
+            vertical: false, vertical_fit: 0, crop_x: 0, custom_vertical: false,
+        }
     }
 }
 
 impl Destination {
     pub fn is_srt(&self) -> bool {
         self.url.trim().starts_with("srt://")
+    }
+
+    pub fn target_resolution(&self) -> [u32; 2] {
+        let [w, h] = QUALITIES[usize::from(self.quality).min(QUALITIES.len() - 1)].1;
+        if self.vertical { [h, w] } else { [w, h] }
     }
 
     pub fn audio_rate(&self) -> u32 {
@@ -134,6 +147,20 @@ fn srt_stream_preserves_provider_url_options() {
     assert_eq!(publish_url(&dest).unwrap(), dest.url);
     dest.url = "srt://example.test".into();
     assert!(publish_url(&dest).is_err());
+}
+
+#[test]
+fn vertical_stream_swaps_dimensions_and_builds_crop_or_pad_filter() {
+    let mut dest = Destination { quality: 1, vertical: false, ..Default::default() };
+    assert_eq!(dest.target_resolution(), [1920, 1080]);
+    dest.vertical = true;
+    assert_eq!(dest.target_resolution(), [1080, 1920]);
+    let fill = vertical_bt709_filter((1080, 1920), 0, 0, "yuv420p");
+    assert!(fill.contains("crop="));
+    assert!(fill.contains("(iw-ow)*0.500"));
+    assert!(fill.contains("scale=1080:1920:"));
+    let fit = vertical_bt709_filter((1080, 1920), 1, 0, "yuv420p");
+    assert!(fit.contains("pad=1080:1920:"));
 }
 
 #[cfg(windows)]
@@ -250,6 +277,20 @@ pub(crate) fn bt709_filter(size: Option<(u32, u32)>, letterbox: bool, pixel: &st
     format!("{scale}out_color_matrix=bt709:out_range=tv,format={pixel}{pad},setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv")
 }
 
+/// Builds a BT.709 filter chain for vertical (9:16) output from a landscape source.
+/// `fit == 0` crops to 9:16 using `crop_x` (-100 = left, 0 = center, +100 = right);
+/// `fit != 0` scales the full picture inside 9:16 with letterboxing.
+pub(crate) fn vertical_bt709_filter((width, height): (u32, u32), fit: u8, crop_x: i8, pixel: &str) -> String {
+    if fit != 0 {
+        return bt709_filter(Some((width, height)), true, pixel);
+    }
+    let pos = (f32::from(crop_x.clamp(-100, 100)) + 100.0) / 200.0;
+    format!(
+        "crop=w='min(iw,trunc(ih*{width}/{height}/2)*2)':h='min(ih,trunc(iw*{height}/{width}/2)*2)':x='(iw-ow)*{pos:.3}':y='(ih-oh)/2',\
+        scale={width}:{height}:out_color_matrix=bt709:out_range=tv,format={pixel},setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv"
+    )
+}
+
 pub(crate) fn hardware_only(cmd: &mut Command, encoder: &str) {
     if encoder.ends_with("_videotoolbox") { cmd.args(["-allow_sw", "0"]); }
 }
@@ -278,15 +319,18 @@ impl Output {
             }).collect::<Vec<_>>().join("|");
             ("tee", slaves)
         };
-        let (_, resolution, mbps) = QUALITIES[usize::from(dest.quality).min(QUALITIES.len() - 1)];
+        let (_, _, mbps) = QUALITIES[usize::from(dest.quality).min(QUALITIES.len() - 1)];
+        let resolution = dest.target_resolution();
         Ok(Self::start_encoder(Encoding { url, muxer, resolution: Some(resolution), kbps: dest.bitrate.unwrap_or(mbps) * 1000,
-            audio_kbps: 128, audio_rate: dest.audio_rate(), gop_seconds: 2, hardware: dest.hardware, hevc: dest.hevc, secrets }, size, fps))
+            audio_kbps: 128, audio_rate: dest.audio_rate(), gop_seconds: 2, hardware: dest.hardware, hevc: dest.hevc,
+            vertical: dest.vertical && !dest.custom_vertical, vertical_fit: dest.vertical_fit, crop_x: dest.crop_x, secrets }, size, fps))
     }
 
     pub fn start_srt(config: &crate::srt::Settings, size: [u32; 2], fps: f64) -> Result<Self, String> {
         Ok(Self::start_encoder(Encoding { url: config.connection.url()?, muxer: "mpegts", resolution: None,
             kbps: config.video_kbps, audio_kbps: config.audio_kbps, audio_rate: 48_000, gop_seconds: config.gop_seconds,
-            hardware: config.hardware, hevc: config.hevc, secrets: vec![config.connection.passphrase.clone()] }, size, fps))
+            hardware: config.hardware, hevc: config.hevc, vertical: false, vertical_fit: 0, crop_x: 0,
+            secrets: vec![config.connection.passphrase.clone()] }, size, fps))
     }
 
     fn start_encoder(encoding: Encoding, size: [u32; 2], fps: f64) -> Self {
@@ -374,6 +418,9 @@ struct Encoding {
     gop_seconds: u32,
     hardware: bool,
     hevc: bool,
+    vertical: bool,
+    vertical_fit: u8,
+    crop_x: i8,
     secrets: Vec<String>,
 }
 
@@ -412,8 +459,13 @@ fn run(state: &Arc<Mutex<State>>, queue: &Arc<(Mutex<FrameBuffer>, Condvar)>,
         }
     }
     hardware_only(&mut cmd, encoder);
-    let scale_target = encoding.resolution.filter(|&res| res != [w, h]).map(|[width, height]| (width, height));
-    let filter = bt709_filter(scale_target, scale_target.is_some(), "yuv420p");
+    let filter = if encoding.vertical {
+        let [tw, th] = encoding.resolution.unwrap_or([h, w]);
+        vertical_bt709_filter((tw, th), encoding.vertical_fit, encoding.crop_x, "yuv420p")
+    } else {
+        let scale_target = encoding.resolution.filter(|&res| res != [w, h]).map(|[width, height]| (width, height));
+        bt709_filter(scale_target, scale_target.is_some(), "yuv420p")
+    };
     cmd.args(["-filter_threads", "2", "-vf", &filter]);
     if encoding.muxer == "tee" { cmd.args(["-flags", "+global_header", "-use_fifo", "1"]); }
     cmd.args(["-pix_fmt", "yuv420p"]).args(BT709_TAGS).args(video_options)

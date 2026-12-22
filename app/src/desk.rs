@@ -277,6 +277,8 @@ pub(crate) fn monitor(ui: &mut egui::Ui, s: &mut Switcher, t: f64, is_output: bo
                 }
             }
         }
+        let view_id = egui::Id::new("output-monitor-view");
+        let mut view_mode = ui.ctx().data_mut(|d| d.get_temp::<u8>(view_id).unwrap_or(0));
         if is_output {
             let mut x = bar.right() - 8.0;
             for (on, tag) in [(s.ftb_on, "FTB"), (s.rec.is_some(), "REC")] {
@@ -287,6 +289,26 @@ pub(crate) fn monitor(ui: &mut egui::Ui, s: &mut Switcher, t: f64, is_output: bo
                     ui.painter().galley(r.min + Vec2::new(4.0, (r.height() - g.size().y) / 2.0), g, Color32::WHITE);
                     x = r.left() - 4.0;
                 }
+            }
+            // Program view selector: Both | 9:16 | 16:9 (default 0 = 16:9 Horizontal)
+            for (mode, label) in [(2u8, "Both"), (1u8, "9:16"), (0u8, "16:9")] {
+                let g = ui.painter().layout_no_wrap(label.into(), egui::FontId::proportional(10.5), Color32::WHITE);
+                let bw = g.size().x + 10.0;
+                let r = egui::Rect::from_min_size(egui::pos2(x - bw, bar.top() + 4.0), Vec2::new(bw, bar.height() - 8.0));
+                let resp = ui.interact(r, egui::Id::new(("out-view-btn", mode)), Sense::click());
+                let active = view_mode == mode;
+                let fill = if active { Color32::from_rgb(0x2d, 0x6c, 0xdf) } else if resp.hovered() { HOVER } else { BTN_DARK };
+                ui.painter().rect_filled(r, 3.0, fill);
+                ui.painter().galley(r.min + Vec2::new(5.0, (r.height() - g.size().y) / 2.0), g, if active { Color32::WHITE } else { TEXT_DIM });
+                if resp.on_hover_text(match mode {
+                    0 => tr(ui, "Show Horizontal (16:9) Program Output"),
+                    1 => tr(ui, "Show Vertical (9:16) Program Output"),
+                    _ => tr(ui, "Show both Horizontal (16:9) and Vertical (9:16)"),
+                }).clicked() {
+                    view_mode = mode;
+                    ui.ctx().data_mut(|d| d.insert_temp(view_id, view_mode));
+                }
+                x = r.left() - 3.0;
             }
         }
         let (area, resp) = ui.allocate_exact_size(Vec2::new(w, h), Sense::click());
@@ -300,8 +322,53 @@ pub(crate) fn monitor(ui: &mut egui::Ui, s: &mut Switcher, t: f64, is_output: bo
         let rect = fit_16_9(video_area);
         let painter = ui.painter_at(rect);
         if is_output {
-            s.output_rect = rect;
-            draw_output(&painter, rect, s, t);
+            let fit_9_16 = |a: egui::Rect| -> egui::Rect {
+                let vh = a.height().min(a.width() * 16.0 / 9.0);
+                let vw = vh * 9.0 / 16.0;
+                egui::Rect::from_center_size(a.center(), Vec2::new(vw, vh))
+            };
+            match view_mode {
+                1 => {
+                    s.output_rect = rect;
+                    let vr = fit_9_16(video_area);
+                    draw_vertical_canvas(&ui.painter_at(vr), vr, s, t);
+                    ui.painter().rect_stroke(vr, 0.0, Stroke::new(1.0_f32, Color32::from_white_alpha(60)), egui::StrokeKind::Inside);
+                    ui.painter().text(vr.left_top() + Vec2::new(4.0, 4.0), egui::Align2::LEFT_TOP, "9:16",
+                        egui::FontId::proportional(10.0), Color32::from_white_alpha(190));
+                }
+                2 => {
+                    let gap = 6.0_f32;
+                    let left_w = ((video_area.width() - gap) * 0.68).max(40.0);
+                    let left_area = egui::Rect::from_min_max(video_area.min, egui::pos2(video_area.left() + left_w, video_area.bottom()));
+                    let right_area = egui::Rect::from_min_max(egui::pos2(video_area.left() + left_w + gap, video_area.top()), video_area.max);
+                    let hr = fit_16_9(left_area);
+                    let vr = fit_9_16(right_area);
+                    s.output_rect = hr;
+                    draw_output(&ui.painter_at(hr), hr, s, t);
+                    ui.painter().rect_stroke(hr, 0.0, Stroke::new(1.0_f32, Color32::from_white_alpha(45)), egui::StrokeKind::Inside);
+                    ui.painter().text(hr.left_top() + Vec2::new(4.0, 4.0), egui::Align2::LEFT_TOP, "16:9",
+                        egui::FontId::proportional(10.0), Color32::from_white_alpha(180));
+                    draw_vertical_canvas(&ui.painter_at(vr), vr, s, t);
+                    ui.painter().rect_stroke(vr, 0.0, Stroke::new(1.0_f32, Color32::from_white_alpha(60)), egui::StrokeKind::Inside);
+                    ui.painter().text(vr.left_top() + Vec2::new(4.0, 4.0), egui::Align2::LEFT_TOP, "9:16",
+                        egui::FontId::proportional(10.0), Color32::from_white_alpha(180));
+                }
+                _ => {
+                    s.output_rect = rect;
+                    draw_output(&painter, rect, s, t);
+                    if let Some(vdest) = s.cfg.streams.iter().zip(&s.stream_active)
+                        .find_map(|(d, active)| (d.vertical && d.vertical_fit == 0 && (*active || s.stream_setup)).then_some(d))
+                    {
+                        let gw = (rect.height() * 9.0 / 16.0).min(rect.width());
+                        let pos = (f32::from(vdest.crop_x.clamp(-100, 100)) + 100.0) / 200.0;
+                        let gx = rect.left() + (rect.width() - gw) * pos;
+                        let guide = egui::Rect::from_min_size(egui::pos2(gx, rect.top()), Vec2::new(gw, rect.height()));
+                        painter.rect_stroke(guide, 0.0, Stroke::new(1.0_f32, Color32::from_white_alpha(150)), egui::StrokeKind::Inside);
+                        painter.text(guide.left_top() + Vec2::new(4.0, 4.0), egui::Align2::LEFT_TOP, "9:16",
+                            egui::FontId::proportional(10.0), Color32::from_white_alpha(190));
+                    }
+                }
+            }
             if show_master_meter {
                 let meter = egui::Rect::from_min_max(video_area.right_top(), area.right_bottom());
                 picture_audio_meter(&ui.painter_at(meter), meter, s.program_audio_level);
@@ -637,6 +704,69 @@ pub(crate) fn tbar(ui: &mut egui::Ui, s: &mut Switcher, w: f32, h: f32) {
 
 pub(crate) fn draw_output(painter: &egui::Painter, rect: egui::Rect, s: &Switcher, t: f64) {
     draw_output_opts(painter, rect, s, t, true);
+}
+
+/// Renders the custom 9:16 vertical composition canvas (background, main video framing, and custom overlays).
+pub(crate) fn draw_vertical_canvas(painter: &egui::Painter, rect: egui::Rect, s: &Switcher, t: f64) {
+    let vl = &s.cfg.vertical_layout;
+    painter.rect_filled(rect, 0.0, Color32::from_rgb(vl.bg_color[0], vl.bg_color[1], vl.bg_color[2]));
+    let quarter_turn = vl.rotate == 1 || vl.rotate == 3;
+    let video_rect = if quarter_turn {
+        egui::Rect::from_center_size(rect.center(), Vec2::new(rect.height(), rect.width()))
+    } else {
+        match vl.fit_mode {
+            1 => {
+                let vh = rect.width() * 9.0 / 16.0;
+                egui::Rect::from_min_size(egui::pos2(rect.left(), rect.center().y - vh / 2.0), Vec2::new(rect.width(), vh))
+            }
+            2 => {
+                let vh = rect.width() * 9.0 / 16.0;
+                egui::Rect::from_min_size(egui::pos2(rect.left(), rect.top() + rect.height() * 0.16), Vec2::new(rect.width(), vh))
+            }
+            _ => {
+                let sw = (rect.height() * 16.0 / 9.0).max(rect.width());
+                let pos = (f32::from(vl.crop_x.clamp(-100, 100)) + 100.0) / 200.0;
+                let sx = rect.left() - (sw - rect.width()) * pos;
+                egui::Rect::from_min_size(egui::pos2(sx, rect.top()), Vec2::new(sw, rect.height()))
+            }
+        }
+    };
+    let draw_main = |target: &egui::Painter| {
+        if let Some(id) = vl.main_input {
+            if let Some(inp) = s.input(id) {
+                draw_source(target, video_rect, inp, 1.0, t, &s.inputs);
+            }
+        } else {
+            draw_output_opts(target, video_rect, s, t, false);
+        }
+    };
+    if vl.rotate == 0 {
+        draw_main(painter);
+    } else {
+        let tmp_layer = egui::LayerId::new(egui::Order::Background, egui::Id::new("vertical-rotate-tmp"));
+        let tmp_painter = egui::Painter::new(painter.ctx().clone(), tmp_layer, video_rect);
+        draw_main(&tmp_painter);
+        let shapes = painter.ctx().graphics_mut(|g| std::mem::take(g.entry(tmp_layer)).all_entries().cloned().collect());
+        let rot = egui::emath::Rot2::from_angle(f32::from(vl.rotate.min(3)) * std::f32::consts::FRAC_PI_2);
+        let origin = video_rect.center();
+        for clipped in painter.ctx().tessellate(shapes, 1.0) {
+            if let egui::epaint::Primitive::Mesh(mut mesh) = clipped.primitive {
+                mesh.rotate(rot, origin);
+                painter.add(egui::Shape::mesh(mesh));
+            }
+        }
+    }
+    for ov in vl.overlays.iter().rev() {
+        if ov.opacity > 0.0 {
+            if let Some(inp) = ov.input.and_then(|id| s.input(id)) {
+                let ov_rect = egui::Rect::from_min_size(
+                    rect.min + Vec2::new(ov.x * rect.width(), ov.y * rect.height()),
+                    Vec2::new(ov.w * rect.width(), ov.h * rect.height()),
+                );
+                draw_source(painter, ov_rect, inp, ov.opacity, t, &s.inputs);
+            }
+        }
+    }
 }
 
 pub(crate) fn draw_overlay_channels(painter: &egui::Painter, rect: egui::Rect, s: &Switcher, t: f64, preview: bool) {
