@@ -65,9 +65,13 @@ pub fn start_with_pause(src: Source, paused: bool) -> Arc<Shared> {
         Source::Web(url, transparent) => crate::web_input::run(worker, url, transparent),
         Source::Sequence(folder, fps) => run_pictures(worker, folder, true, fps, 0.0),
         Source::Photos(folder, secs) => run_pictures(worker, folder, false, 0.0, secs),
-        Source::Desktop => {
-            if let Some((index, _)) = avfoundation_devices().into_iter().find(|(_, name)| name.starts_with("Capture screen")) {
-                capture(&worker, &index, None);
+        Source::Desktop(target) => {
+            let wanted = parse_desktop_monitor(&target).unwrap_or(0);
+            let screens: Vec<_> = avfoundation_devices().into_iter()
+                .filter(|(_, name)| name.starts_with("Capture screen"))
+                .collect();
+            if let Some((index, _)) = screens.get(wanted).or_else(|| screens.first()) {
+                capture(&worker, index, None);
             } else {
                 worker.set_status("No AVFoundation screen found. Check FFmpeg and Screen Recording permissions.");
             }
@@ -192,6 +196,10 @@ fn formatted_time(pattern: &std::ffi::CStr) -> String {
 
 pub fn recording_name(base: &str) -> String { format!("{base} - {}", formatted_time(c"%d %B %Y - %I-%M-%S %p")) }
 pub fn snapshot_name(prefix: &str) -> String { format!("{prefix}{}", formatted_time(c"%d %B %Y %H-%M-%S")) }
+
+pub fn list_windows() -> Vec<WindowInfo> {
+    Vec::new()
+}
 
 pub fn monitors() -> Vec<[i32; 4]> {
     #[repr(C)]

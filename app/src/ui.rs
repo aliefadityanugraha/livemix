@@ -821,20 +821,80 @@ pub(crate) fn dialogs(ctx: &egui::Context, s: &mut Switcher, graphics_adapter: &
                         }
                         AddKind::Desktop => {
                             let d = &mut s.add_dialog;
-                            ui.horizontal(|ui| {
-                                egui::ComboBox::from_id_salt("ndi-source").width(255.0)
-                                    .selected_text(d.ndi_source.as_deref().map(|link| &link[4..]).unwrap_or("Desktop Capture (main screen)"))
-                                    .show_ui(ui, |ui| {
-                                        ui.selectable_value(&mut d.ndi_source, None, "Desktop Capture (main screen)");
-                                        for source in &d.ndi_sources {
-                                            ui.selectable_value(&mut d.ndi_source, Some(format!("ndi:{source}")), format!("NDI · {source}"));
+                            let selected_label = match d.ndi_source.as_deref() {
+                                None => {
+                                    if let Some(&[_, _, w, h]) = d.desktop_monitors.first() {
+                                        format!("Monitor 1 ({w}×{h}, Primary)")
+                                    } else {
+                                        "Monitor 1 (Primary)".into()
+                                    }
+                                }
+                                Some(link) if link.starts_with(crate::media_common::DESKTOP_MONITOR_PREFIX) => {
+                                    let idx = crate::media_common::parse_desktop_monitor(link).unwrap_or(0);
+                                    if let Some(&[_, _, w, h]) = d.desktop_monitors.get(idx) {
+                                        if idx == 0 {
+                                            format!("Monitor 1 ({w}×{h}, Primary)")
+                                        } else {
+                                            format!("Monitor {} ({w}×{h})", idx + 1)
                                         }
-                                        for source in &d.omt_sources {
-                                            ui.selectable_value(&mut d.ndi_source, Some(format!("omt:{source}")), format!("OMT · {source}"));
+                                    } else {
+                                        crate::media_common::desktop_target_label(link)
+                                    }
+                                }
+                                Some(link) if link.starts_with(crate::media_common::DESKTOP_WINDOW_PREFIX) => {
+                                    format!("Window · {}", crate::media_common::desktop_target_label(link))
+                                }
+                                Some(link) if link.len() > 4 => link[4..].to_owned(),
+                                Some(link) => link.to_owned(),
+                            };
+                            ui.horizontal(|ui| {
+                                egui::ComboBox::from_id_salt("ndi-source").width(300.0)
+                                    .selected_text(selected_label)
+                                    .show_ui(ui, |ui| {
+                                        ui.label(RichText::new(tr(ui, "Screens")).strong().size(11.0).color(TEXT_DIM));
+                                        if d.desktop_monitors.is_empty() {
+                                            ui.selectable_value(&mut d.ndi_source, None, "Monitor 1 (Primary)");
+                                        } else {
+                                            for (idx, &[_, _, w, h]) in d.desktop_monitors.iter().enumerate() {
+                                                let target = crate::media_common::desktop_monitor_target(idx);
+                                                let label = if idx == 0 {
+                                                    format!("Monitor 1 ({w}×{h}, Primary)")
+                                                } else {
+                                                    format!("Monitor {} ({w}×{h})", idx + 1)
+                                                };
+                                                let val = if idx == 0 { None } else { Some(target) };
+                                                ui.selectable_value(&mut d.ndi_source, val, label);
+                                            }
+                                        }
+                                        if !d.desktop_windows.is_empty() {
+                                            ui.separator();
+                                            ui.label(RichText::new(tr(ui, "Windows")).strong().size(11.0).color(TEXT_DIM));
+                                            for win in &d.desktop_windows {
+                                                let target = crate::media_common::desktop_window_target(win);
+                                                let label = if win.title.chars().count() > 56 {
+                                                    format!("{}…", win.title.chars().take(55).collect::<String>())
+                                                } else {
+                                                    win.title.clone()
+                                                };
+                                                ui.selectable_value(&mut d.ndi_source, Some(target), label);
+                                            }
+                                        }
+                                        if !d.ndi_sources.is_empty() || !d.omt_sources.is_empty() {
+                                            ui.separator();
+                                            ui.label(RichText::new("NDI / OMT").strong().size(11.0).color(TEXT_DIM));
+                                            for source in &d.ndi_sources {
+                                                ui.selectable_value(&mut d.ndi_source, Some(format!("ndi:{source}")), format!("NDI · {source}"));
+                                            }
+                                            for source in &d.omt_sources {
+                                                ui.selectable_value(&mut d.ndi_source, Some(format!("omt:{source}")), format!("OMT · {source}"));
+                                            }
                                         }
                                     });
                                 if ui.button(tr(ui, "Refresh")).clicked() { d.ndi_scan = true; }
                             });
+                            let mon_count = d.desktop_monitors.len();
+                            let win_count = d.desktop_windows.len();
+                            ui.label(RichText::new(format!("{mon_count} screen(s) · {win_count} window(s)")).size(11.0).color(TEXT_DIM));
                             ui.label(RichText::new(&d.ndi_status).size(11.0).color(TEXT_DIM));
                             ui.label(RichText::new(&d.omt_status).size(11.0).color(TEXT_DIM));
                             if s.cfg.network_thumbnails {
@@ -1379,6 +1439,10 @@ fn vertical_layout_window(ctx: &egui::Context, s: &mut Switcher, changed: &mut b
     let st_id = egui::Id::new("vl-editor-ui-state");
     let mut st = ctx.data_mut(|d| d.get_temp::<VlUiState>(st_id).unwrap_or_default());
 
+    fn vl_has_source(input: Option<u32>, sources: &[(u32, String)]) -> bool {
+        input.is_some_and(|id| sources.iter().any(|(sid, _)| *sid == id))
+    }
+
     let bg = Color32::from_rgb(0x18, 0x1a, 0x1f);
     let panel = Color32::from_rgb(0x22, 0x25, 0x2b);
     let border = Color32::from_rgb(0x2f, 0x33, 0x3d);
@@ -1390,7 +1454,7 @@ fn vertical_layout_window(ctx: &egui::Context, s: &mut Switcher, changed: &mut b
 
     let frame = egui::Frame::window(&ctx.style())
         .fill(bg)
-        .stroke(Stroke::new(1.0, border))
+        .stroke(Stroke::new(1.0_f32, border))
         .corner_radius(8.0)
         .inner_margin(egui::Margin::ZERO);
 
@@ -1417,36 +1481,44 @@ fn vertical_layout_window(ctx: &egui::Context, s: &mut Switcher, changed: &mut b
                     ui.horizontal(|ui| {
                         let (icon_r, _) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::hover());
                         ui.painter().rect_filled(icon_r, 4.0, Color32::from_rgba_unmultiplied(0x3b, 0x82, 0xf6, 38));
-                        ui.painter().rect_stroke(icon_r, 4.0, Stroke::new(1.0, blue), egui::StrokeKind::Inside);
-                        ui.painter().rect_stroke(icon_r.shrink2(Vec2::new(7.0, 4.0)), 1.5, Stroke::new(1.4, blue), egui::StrokeKind::Inside);
+                        ui.painter().rect_stroke(icon_r, 4.0, Stroke::new(1.0_f32, blue), egui::StrokeKind::Inside);
+                        ui.painter().rect_stroke(icon_r.shrink2(Vec2::new(7.0, 4.0)), 1.5, Stroke::new(1.4_f32, blue), egui::StrokeKind::Inside);
                         ui.label(RichText::new(tr(ui, "Vertical Layout Editor (9:16)")).strong().size(14.0).color(Color32::WHITE));
                         ui.add_space(4.0);
                         egui::Frame::new()
                             .fill(input_bg)
-                            .stroke(Stroke::new(1.0, Color32::from_rgba_unmultiplied(0x10, 0xb9, 0x81, 80)))
+                            .stroke(Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(0x10, 0xb9, 0x81, 80)))
                             .corner_radius(4.0)
                             .inner_margin(egui::Margin::symmetric(6, 2))
                             .show(ui, |ui| {
                                 ui.label(RichText::new("1080 × 1920").monospace().size(11.0).color(green));
                             });
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.add(egui::Button::new(RichText::new("×").strong().size(15.0).color(TEXT_DIM)).fill(Color32::TRANSPARENT).min_size(Vec2::splat(26.0))).clicked() {
+                            if ui.add(egui::Button::new(RichText::new("×").strong().size(15.0).color(TEXT_DIM))
+                                .fill(Color32::TRANSPARENT)
+                                .stroke(Stroke::NONE)
+                                .min_size(Vec2::splat(26.0)))
+                                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                .on_hover_text(tr(ui, "Close"))
+                                .clicked()
+                            {
                                 open = false;
                             }
                             let platforms = ["TikTok Live", "IG Reels", "YT Shorts"];
                             egui::ComboBox::from_id_salt("vl-platform-preset")
-                                .width(105.0)
+                                .width(108.0)
                                 .selected_text(platforms[usize::from(st.platform).min(2)])
                                 .show_ui(ui, |ui| {
                                     for (idx, name) in platforms.iter().enumerate() {
-                                        ui.selectable_value(&mut st.platform, idx as u8, *name);
+                                        ui.selectable_value(&mut st.platform, idx as u8, *name)
+                                            .on_hover_cursor(egui::CursorIcon::PointingHand);
                                     }
                                 });
                             ui.label(RichText::new(tr(ui, "Preset:")).size(11.0).color(TEXT_DIM));
                         });
                     });
                 });
-            ui.painter().hline(ui.max_rect().x_range(), ui.cursor().min.y, Stroke::new(1.0, border));
+            ui.painter().hline(ui.max_rect().x_range(), ui.cursor().min.y, Stroke::new(1.0_f32, border));
 
             // MAIN 3-COLUMN WORKSPACE
             let avail_h = ui.available_height();
@@ -1464,11 +1536,20 @@ fn vertical_layout_window(ctx: &egui::Context, s: &mut Switcher, changed: &mut b
                     .show(ui, |ui| {
                         ui.set_width(left_w - 20.0);
                         ui.set_min_height((avail_h - 20.0).max(200.0));
+                        ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
                         ui.horizontal(|ui| {
                             ui.label(RichText::new(tr(ui, "LAYERS / SOURCES")).strong().size(11.0).color(TEXT_DIM));
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                if ui.add(egui::Button::new(RichText::new("+ Add").size(11.0).color(Color32::WHITE)).fill(blue).corner_radius(4.0)).clicked() {
-                                    if s.cfg.vertical_layout.overlays[0].input.is_none() {
+                                if ui.add(egui::Button::new(RichText::new("+ Add").strong().size(11.0).color(Color32::WHITE))
+                                    .fill(blue)
+                                    .stroke(Stroke::NONE)
+                                    .corner_radius(4.0)
+                                    .min_size(Vec2::new(48.0, 22.0)))
+                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                    .on_hover_text(tr(ui, "Select an overlay slot to configure"))
+                                    .clicked()
+                                {
+                                    if !vl_has_source(s.cfg.vertical_layout.overlays[0].input, &sources) {
                                         st.selected = 1;
                                     } else {
                                         st.selected = 2;
@@ -1476,7 +1557,7 @@ fn vertical_layout_window(ctx: &egui::Context, s: &mut Switcher, changed: &mut b
                                 }
                             });
                         });
-                        ui.add_space(8.0);
+                        ui.add_space(6.0);
                         ui.separator();
                         ui.add_space(6.0);
 
@@ -1491,53 +1572,98 @@ fn vertical_layout_window(ctx: &egui::Context, s: &mut Switcher, changed: &mut b
                         };
 
                         let cards = [
-                            (1usize, "Overlay 1", ov_sub(0), green, vl.overlays[0].input.is_some()),
-                            (2usize, "Overlay 2", ov_sub(1), amber, vl.overlays[1].input.is_some()),
+                            (1usize, "Overlay 1", ov_sub(0), green, vl_has_source(vl.overlays[0].input, &sources)),
+                            (2usize, "Overlay 2", ov_sub(1), amber, vl_has_source(vl.overlays[1].input, &sources)),
                             (0usize, "Main Video", main_sub.to_string(), blue, true),
                         ];
                         for (idx, title, sub, dot_col, active_slot) in cards {
                             let is_sel = st.selected == idx;
-                            let card_fill = if is_sel { Color32::from_rgba_unmultiplied(0x3b, 0x82, 0xf6, 38) } else { input_bg };
-                            let card_stroke = if is_sel { blue } else { border };
+                            let card_id = egui::Id::new(("vl-layer-card", idx));
+                            let was_hovered = ui.ctx().data(|d| d.get_temp::<bool>(card_id.with("hov")).unwrap_or(false));
+                            let card_fill = if is_sel {
+                                Color32::from_rgba_unmultiplied(0x3b, 0x82, 0xf6, 42)
+                            } else if was_hovered {
+                                Color32::from_rgb(0x20, 0x24, 0x2c)
+                            } else {
+                                input_bg
+                            };
+                            let card_stroke = if is_sel {
+                                blue
+                            } else if was_hovered {
+                                Color32::from_rgb(0x4b, 0x55, 0x63)
+                            } else {
+                                border
+                            };
                             let mut select_clicked = false;
-                            egui::Frame::new()
+                            let frame_resp = egui::Frame::new()
                                 .fill(card_fill)
                                 .stroke(Stroke::new(1.0_f32, card_stroke))
-                                .corner_radius(5.0)
-                                .inner_margin(egui::Margin::symmetric(8, 7))
+                                .corner_radius(6.0)
+                                .inner_margin(egui::Margin::symmetric(10, 8))
                                 .show(ui, |ui| {
                                     ui.set_width(ui.available_width());
                                     ui.horizontal(|ui| {
-                                        let label_w = if idx > 0 { (ui.available_width() - 40.0).max(80.0) } else { ui.available_width() };
-                                        let label_resp = ui.allocate_ui_with_layout(Vec2::new(label_w, 28.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                                            let (dr, _) = ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
-                                            ui.painter().circle_filled(dr.center(), 3.5, if active_slot { dot_col } else { TEXT_DIM });
-                                            ui.vertical(|ui| {
-                                                ui.label(RichText::new(title).strong().size(12.0).color(if active_slot { Color32::WHITE } else { TEXT_DIM }));
-                                                ui.label(RichText::new(sub).size(10.0).color(TEXT_DIM));
-                                            });
-                                        }).response;
-                                        if ui.interact(label_resp.rect, egui::Id::new(("vl-layer-card", idx)), Sense::click()).clicked() {
+                                        ui.spacing_mut().item_spacing = Vec2::new(8.0, 2.0);
+                                        let label_w = if idx > 0 { (ui.available_width() - 44.0).max(80.0) } else { ui.available_width() };
+                                        let label_resp = ui.allocate_ui_with_layout(
+                                            Vec2::new(label_w, 30.0),
+                                            egui::Layout::left_to_right(egui::Align::Center),
+                                            |ui| {
+                                                let (dr, _) = ui.allocate_exact_size(Vec2::splat(10.0), Sense::hover());
+                                                ui.painter().circle_filled(dr.center(), 4.0, if active_slot { dot_col } else { TEXT_DIM });
+                                                ui.vertical(|ui| {
+                                                    ui.spacing_mut().item_spacing.y = 1.0;
+                                                    ui.add(egui::Label::new(
+                                                        RichText::new(title).strong().size(12.0).color(if active_slot || is_sel { Color32::WHITE } else { TEXT_DIM })
+                                                    ).truncate());
+                                                    ui.add(egui::Label::new(
+                                                        RichText::new(sub).size(10.0).color(TEXT_DIM)
+                                                    ).truncate());
+                                                });
+                                            },
+                                        ).response;
+                                        let interact = ui.interact(label_resp.rect, card_id, Sense::click())
+                                            .on_hover_cursor(egui::CursorIcon::PointingHand);
+                                        if interact.clicked() {
                                             select_clicked = true;
                                         }
                                         if idx > 0 {
                                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                                 let ov = &mut vl.overlays[idx - 1];
-                                                let has_src = ov.input.is_some();
+                                                let has_src = active_slot;
                                                 let vis = has_src && ov.opacity > 0.0;
                                                 let btn_lbl = if !has_src { "–" } else if vis { "On" } else { "Off" };
                                                 let btn_col = if vis { green } else { TEXT_DIM };
-                                                if ui.add_enabled(has_src, egui::Button::new(RichText::new(btn_lbl).size(10.0).color(btn_col)).min_size(Vec2::new(32.0, 20.0)))
-                                                    .on_hover_text(tr(ui, if has_src { "Toggle visibility" } else { "Select a Source first" }))
-                                                    .clicked()
-                                                {
+                                                let btn_fill = if vis {
+                                                    Color32::from_rgba_unmultiplied(0x10, 0xb9, 0x81, 28)
+                                                } else {
+                                                    panel
+                                                };
+                                                let btn_stroke = Stroke::new(1.0_f32, if vis { Color32::from_rgba_unmultiplied(0x10, 0xb9, 0x81, 110) } else { border });
+                                                let toggle_resp = ui.add_enabled(
+                                                    has_src,
+                                                    egui::Button::new(RichText::new(btn_lbl).strong().size(10.0).color(btn_col))
+                                                        .fill(btn_fill)
+                                                        .stroke(btn_stroke)
+                                                        .corner_radius(4.0)
+                                                        .min_size(Vec2::new(34.0, 22.0)),
+                                                )
+                                                .on_hover_text(tr(ui, if has_src { "Toggle visibility" } else { "Select a Source first" }));
+                                                let toggle_resp = if has_src {
+                                                    toggle_resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+                                                } else {
+                                                    toggle_resp
+                                                };
+                                                if toggle_resp.clicked() {
                                                     ov.opacity = if ov.opacity > 0.0 { 0.0 } else { 1.0 };
                                                     *changed = true;
                                                 }
                                             });
                                         }
                                     });
-                                });
+                                }).response;
+                            let hovered = ui.rect_contains_pointer(frame_resp.rect);
+                            ui.ctx().data_mut(|d| d.insert_temp(card_id.with("hov"), hovered));
                             if select_clicked {
                                 st.selected = idx;
                             }
@@ -1552,7 +1678,7 @@ fn vertical_layout_window(ctx: &egui::Context, s: &mut Switcher, changed: &mut b
                 });
 
                 let sep_x = ui.cursor().min.x;
-                ui.painter().vline(sep_x, ui.max_rect().y_range(), Stroke::new(1.0, border));
+                ui.painter().vline(sep_x, ui.max_rect().y_range(), Stroke::new(1.0_f32, border));
 
                 // 3. CENTER CANVAS AREA
                 ui.allocate_ui_with_layout(Vec2::new(center_w, avail_h), egui::Layout::top_down(egui::Align::Min), |ui| {
@@ -1563,23 +1689,26 @@ fn vertical_layout_window(ctx: &egui::Context, s: &mut Switcher, changed: &mut b
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 6.0;
                                 let pill = |ui: &mut egui::Ui, label: &str, on: bool, col: Color32| -> bool {
                                     let fill = if on { Color32::from_rgba_unmultiplied(col.r(), col.g(), col.b(), 36) } else { input_bg };
-                                    let stroke = Stroke::new(1.0, if on { col } else { border });
+                                    let stroke = Stroke::new(1.0_f32, if on { col } else { border });
                                     let txt = RichText::new(tr(ui, label)).size(11.0).color(if on { col } else { TEXT_DIM });
-                                    ui.add(egui::Button::new(txt).fill(fill).stroke(stroke).corner_radius(4.0)).clicked()
+                                    ui.add(egui::Button::new(txt).fill(fill).stroke(stroke).corner_radius(4.0))
+                                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                        .clicked()
                                 };
                                 if pill(ui, "Safe Zones", st.safe_zones, red) { st.safe_zones = !st.safe_zones; }
                                 if pill(ui, "Grid", st.grid, blue) { st.grid = !st.grid; }
                                 if pill(ui, "Snap Center", st.snap_center, green) { st.snap_center = !st.snap_center; }
                                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                    egui::Frame::new().fill(input_bg).stroke(Stroke::new(1.0, border)).corner_radius(3.0).inner_margin(egui::Margin::symmetric(6, 2)).show(ui, |ui| {
+                                    egui::Frame::new().fill(input_bg).stroke(Stroke::new(1.0_f32, border)).corner_radius(3.0).inner_margin(egui::Margin::symmetric(6, 2)).show(ui, |ui| {
                                         ui.label(RichText::new("Zoom: Fit").monospace().size(10.0).color(Color32::WHITE));
                                     });
                                 });
                             });
                         });
-                    ui.painter().hline(ui.max_rect().x_range(), ui.cursor().min.y, Stroke::new(1.0, border));
+                    ui.painter().hline(ui.max_rect().x_range(), ui.cursor().min.y, Stroke::new(1.0_f32, border));
 
                     // Interactive 9:16 Stage
                     let stage_avail = ui.available_size() - Vec2::splat(24.0);
@@ -1590,7 +1719,7 @@ fn vertical_layout_window(ctx: &egui::Context, s: &mut Switcher, changed: &mut b
 
                     crate::desk::draw_vertical_canvas(&ui.painter_at(stage), stage, s, t);
                     let p = ui.painter();
-                    p.rect_stroke(stage, 0.0, Stroke::new(1.5, border), egui::StrokeKind::Inside);
+                    p.rect_stroke(stage, 0.0, Stroke::new(1.5_f32, border), egui::StrokeKind::Inside);
 
                     // Rule-of-Thirds Grid
                     if st.grid {
@@ -1598,20 +1727,20 @@ fn vertical_layout_window(ctx: &egui::Context, s: &mut Switcher, changed: &mut b
                         for k in [1.0 / 3.0, 2.0 / 3.0] {
                             let gx = stage.left() + stage.width() * k;
                             let gy = stage.top() + stage.height() * k;
-                            p.line_segment([egui::pos2(gx, stage.top()), egui::pos2(gx, stage.bottom())], Stroke::new(1.0, gc));
-                            p.line_segment([egui::pos2(stage.left(), gy), egui::pos2(stage.right(), gy)], Stroke::new(1.0, gc));
+                            p.line_segment([egui::pos2(gx, stage.top()), egui::pos2(gx, stage.bottom())], Stroke::new(1.0_f32, gc));
+                            p.line_segment([egui::pos2(stage.left(), gy), egui::pos2(stage.right(), gy)], Stroke::new(1.0_f32, gc));
                         }
                         let c = stage.center();
-                        p.line_segment([c - Vec2::new(8.0, 0.0), c + Vec2::new(8.0, 0.0)], Stroke::new(1.0, Color32::from_white_alpha(90)));
-                        p.line_segment([c - Vec2::new(0.0, 8.0), c + Vec2::new(0.0, 8.0)], Stroke::new(1.0, Color32::from_white_alpha(90)));
+                        p.line_segment([c - Vec2::new(8.0, 0.0), c + Vec2::new(8.0, 0.0)], Stroke::new(1.0_f32, Color32::from_white_alpha(90)));
+                        p.line_segment([c - Vec2::new(0.0, 8.0), c + Vec2::new(0.0, 8.0)], Stroke::new(1.0_f32, Color32::from_white_alpha(90)));
                     }
 
                     // Platform Safe Zones
                     if st.safe_zones {
                         let red_fill = Color32::from_rgba_unmultiplied(0xef, 0x44, 0x44, 30);
-                        let red_line = Stroke::new(1.0, Color32::from_rgba_unmultiplied(0xef, 0x44, 0x44, 140));
+                        let red_line = Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(0xef, 0x44, 0x44, 140));
                         let amber_fill = Color32::from_rgba_unmultiplied(0xf5, 0x9e, 0x0b, 28);
-                        let amber_line = Stroke::new(1.0, Color32::from_rgba_unmultiplied(0xf5, 0x9e, 0x0b, 140));
+                        let amber_line = Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(0xf5, 0x9e, 0x0b, 140));
                         let top_r = egui::Rect::from_min_max(stage.left_top(), egui::pos2(stage.right(), stage.top() + stage.height() * 0.10));
                         let bot_r = egui::Rect::from_min_max(egui::pos2(stage.left(), stage.bottom() - stage.height() * 0.18), stage.right_bottom());
                         let right_r = egui::Rect::from_min_max(
@@ -1633,7 +1762,7 @@ fn vertical_layout_window(ctx: &egui::Context, s: &mut Switcher, changed: &mut b
                     let mut snap_y = false;
                     for idx in 0..2 {
                         let ov = &mut s.cfg.vertical_layout.overlays[idx];
-                        if ov.input.is_none() || ov.opacity <= 0.0 {
+                        if !vl_has_source(ov.input, &sources) || ov.opacity <= 0.0 {
                             continue;
                         }
                         let r = egui::Rect::from_min_size(
@@ -1641,8 +1770,17 @@ fn vertical_layout_window(ctx: &egui::Context, s: &mut Switcher, changed: &mut b
                             Vec2::new(ov.w * stage.width(), ov.h * stage.height()),
                         );
                         let is_sel = st.selected == idx + 1;
-                        p.rect_stroke(r, 0.0, Stroke::new(if is_sel { 2.0 } else { 1.0 }, if is_sel { blue } else { Color32::from_white_alpha(110) }), egui::StrokeKind::Inside);
                         let drag_resp = ui.interact(r, egui::Id::new(("vl-canvas-ov", idx)), Sense::click_and_drag());
+                        let hover_ov = drag_resp.hovered();
+                        let dragged_ov = drag_resp.dragged();
+                        let stroke_w = if is_sel { 2.0_f32 } else if hover_ov { 1.5_f32 } else { 1.0_f32 };
+                        let stroke_c = if is_sel { blue } else if hover_ov { Color32::from_white_alpha(200) } else { Color32::from_white_alpha(110) };
+                        p.rect_stroke(r, 0.0, Stroke::new(stroke_w, stroke_c), egui::StrokeKind::Inside);
+                        let drag_resp = drag_resp.on_hover_cursor(if dragged_ov {
+                            egui::CursorIcon::Grabbing
+                        } else {
+                            egui::CursorIcon::Grab
+                        });
                         if drag_resp.clicked() || drag_resp.drag_started() {
                             st.selected = idx + 1;
                         }
@@ -1664,9 +1802,11 @@ fn vertical_layout_window(ctx: &egui::Context, s: &mut Switcher, changed: &mut b
                         }
                         if is_sel {
                             let handle = egui::Rect::from_min_size(r.right_bottom() - Vec2::splat(10.0), Vec2::splat(10.0));
-                            p.rect_filled(handle, 1.0, blue);
-                            p.rect_stroke(handle, 1.0, Stroke::new(1.0, Color32::WHITE), egui::StrokeKind::Inside);
-                            let r_resp = ui.interact(handle, egui::Id::new(("vl-canvas-resize", idx)), Sense::drag());
+                            let hit = handle.expand(2.0);
+                            p.rect_filled(handle, 1.5, blue);
+                            p.rect_stroke(handle, 1.5, Stroke::new(1.0_f32, Color32::WHITE), egui::StrokeKind::Inside);
+                            let r_resp = ui.interact(hit, egui::Id::new(("vl-canvas-resize", idx)), Sense::drag())
+                                .on_hover_cursor(egui::CursorIcon::ResizeNwSe);
                             if r_resp.dragged() {
                                 let d = r_resp.drag_delta();
                                 ov.w = (ov.w + d.x / stage.width()).clamp(0.08, 1.0 - ov.x);
@@ -1676,15 +1816,15 @@ fn vertical_layout_window(ctx: &egui::Context, s: &mut Switcher, changed: &mut b
                         }
                     }
                     if snap_x {
-                        p.line_segment([egui::pos2(stage.center().x, stage.top()), egui::pos2(stage.center().x, stage.bottom())], Stroke::new(1.5, green));
+                        p.line_segment([egui::pos2(stage.center().x, stage.top()), egui::pos2(stage.center().x, stage.bottom())], Stroke::new(1.5_f32, green));
                     }
                     if snap_y {
-                        p.line_segment([egui::pos2(stage.left(), stage.center().y), egui::pos2(stage.right(), stage.center().y)], Stroke::new(1.5, green));
+                        p.line_segment([egui::pos2(stage.left(), stage.center().y), egui::pos2(stage.right(), stage.center().y)], Stroke::new(1.5_f32, green));
                     }
                 });
 
                 let sep_x2 = ui.cursor().min.x;
-                ui.painter().vline(sep_x2, ui.max_rect().y_range(), Stroke::new(1.0, border));
+                ui.painter().vline(sep_x2, ui.max_rect().y_range(), Stroke::new(1.0_f32, border));
 
                 // 4. RIGHT SIDEBAR (Inspector & Output)
                 ui.allocate_ui_with_layout(Vec2::new(right_w, avail_h), egui::Layout::top_down(egui::Align::Min), |ui| {
@@ -1694,6 +1834,7 @@ fn vertical_layout_window(ctx: &egui::Context, s: &mut Switcher, changed: &mut b
                     .show(ui, |ui| {
                         ui.set_width(right_w - 24.0);
                         ui.set_min_height((avail_h - 24.0).max(200.0));
+                        ui.spacing_mut().item_spacing = Vec2::new(6.0, 5.0);
                         let vl = &mut s.cfg.vertical_layout;
                         let sel_name = match st.selected {
                             1 => "Overlay 1",
@@ -1705,7 +1846,7 @@ fn vertical_layout_window(ctx: &egui::Context, s: &mut Switcher, changed: &mut b
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                 egui::Frame::new()
                                     .fill(Color32::from_rgba_unmultiplied(0x3b, 0x82, 0xf6, 30))
-                                    .stroke(Stroke::new(1.0, Color32::from_rgba_unmultiplied(0x3b, 0x82, 0xf6, 90)))
+                                    .stroke(Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(0x3b, 0x82, 0xf6, 90)))
                                     .corner_radius(3.0)
                                     .inner_margin(egui::Margin::symmetric(6, 2))
                                     .show(ui, |ui| {
@@ -1713,7 +1854,9 @@ fn vertical_layout_window(ctx: &egui::Context, s: &mut Switcher, changed: &mut b
                                     });
                             });
                         });
-                        ui.add_space(8.0);
+                        ui.add_space(6.0);
+                        ui.separator();
+                        ui.add_space(4.0);
 
                         if st.selected == 0 {
                             // Main Video Inspector
@@ -1722,38 +1865,61 @@ fn vertical_layout_window(ctx: &egui::Context, s: &mut Switcher, changed: &mut b
                                 .unwrap_or_else(|| tr(ui, "Follow Program (Output)").into());
                             ui.label(RichText::new(tr(ui, "Source")).size(11.0).color(TEXT_DIM));
                             egui::ComboBox::from_id_salt("vl-main-src").width(ui.available_width()).selected_text(main_label).show_ui(ui, |ui| {
-                                if ui.selectable_value(&mut vl.main_input, None, tr(ui, "Follow Program (Output)")).changed() { *changed = true; }
+                                if ui.selectable_value(&mut vl.main_input, None, tr(ui, "Follow Program (Output)")).on_hover_cursor(egui::CursorIcon::PointingHand).changed() { *changed = true; }
                                 ui.separator();
                                 for (id, name) in &sources {
-                                    if ui.selectable_value(&mut vl.main_input, Some(*id), name).changed() { *changed = true; }
+                                    if ui.selectable_value(&mut vl.main_input, Some(*id), name).on_hover_cursor(egui::CursorIcon::PointingHand).changed() { *changed = true; }
                                 }
                             });
-                            ui.add_space(8.0);
+                            ui.add_space(6.0);
                             ui.label(RichText::new(tr(ui, "Framing")).size(11.0).color(TEXT_DIM));
                             ui.horizontal(|ui| {
-                                if ui.selectable_value(&mut vl.fit_mode, 0, tr(ui, "Fill (Crop)")).changed() { *changed = true; }
-                                if ui.selectable_value(&mut vl.fit_mode, 1, tr(ui, "Fit")).changed() { *changed = true; }
-                                if ui.selectable_value(&mut vl.fit_mode, 2, tr(ui, "Top-Third")).changed() { *changed = true; }
+                                ui.spacing_mut().item_spacing.x = 4.0;
+                                for (val, label) in [(0u8, "Fill (Crop)"), (1u8, "Fit"), (2u8, "Top-Third")] {
+                                    let sel = vl.fit_mode == val;
+                                    let fill = if sel { Color32::from_rgba_unmultiplied(0x3b, 0x82, 0xf6, 56) } else { input_bg };
+                                    let stroke = Stroke::new(1.0_f32, if sel { blue } else { border });
+                                    if ui.add(egui::Button::new(RichText::new(tr(ui, label)).size(11.0).color(if sel { Color32::WHITE } else { TEXT_DIM }))
+                                        .fill(fill).stroke(stroke).corner_radius(4.0))
+                                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                        .clicked()
+                                    {
+                                        vl.fit_mode = val;
+                                        *changed = true;
+                                    }
+                                }
                             });
-                            ui.add_space(8.0);
+                            ui.add_space(6.0);
                             ui.label(RichText::new(tr(ui, "Rotate")).size(11.0).color(TEXT_DIM));
                             ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 4.0;
+                                let bw = ((ui.available_width() - 12.0) / 4.0).max(40.0);
                                 for (val, label) in [(0, "0°"), (1, "90°"), (2, "180°"), (3, "270°")] {
-                                    if ui.selectable_value(&mut vl.rotate, val, label).changed() { *changed = true; }
+                                    let sel = vl.rotate == val;
+                                    let fill = if sel { Color32::from_rgba_unmultiplied(0x3b, 0x82, 0xf6, 56) } else { input_bg };
+                                    let stroke = Stroke::new(1.0_f32, if sel { blue } else { border });
+                                    if ui.add_sized([bw, 24.0], egui::Button::new(RichText::new(label).size(11.0).color(if sel { Color32::WHITE } else { TEXT_DIM }))
+                                        .fill(fill).stroke(stroke).corner_radius(4.0))
+                                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                        .clicked()
+                                    {
+                                        vl.rotate = val;
+                                        *changed = true;
+                                    }
                                 }
                             });
                             if vl.fit_mode == 0 && vl.rotate != 1 && vl.rotate != 3 {
-                                ui.add_space(8.0);
+                                ui.add_space(6.0);
                                 ui.label(RichText::new(tr(ui, "Crop Position")).size(11.0).color(TEXT_DIM));
                                 ui.horizontal(|ui| {
                                     if ui.add(egui::Slider::new(&mut vl.crop_x, -100..=100).suffix("%")).changed() { *changed = true; }
-                                    if ui.small_button(tr(ui, "Center")).clicked() { vl.crop_x = 0; *changed = true; }
+                                    if ui.small_button(tr(ui, "Center")).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { vl.crop_x = 0; *changed = true; }
                                 });
                             }
-                            ui.add_space(8.0);
+                            ui.add_space(6.0);
                             ui.horizontal(|ui| {
                                 ui.label(RichText::new(tr(ui, "Background")).size(11.0).color(TEXT_DIM));
-                                if ui.color_edit_button_srgb(&mut vl.bg_color).changed() { *changed = true; }
+                                if ui.color_edit_button_srgb(&mut vl.bg_color).on_hover_cursor(egui::CursorIcon::PointingHand).changed() { *changed = true; }
                             });
                         } else {
                             // Overlay 1 / 2 Inspector
@@ -1763,10 +1929,10 @@ fn vertical_layout_window(ctx: &egui::Context, s: &mut Switcher, changed: &mut b
                                 .unwrap_or_else(|| tr(ui, "None").into());
                             ui.label(RichText::new(tr(ui, "Source")).size(11.0).color(TEXT_DIM));
                             egui::ComboBox::from_id_salt(("vl-ov-src", st.selected)).width(ui.available_width()).selected_text(ov_label).show_ui(ui, |ui| {
-                                if ui.selectable_value(&mut ov.input, None, tr(ui, "None")).changed() { *changed = true; }
+                                if ui.selectable_value(&mut ov.input, None, tr(ui, "None")).on_hover_cursor(egui::CursorIcon::PointingHand).changed() { *changed = true; }
                                 ui.separator();
                                 for (id, name) in &sources {
-                                    if ui.selectable_value(&mut ov.input, Some(*id), name).changed() { *changed = true; }
+                                    if ui.selectable_value(&mut ov.input, Some(*id), name).on_hover_cursor(egui::CursorIcon::PointingHand).changed() { *changed = true; }
                                 }
                             });
                             ui.add_space(8.0);
@@ -1817,18 +1983,27 @@ fn vertical_layout_window(ctx: &egui::Context, s: &mut Switcher, changed: &mut b
                             ui.add_space(8.0);
                             ui.label(RichText::new(tr(ui, "QUICK FIT & ALIGN")).strong().size(10.0).color(TEXT_DIM));
                             ui.add_space(4.0);
+                            let qfw = ((ui.available_width() - 6.0) / 2.0).max(80.0);
                             egui::Grid::new("vl-quick-fit").num_columns(2).spacing([6.0, 6.0]).show(ui, |ui| {
-                                if ui.add_sized([105.0, 24.0], egui::Button::new(tr(ui, "Fill 9:16")).fill(bg)).clicked() {
+                                if ui.add_sized([qfw, 26.0], egui::Button::new(tr(ui, "Fill 9:16")).fill(input_bg).stroke(Stroke::new(1.0_f32, border)).corner_radius(4.0))
+                                    .on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+                                {
                                     ov.x = 0.0; ov.y = 0.0; ov.w = 1.0; ov.h = 1.0; *changed = true;
                                 }
-                                if ui.add_sized([105.0, 24.0], egui::Button::new(tr(ui, "Top Banner")).fill(bg)).clicked() {
+                                if ui.add_sized([qfw, 26.0], egui::Button::new(tr(ui, "Top Banner")).fill(input_bg).stroke(Stroke::new(1.0_f32, border)).corner_radius(4.0))
+                                    .on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+                                {
                                     ov.x = 0.05; ov.y = 0.04; ov.w = 0.90; ov.h = 0.14; *changed = true;
                                 }
                                 ui.end_row();
-                                if ui.add_sized([105.0, 24.0], egui::Button::new(tr(ui, "Bottom Third")).fill(bg)).clicked() {
+                                if ui.add_sized([qfw, 26.0], egui::Button::new(tr(ui, "Bottom Third")).fill(input_bg).stroke(Stroke::new(1.0_f32, border)).corner_radius(4.0))
+                                    .on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+                                {
                                     ov.x = 0.05; ov.y = 0.78; ov.w = 0.90; ov.h = 0.16; *changed = true;
                                 }
-                                if ui.add_sized([105.0, 24.0], egui::Button::new(tr(ui, "Center X")).fill(bg)).clicked() {
+                                if ui.add_sized([qfw, 26.0], egui::Button::new(tr(ui, "Center X")).fill(input_bg).stroke(Stroke::new(1.0_f32, border)).corner_radius(4.0))
+                                    .on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+                                {
                                     ov.x = (0.5 - ov.w * 0.5).clamp(0.0, 1.0); *changed = true;
                                 }
                                 ui.end_row();
@@ -1840,8 +2015,12 @@ fn vertical_layout_window(ctx: &egui::Context, s: &mut Switcher, changed: &mut b
                                 [ui.available_width(), 32.0],
                                 egui::Button::new(RichText::new(tr(ui, "Apply & Save Layout")).strong().size(12.0).color(Color32::WHITE))
                                     .fill(blue)
+                                    .stroke(Stroke::NONE)
                                     .corner_radius(5.0),
-                            ).clicked() {
+                            )
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .clicked()
+                            {
                                 *changed = true;
                                 s.vertical_editor_open = false;
                             }

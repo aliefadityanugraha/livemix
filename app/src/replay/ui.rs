@@ -5,6 +5,7 @@ pub(crate) const REPLAY_STRIP_WIDTH: f32 = 58.0;
 
 pub(crate) fn replay_strip(ui: &mut egui::Ui, s: &mut Switcher, t: f64) {
     ui.spacing_mut().item_spacing = Vec2::new(2.0, 4.0);
+    ui.spacing_mut().button_padding = Vec2::new(4.0, 1.0);
     ui.set_width(REPLAY_STRIP_WIDTH);
     let writable = !s.replay_session.is_empty() && !s.replay_read_only;
     let record = egui::Button::new("REC").selected(s.replay_arm).min_size(Vec2::new(48.0, 20.0));

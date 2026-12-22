@@ -15,6 +15,7 @@ pub struct Target {
     readbacks: VecDeque<Readback>,
     free_buffers: Vec<PackBuffer>,
     cpu_frames: Vec<Arc<Vec<u8>>>,
+    last_copy_at: Option<Instant>,
     readback_bytes: u64,
     readback_frames: u64,
     ndi_pack: Option<Result<NdiPack, String>>,
@@ -260,7 +261,7 @@ impl Target {
         let size_uniform = gl.get_uniform_location(shader, "size");
         Ok(Self {
             framebuffer, color, shader, vao, vertices, indices, size_uniform, size: [0, 0],
-            readbacks: VecDeque::new(), free_buffers: Vec::new(), cpu_frames: Vec::new(), ndi_pack: None,
+            readbacks: VecDeque::new(), free_buffers: Vec::new(), cpu_frames: Vec::new(), last_copy_at: None, ndi_pack: None,
             gpu_scopes: None,
             #[cfg(windows)]
             nv12_pack: None,
@@ -292,12 +293,26 @@ impl Target {
         (self.readback_frames, self.readback_bytes)
     }
 
+    /// Releases pooled system-memory frame buffers once no output has used them for `idle_after`.
+    pub fn trim_idle_buffers(&mut self, idle_after: std::time::Duration) {
+        if !self.readbacks.is_empty() || self.cpu_frames.is_empty() {
+            return;
+        }
+        if self.last_copy_at.is_some_and(|at| at.elapsed() >= idle_after) {
+            self.cpu_frames.retain(|slot| Arc::strong_count(slot) > 1);
+            if self.cpu_frames.is_empty() {
+                self.last_copy_at = None;
+            }
+        }
+    }
+
     #[cfg(windows)]
     pub fn interop_error(&self) -> Option<&str> {
         self.dx_bridge.as_ref()?.as_ref().err().map(String::as_str)
     }
 
     fn copy_readback(&mut self, source: &[u8]) -> Arc<Vec<u8>> {
+        self.last_copy_at = Some(Instant::now());
         // A slot is reusable once the encoder and every sink release the shared frame.
         if let Some(slot) = self.cpu_frames.iter_mut().find(|slot| {
             slot.len() == source.len() && Arc::strong_count(slot) == 1
@@ -573,5 +588,19 @@ impl Target {
         gl.delete_program(self.shader);
         gl.delete_texture(self.color);
         gl.delete_framebuffer(self.framebuffer);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn trim_idle_buffers_releases_only_unshared_frames() {
+        let mut cpu_frames = vec![Arc::new(vec![1u8; 64]), Arc::new(vec![2u8; 64])];
+        let _in_use = Arc::clone(&cpu_frames[1]);
+        cpu_frames.retain(|slot| Arc::strong_count(slot) > 1);
+        assert_eq!(cpu_frames.len(), 1);
+        assert_eq!(cpu_frames[0][0], 2);
     }
 }

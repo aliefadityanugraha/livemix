@@ -418,17 +418,27 @@ const FIFO_LIMIT: usize = RATE as usize / 20;
 /// number of samples per video frame, so outputs that started at different times or repeat
 /// a frame still write every sample exactly once. It adds no delay: audio leaves the queue
 /// in the frame that carries its picture.
-#[derive(Default)]
 pub struct AudioFifo {
     data: VecDeque<Stereo>,
     last: Stereo,
+    limit: usize,
+}
+
+impl Default for AudioFifo {
+    fn default() -> Self {
+        Self { data: VecDeque::new(), last: [0; 2], limit: FIFO_LIMIT }
+    }
 }
 
 impl AudioFifo {
+    pub fn set_limit(&mut self, limit: usize) {
+        self.limit = limit.max(FIFO_LIMIT);
+    }
+
     pub fn push(&mut self, samples: &[Stereo]) {
         self.data.extend(samples.iter().copied());
-        if self.data.len() > FIFO_LIMIT {
-            let excess = self.data.len() - FIFO_LIMIT;
+        if self.data.len() > self.limit {
+            let excess = self.data.len() - self.limit;
             self.data.drain(..excess);
         }
     }
@@ -1467,6 +1477,17 @@ mod tests {
     }
 
     #[test]
+    fn stream_audio_fifo_preserves_multiframe_gap_packets_without_clicks() {
+        let mut fifo = AudioFifo::default();
+        fifo.set_limit(RATE as usize / 2);
+        // Simulate one late 30 fps frame whose AudioCursor window spans 2 frames (3200 samples).
+        let packet: Vec<Stereo> = (1..=3200).map(|n| [n, -n]).collect();
+        fifo.push(&packet);
+        assert_eq!(fifo.pop(1600), &packet[..1600]);
+        assert_eq!(fifo.pop(1600), &packet[1600..]);
+    }
+
+    #[test]
     #[ignore = "requires FFmpeg"]
     fn ffmpeg_pipe_decodes_stereo_and_preserves_picture_orientation() {
         let mut container = AvPipe::new(Vec::new(), 4, 2, 30_000, 1001).unwrap();
@@ -1580,6 +1601,12 @@ impl<W: Write> AvPipe<W> {
             #[cfg(target_os = "macos")]
             interleaved: VecDeque::new(),
         })
+    }
+
+    /// Sets the maximum queued audio buffered ahead of video frames (for streaming encoders
+    /// that receive multi-frame audio windows when a capture frame is repeated).
+    pub fn set_audio_limit(&mut self, samples: usize) {
+        self.queue.set_limit(samples);
     }
 
     /// Queues mixer audio ahead of the frames that will carry it, such as repeated pictures.

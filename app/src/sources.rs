@@ -198,7 +198,7 @@ pub(crate) fn inputs_panel(ctx: &egui::Context, s: &mut Switcher, t: f64) {
                 // keeps the full row height. A shrunk tile is a narrow upright strip (26 px wide),
                 // so it stays in its place and the inputs after it just move up beside it.
                 let mut placed = Vec::new();
-                let (mut x, mut y) = (TILE_MARGIN, 0.0_f32);
+                let (mut x, mut y) = (TILE_MARGIN, TILE_MARGIN);
                 for (index, cell) in cells.iter().enumerate() {
                     let w = if cell.is_some_and(|(_, _, collapsed, _)| collapsed) { TILE_HEADER } else { tile_w };
                     let strip = cell.is_some_and(|(_, _, _, replay)| replay == Some(0));
@@ -214,7 +214,7 @@ pub(crate) fn inputs_panel(ctx: &egui::Context, s: &mut Switcher, t: f64) {
                     placed.push((cell.map(|(id, number, _, _)| (id, number)), x, y, w, strip));
                     x += span + GAP;
                 }
-                let total_h = y + tile_h;
+                let total_h = y + tile_h + TILE_MARGIN;
                 let (area, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), total_h.max(1.0)), Sense::hover());
                 let visible = ui.clip_rect();
                 let dragging = egui::DragAndDrop::payload::<u32>(ui.ctx()).is_some();
@@ -303,7 +303,11 @@ pub(crate) fn tile_btn(ui: &mut egui::Ui, text: &str, w: f32, active: bool, enab
         .stroke(Stroke::NONE)
         .corner_radius(0)
         .min_size(Vec2::new(w, TILE_ROW));
-    ui.add_enabled_ui(enabled, |ui| ui.add_sized([w, TILE_ROW], b)).inner
+    ui.add_enabled_ui(enabled, |ui| {
+        ui.spacing_mut().button_padding.x = ui.spacing().button_padding.x.min(2.0);
+        ui.spacing_mut().button_padding.y = 1.0;
+        ui.add_sized([w, TILE_ROW], b)
+    }).inner
 }
 
 pub(crate) fn tile(ui: &mut egui::Ui, s: &mut Switcher, id: u32, number: usize, t: f64) {
@@ -325,6 +329,8 @@ pub(crate) fn tile(ui: &mut egui::Ui, s: &mut Switcher, id: u32, number: usize, 
     let frame = egui::Frame::new().fill(PANEL).inner_margin(egui::Margin::same(0));
     frame.show(ui, |ui| { ui.vertical(|ui| {
         ui.spacing_mut().item_spacing = Vec2::new(2.0, 0.0);
+        ui.spacing_mut().button_padding = Vec2::new(2.0, 1.0);
+        ui.spacing_mut().interact_size.y = TILE_ROW;
         let shrunk = s.input(id).map(|i| i.collapsed).unwrap_or(false);
         // A shrunk input keeps its full height and becomes a narrow upright strip as wide as the
         // title bar is tall (26 px), so the inputs keep their rows and places.
@@ -590,7 +596,9 @@ pub(crate) fn tile(ui: &mut egui::Ui, s: &mut Switcher, id: u32, number: usize, 
             });
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 1.0;
-                if tile_btn(ui, "Audio", BW_AUDIO - 8.0, audio_on && has_audio, has_audio, Color32::from_rgb(0x4c, 0xc0, 0x50))
+                let is_slides = s.input(id).is_some_and(|i| matches!(i.kind, Kind::Presentation { .. }));
+                let audio_w = if is_slides && tile_w < 190.0 { (BW_AUDIO - 18.0).min(tile_w * 0.28) } else { BW_AUDIO - 8.0 };
+                if tile_btn(ui, "Audio", audio_w, audio_on && has_audio, has_audio, Color32::from_rgb(0x4c, 0xc0, 0x50))
                     .on_hover_text("Turn on or off the audio on this Input")
                     .clicked()
                 {
@@ -611,7 +619,7 @@ pub(crate) fn tile(ui: &mut egui::Ui, s: &mut Switcher, id: u32, number: usize, 
                     }
                 }
                 if let Some(input) = s.input_mut(id).filter(|input| matches!(input.kind, Kind::Presentation { .. })) {
-                    slide_buttons(ui, input);
+                    tile_slide_buttons(ui, input);
                 }
                 if tile_btn(ui, "⚙", BW_ICON, s.settings_input == Some(id), true, Color32::from_rgb(0x50, 0x9a, 0xe0))
                     .on_hover_text(tr(ui, "Input Settings"))
@@ -881,6 +889,25 @@ pub(crate) fn next_slide_preview(ui: &mut egui::Ui, input: &Input) {
         }
         None => { ui.label(RichText::new("The next slide could not be read").size(11.0).color(TEXT_DIM)); }
     }
+}
+
+pub(crate) fn tile_slide_buttons(ui: &mut egui::Ui, input: &mut Input) {
+    let current = input.seek_ms.map_or(input.pos.max(0.0) as u64, |ms| ms / 1000);
+    let count = input.duration.max(0.0) as u64;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 2.0;
+        if tile_btn(ui, "‹", 16.0, false, current > 0, BTN_DARK).on_hover_text("Previous slide").clicked() {
+            let next = (current - 1) * 1000;
+            input.pos = next as f32 / 1000.0;
+            input.seek_ms = Some(next);
+        }
+        ui.label(RichText::new(format!("{} / {count}", if count == 0 { 0 } else { current + 1 })).size(11.0));
+        if tile_btn(ui, "›", 16.0, false, current + 1 < count, BTN_DARK).on_hover_text("Next slide").clicked() {
+            let next = (current + 1) * 1000;
+            input.pos = next as f32 / 1000.0;
+            input.seek_ms = Some(next);
+        }
+    });
 }
 
 pub(crate) fn slide_buttons(ui: &mut egui::Ui, input: &mut Input) {
@@ -2556,5 +2583,73 @@ pub(crate) fn file_decoder(settings: &Settings, path: &str) -> (media::Source, S
         }
         #[cfg(not(windows))]
         (media::Source::File(path.to_owned()), path.to_owned())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn input_tile_fits_allocated_bounds_across_all_themes() {
+        for theme in InterfaceTheme::ALL {
+            for (input_w, input_h) in [(160.0, 120.0), (208.0, 156.0)] {
+                let mut switcher = Switcher::demo();
+                switcher.cfg.theme = theme;
+                switcher.cfg.input_w = input_w;
+                switcher.cfg.input_h = input_h;
+                let pres_id = switcher.inputs.iter().map(|i| i.id).max().unwrap_or(0) + 1;
+                let mut pres = Input::new(
+                    pres_id,
+                    "Deck",
+                    Kind::Presentation { path: "deck.pdf".into() },
+                );
+                pres.duration = 50.0;
+                switcher.inputs.push(pres);
+
+                let ctx = egui::Context::default();
+                apply_style(&ctx, theme);
+                let (tile_w, tile_h) = tile_size(&switcher);
+                let mut measured = Vec::new();
+                let raw = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(1024.0, 600.0))),
+                    ..Default::default()
+                };
+                let _ = ctx.run(raw, |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        let ids: Vec<(u32, usize)> = switcher.inputs.iter().enumerate()
+                            .map(|(idx, inp)| (inp.id, idx + 1))
+                            .collect();
+                        for (i, (id, number)) in ids.into_iter().enumerate() {
+                            let r = egui::Rect::from_min_size(
+                                egui::pos2(i as f32 * (tile_w + 4.0), 0.0),
+                                Vec2::new(tile_w, tile_h),
+                            );
+                            let mut child = ui.new_child(
+                                egui::UiBuilder::new()
+                                    .max_rect(r)
+                                    .layout(egui::Layout::top_down(egui::Align::Min))
+                                    .id_salt(("test-tile", theme.label(), id)),
+                            );
+                            tile(&mut child, &mut switcher, id, number, 0.0);
+                            measured.push((id, r, child.min_rect()));
+                        }
+                    });
+                });
+
+                for (id, allocated, actual) in measured {
+                    assert!(
+                        actual.bottom() <= allocated.bottom() + 0.5,
+                        "theme={} size={}x{} input={id}: tile overflowed bottom ({:.1} > {:.1})",
+                        theme.label(), input_w, input_h, actual.bottom(), allocated.bottom(),
+                    );
+                    assert!(
+                        actual.right() <= allocated.right() + 0.5,
+                        "theme={} size={}x{} input={id}: tile overflowed right ({:.1} > {:.1})",
+                        theme.label(), input_w, input_h, actual.right(), allocated.right(),
+                    );
+                }
+            }
+        }
     }
 }

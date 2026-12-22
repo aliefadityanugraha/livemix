@@ -196,11 +196,87 @@ pub enum Source {
     Presentation(String),
     Web(String, bool),
     AudioDevice(String),
-    Desktop,
+    Desktop(String),
     /// Folder of pictures: Image Sequence (frames at `fps`).
     Sequence(String, f32),
     /// Folder of pictures: Photos slideshow (`secs` per picture).
     Photos(String, f32),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WindowInfo {
+    pub hwnd: isize,
+    pub title: String,
+    pub class: String,
+}
+
+pub const DESKTOP_MONITOR_PREFIX: &str = "monitor:";
+pub const DESKTOP_WINDOW_PREFIX: &str = "window:";
+
+pub fn desktop_monitor_target(index: usize) -> String {
+    format!("{DESKTOP_MONITOR_PREFIX}{index}")
+}
+
+pub fn desktop_window_target(info: &WindowInfo) -> String {
+    format!("{DESKTOP_WINDOW_PREFIX}{}|{}|{}", info.hwnd, info.class.replace('|', " "), info.title)
+}
+
+pub fn parse_desktop_monitor(target: &str) -> Option<usize> {
+    let trimmed = target.trim();
+    if trimmed.is_empty() {
+        return Some(0);
+    }
+    trimmed.strip_prefix(DESKTOP_MONITOR_PREFIX)?.parse::<usize>().ok()
+}
+
+pub fn parse_desktop_window(target: &str) -> Option<(isize, &str, &str)> {
+    let rest = target.trim().strip_prefix(DESKTOP_WINDOW_PREFIX)?;
+    let mut parts = rest.splitn(3, '|');
+    let hwnd = parts.next()?.parse::<isize>().ok()?;
+    let class = parts.next().unwrap_or("");
+    let title = parts.next().unwrap_or("");
+    Some((hwnd, class, title))
+}
+
+pub fn desktop_target_label(target: &str) -> String {
+    if let Some(index) = parse_desktop_monitor(target) {
+        if index == 0 {
+            "Monitor 1 (Primary)".into()
+        } else {
+            format!("Monitor {}", index + 1)
+        }
+    } else if let Some((_, _, title)) = parse_desktop_window(target) {
+        if title.is_empty() {
+            "Window Capture".into()
+        } else {
+            title.to_owned()
+        }
+    } else {
+        "Desktop Capture".into()
+    }
+}
+
+#[cfg(test)]
+mod desktop_target_tests {
+    use super::*;
+
+    #[test]
+    fn desktop_targets_parse_monitors_and_windows_with_pipes() {
+        assert_eq!(parse_desktop_monitor(""), Some(0));
+        assert_eq!(parse_desktop_monitor(&desktop_monitor_target(1)), Some(1));
+        assert_eq!(desktop_target_label(""), "Monitor 1 (Primary)");
+        assert_eq!(desktop_target_label("monitor:2"), "Monitor 3");
+
+        let win = WindowInfo {
+            hwnd: 0x1234,
+            title: "Docs | Browser".into(),
+            class: "Chrome_WidgetWin_1".into(),
+        };
+        let encoded = desktop_window_target(&win);
+        assert_eq!(parse_desktop_monitor(&encoded), None);
+        assert_eq!(parse_desktop_window(&encoded), Some((0x1234, "Chrome_WidgetWin_1", "Docs | Browser")));
+        assert_eq!(desktop_target_label(&encoded), "Docs | Browser");
+    }
 }
 
 #[derive(Clone)]

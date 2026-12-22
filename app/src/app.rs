@@ -530,7 +530,7 @@ impl App {
                                 media::Source::FfmpegFile(path.clone(), 0, false)
                             } else { media::Source::File(path.clone()) }, format!("replay:{path}"), true, false,
                         ),
-                        Kind::Desktop => (media::Source::Desktop, "desktop".into(), false, false),
+                        Kind::Desktop => (media::Source::Desktop(inp.desktop_target.clone()), format!("desktop:{}", inp.desktop_target), false, false),
                         Kind::Web { url, transparent } => (
                             media::Source::Web(url.clone(), *transparent), format!("web:{transparent}:{url}"), false, false),
                         Kind::Presentation { path } => (media::Source::Presentation(path.clone()), format!("slides:{path}"), true, false),
@@ -1148,6 +1148,10 @@ impl App {
                                 for recorder in &destinations.recorders { recorder.note_dropped_frames(1); }
                             }
                         }
+                    } else if let Ok(mut state) = program.try_lock() {
+                        let idle = std::time::Duration::from_secs(3);
+                        if let Some(target) = state.target.as_mut() { target.trim_idle_buffers(idle); }
+                        if let Some(target) = state.vertical_target.as_mut() { target.trim_idle_buffers(idle); }
                     }
                     peak.fetch_max(started.elapsed().as_micros() as u64, std::sync::atomic::Ordering::Relaxed);
                 })),
@@ -1341,6 +1345,8 @@ impl App {
         let d = &mut self.s.add_dialog;
         if d.open && d.kind == AddKind::Desktop && d.ndi_scan && self.network_scan.is_none() {
             d.ndi_scan = false;
+            d.desktop_monitors = media::monitors();
+            d.desktop_windows = media::list_windows();
             d.thumbnails.clear();
             self.thumbnail_attempts.clear();
             self.network_thumbnail = None;

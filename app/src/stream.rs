@@ -138,6 +138,31 @@ pub(crate) fn publish_url(dest: &Destination) -> Result<String, String> {
 }
 
 #[test]
+fn submit_audio_keeps_video_and_audio_queues_aligned_on_overflow() {
+    let queue = Arc::new((
+        Mutex::new(FrameBuffer { video: VecDeque::with_capacity(12), audio: VecDeque::with_capacity(32), closed: false }),
+        Condvar::new(),
+    ));
+    let state = Arc::new(Mutex::new(State {
+        status: String::new(), child: None, stop: true, failed: false, log: VecDeque::new(),
+        started: std::time::Instant::now(),
+    }));
+    let dropped = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let out = Output { queue: Arc::clone(&queue), state, dropped: Arc::clone(&dropped) };
+    let pixels: Arc<Vec<u8>> = Arc::new(vec![0; 4]);
+    let frame = NetworkFrame { pixels, width: 1, height: 1 };
+    let now = std::time::Instant::now();
+    for i in 0..20_i16 {
+        out.submit_audio(frame.clone(), vec![[i, i]].into(), now);
+    }
+    assert_eq!(dropped.load(std::sync::atomic::Ordering::Relaxed), 8);
+    let buf = queue.0.lock().unwrap();
+    assert_eq!(buf.video.len(), 12);
+    assert_eq!(buf.audio.len(), 12);
+    assert_eq!(buf.audio.front().unwrap()[0], [8, 8]);
+}
+
+#[test]
 fn srt_stream_preserves_provider_url_options() {
     let mut dest = Destination {
         url: "srt://[::1]:9000?streamid=publish:test&latency=120000".into(),
@@ -368,15 +393,20 @@ impl Output {
         if buf.closed {
             return;
         }
-        // Always preserve audio packets even if the video encoder lags temporarily.
-        if buf.audio.len() >= 256 {
+        // Keep audio and video queues aligned so a brief stall never dumps seconds of
+        // audio into AvPipe's 50 ms AudioFifo (which truncates older samples and leaves
+        // subsequent frames silent).
+        if buf.video.len() >= 12 {
+            buf.video.pop_front();
+            if buf.audio.len() >= 12 {
+                buf.audio.pop_front();
+            }
+            self.dropped.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+        if buf.audio.len() >= 32 {
             buf.audio.pop_front();
         }
         buf.audio.push_back(audio);
-        if buf.video.len() >= 12 {
-            buf.video.pop_front();
-            self.dropped.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        }
         buf.video.push_back((frame, captured));
         cvar.notify_one();
     }
@@ -528,6 +558,9 @@ fn run(state: &Arc<Mutex<State>>, queue: &Arc<(Mutex<FrameBuffer>, Condvar)>,
     let failure = if srt { "SRT disconnected. Check mode, host, port, passphrase and encoder." }
         else { "FFmpeg exited. Check the server, key and encoder." };
     let mut input = crate::audio::AvPipe::new(input, w, h, n, d).map_err(|_| failure)?;
+    // Allow multi-frame audio windows emitted after late/repeated frames (e.g. 3200 samples
+    // at 30 fps when gap=1) to pass through without 50 ms truncation clicks ("tek tek").
+    input.set_audio_limit(crate::audio::RATE as usize / 2);
     let mut start: Option<std::time::Instant> = None;
     let mut last_accepted: Option<std::time::Instant> = None;
     let mut next = 0_u64;
@@ -544,8 +577,22 @@ fn run(state: &Arc<Mutex<State>>, queue: &Arc<(Mutex<FrameBuffer>, Condvar)>,
                 let (waited, _) = cvar.wait_timeout(buf, Duration::from_millis(100)).unwrap();
                 buf = waited;
             }
-            let audio: Vec<_> = buf.audio.drain(..).collect();
             let video = buf.video.pop_front();
+            // Pair each video frame with its audio packet instead of draining the whole
+            // backlog into AvPipe's 50 ms AudioFifo at once.
+            let mut audio = Vec::with_capacity(2);
+            if video.is_some() {
+                if let Some(pkt) = buf.audio.pop_front() {
+                    audio.push(pkt);
+                }
+                if buf.audio.len() > buf.video.len() + 1 {
+                    if let Some(extra) = buf.audio.pop_front() {
+                        audio.push(extra);
+                    }
+                }
+            } else {
+                audio.extend(buf.audio.drain(..));
+            }
             (video, audio, buf.closed)
         };
         for pkt in &pending_audio {

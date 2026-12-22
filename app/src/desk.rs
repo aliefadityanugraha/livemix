@@ -173,9 +173,11 @@ pub(crate) fn monitors(ctx: &egui::Context, s: &mut Switcher, t: f64) {
     let screen = ctx.screen_rect();
     let center_w = 150.0;
     let mon_w = ((screen.width() - center_w) / 2.0).max(200.0);
+    let header_h = 26.0;
+    let transport_h = 30.0;
     let max_h = (screen.height() - 30.0 - 44.0 - 22.0) * 0.55;
-    let mon_h = (mon_w * 9.0 / 16.0).min(max_h - 26.0 - 24.0);
-    let panel_h = mon_h + 26.0 + 24.0;
+    let mon_h = (mon_w * 9.0 / 16.0).min(max_h - header_h - transport_h);
+    let panel_h = mon_h + header_h + transport_h;
     egui::TopBottomPanel::top("monitors")
         .exact_height(panel_h)
         .frame(egui::Frame::new().fill(ctx.style().visuals.panel_fill))
@@ -218,7 +220,7 @@ pub(crate) fn monitor(ui: &mut egui::Ui, s: &mut Switcher, t: f64, is_output: bo
             else if num > 0 { format!("{num} · {title}") } else { "—".into() };
         let left = bar.left_center() + Vec2::new(10.0, 0.0);
         let label = ui.painter().text(left, egui::Align2::LEFT_CENTER, tr(ui, heading), egui::FontId::proportional(14.0), Color32::WHITE);
-        let right = bar.right() - if is_output { 94.0 } else { 67.0 };
+        let right = bar.right() - if is_output { 188.0 } else { 67.0 };
         let clip = egui::Rect::from_min_max(egui::pos2(label.right() + 10.0, bar.top()), egui::pos2(right, bar.bottom()));
         ui.painter().with_clip_rect(clip).text(egui::pos2(clip.left(), left.y), egui::Align2::LEFT_CENTER,
             caption, egui::FontId::proportional(12.0), Color32::from_white_alpha(218));
@@ -295,7 +297,8 @@ pub(crate) fn monitor(ui: &mut egui::Ui, s: &mut Switcher, t: f64, is_output: bo
                 let g = ui.painter().layout_no_wrap(label.into(), egui::FontId::proportional(10.5), Color32::WHITE);
                 let bw = g.size().x + 10.0;
                 let r = egui::Rect::from_min_size(egui::pos2(x - bw, bar.top() + 4.0), Vec2::new(bw, bar.height() - 8.0));
-                let resp = ui.interact(r, egui::Id::new(("out-view-btn", mode)), Sense::click());
+                let resp = ui.interact(r, egui::Id::new(("out-view-btn", mode)), Sense::click())
+                    .on_hover_cursor(egui::CursorIcon::PointingHand);
                 let active = view_mode == mode;
                 let fill = if active { Color32::from_rgb(0x2d, 0x6c, 0xdf) } else if resp.hovered() { HOVER } else { BTN_DARK };
                 ui.painter().rect_filled(r, 3.0, fill);
@@ -309,6 +312,22 @@ pub(crate) fn monitor(ui: &mut egui::Ui, s: &mut Switcher, t: f64, is_output: bo
                     ui.ctx().data_mut(|d| d.insert_temp(view_id, view_mode));
                 }
                 x = r.left() - 3.0;
+            }
+            // One-click shortcut to the Custom Vertical Layout (9:16) editor.
+            {
+                let label = "Layout";
+                let g = ui.painter().layout_no_wrap(label.into(), egui::FontId::proportional(10.5), Color32::WHITE);
+                let bw = g.size().x + 12.0;
+                let r = egui::Rect::from_min_size(egui::pos2(x - bw - 3.0, bar.top() + 4.0), Vec2::new(bw, bar.height() - 8.0));
+                let resp = ui.interact(r, egui::Id::new("out-vertical-layout-btn"), Sense::click())
+                    .on_hover_cursor(egui::CursorIcon::PointingHand);
+                let active = s.vertical_editor_open;
+                let fill = if active { Color32::from_rgb(0x2d, 0x6c, 0xdf) } else if resp.hovered() { HOVER } else { BTN_DARK };
+                ui.painter().rect_filled(r, 3.0, fill);
+                ui.painter().galley(r.min + Vec2::new(6.0, (r.height() - g.size().y) / 2.0), g, if active || resp.hovered() { Color32::WHITE } else { TEXT_DIM });
+                if resp.on_hover_text(tr(ui, "Edit Custom Vertical Layout (9:16)")).clicked() {
+                    s.vertical_editor_open = !s.vertical_editor_open;
+                }
             }
         }
         let (area, resp) = ui.allocate_exact_size(Vec2::new(w, h), Sense::click());

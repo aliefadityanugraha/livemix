@@ -568,10 +568,14 @@ pub(crate) fn mixer_strip(ui: &mut egui::Ui, name: &str, volume: &mut f32, on: &
     let master = input.is_none();
     let mut input = input;
     let mut monitor = monitor;
-    let width = 98.0;
-    egui::Frame::new().fill(Color32::from_rgb(13, 18, 23)).inner_margin(2).show(ui, |ui| ui.vertical(|ui| {
+    let width = if master { 112.0 } else { 98.0 };
+    egui::Frame::new().fill(Color32::from_rgb(13, 18, 23)).inner_margin(2).show(ui, |ui| {
+        ui.spacing_mut().item_spacing = Vec2::new(2.0, 2.0);
+        ui.spacing_mut().button_padding = Vec2::new(4.0, 2.0);
+        ui.vertical(|ui| {
         ui.set_width(width);
         ui.spacing_mut().item_spacing = Vec2::new(2.0, 2.0);
+        ui.spacing_mut().button_padding = Vec2::new(4.0, 2.0);
         let header = if master { Color32::from_rgb(0, 100, 0) } else { BTN };
         let (title, _) = ui.allocate_exact_size(Vec2::new(width, 17.0), Sense::hover());
         ui.painter().rect_filled(title, 0.0, header);
@@ -667,5 +671,75 @@ pub(crate) fn mixer_strip(ui: &mut egui::Ui, name: &str, volume: &mut f32, on: &
             }
         });
         settings
-    }).inner).inner
+    }).inner
+    }).inner
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use super::*;
+
+    #[test]
+    fn mixer_strip_does_not_overlap_section_labels() {
+        for theme in InterfaceTheme::ALL {
+            let ctx = egui::Context::default();
+            crate::apply_style(&ctx, theme);
+            let mut s = Switcher::demo();
+            if let Some(inp) = s.inputs.first_mut() {
+                inp.kind = Kind::AudioFile { path: "test.wav".into() };
+            }
+            let mut monitor = false;
+            let mut controls = MixerControls::default();
+            let mut outputs_rect = egui::Rect::NOTHING;
+            let mut master_rect = egui::Rect::NOTHING;
+            let mut inputs_rect = egui::Rect::NOTHING;
+            let mut input1_rect = egui::Rect::NOTHING;
+
+            let raw = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(600.0, 260.0))),
+                ..Default::default()
+            };
+            let _ = ctx.run(raw, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let height = 180.0;
+                    ui.horizontal_top(|ui| {
+                        ui.spacing_mut().item_spacing.x = 4.0;
+                        let (r, _) = ui.allocate_exact_size(Vec2::new(22.0, height), Sense::click());
+                        outputs_rect = r;
+                        let before = ui.cursor().min.x;
+                        let _ = mixer_strip(ui, "Master", &mut s.master_volume, &mut s.master_on,
+                            [0.0, 0.0], None, height, Some((&mut monitor, false, &mut controls)));
+                        let after = ui.cursor().min.x;
+                        master_rect = egui::Rect::from_min_max(egui::pos2(before, 0.0), egui::pos2(after, height));
+                        let (r, _) = ui.allocate_exact_size(Vec2::new(22.0, height), Sense::click());
+                        inputs_rect = r;
+                        if let Some(input) = s.inputs.iter_mut().find(|i| i.kind.has_audio()) {
+                            let strip = MixerInputControls {
+                                buses: [&mut input.bus_m, &mut input.bus_a, &mut input.bus_b],
+                                solo: &mut input.solo,
+                                solo_pfl: &mut input.solo_pfl,
+                                auto: &mut input.auto_mix_audio,
+                            };
+                            let before = ui.cursor().min.x;
+                            let _ = mixer_strip(ui, "1 LAUNCHING LOG..", &mut input.volume, &mut input.audio_on,
+                                [0.0, 0.0], Some(strip), height, None);
+                            let after = ui.cursor().min.x;
+                            input1_rect = egui::Rect::from_min_max(egui::pos2(before, 0.0), egui::pos2(after, height));
+                        }
+                    });
+                });
+            });
+            eprintln!(
+                "theme={}: outputs=[{:.1}..{:.1}] master=[{:.1}..{:.1}] inputs=[{:.1}..{:.1}] input1=[{:.1}..{:.1}]",
+                theme.label(),
+                outputs_rect.left(), outputs_rect.right(),
+                master_rect.left(), master_rect.right(),
+                inputs_rect.left(), inputs_rect.right(),
+                input1_rect.left(), input1_rect.right(),
+            );
+            assert!(master_rect.left() >= outputs_rect.right(), "theme={}: master overlaps OUTPUTS", theme.label());
+            assert!(inputs_rect.left() >= master_rect.right(), "theme={}: INPUTS overlaps master", theme.label());
+            assert!(input1_rect.left() >= inputs_rect.right(), "theme={}: input1 overlaps INPUTS", theme.label());
+        }
+    }
 }

@@ -513,6 +513,7 @@ pub struct Input {
     pub volume: f32,
     pub audio_effects: crate::audio::Effects,
     pub ptz_address: String,
+    pub desktop_target: String,
     pub hyperdeck_address: String,
     pub sony_camera: Option<String>,
     pub hyperdeck_playlist: String,
@@ -710,6 +711,7 @@ impl Input {
             volume: 100.0,
             audio_effects: Default::default(),
             ptz_address: String::new(),
+            desktop_target: String::new(),
             hyperdeck_address: String::new(),
             sony_camera: None,
             hyperdeck_playlist: String::new(),
@@ -1174,7 +1176,7 @@ impl AddKind {
             AddKind::SonySrt => "Receive a Sony camera as an SRT listener and link it to the Sony control bridge.",
             AddKind::HyperDeck => "Control a HyperDeck over Ethernet and select the device that receives its video.",
             AddKind::Camera => "A webcam, USB camera, HDMI/SDI capture card, Blackmagic device or NDI Webcam on this computer.",
-            AddKind::Desktop => "Choose an NDI or OMT source or capture this computer's main screen.",
+            AddKind::Desktop => "Capture any connected monitor, an open window, or an NDI / OMT network source.",
             AddKind::ImageSequence => "A folder of numbered pictures (PNG with transparency works as a stinger) played as a clip at the output frame rate.",
             AddKind::ImageFile => "A picture file (PNG, JPG, BMP). PNG transparency is kept, so logos work as Overlays.",
             AddKind::Photos => "A slideshow of every picture in a folder (JPG, PNG, BMP, TIF, GIF); while playing it moves to the next picture every 2 seconds.",
@@ -1225,6 +1227,8 @@ pub struct AddDialog {
     pub device: usize,
     pub ndi_source: Option<String>,
     pub ndi_sources: Vec<String>,
+    pub desktop_monitors: Vec<[i32; 4]>,
+    pub desktop_windows: Vec<crate::media_common::WindowInfo>,
     pub thumbnails: std::collections::HashMap<String, eframe::egui::TextureHandle>,
     pub ndi_scan: bool,
     pub ndi_status: String,
@@ -2586,6 +2590,8 @@ impl Switcher {
                 device: 0,
                 ndi_source: None,
                 ndi_sources: Vec::new(),
+                desktop_monitors: Vec::new(),
+                desktop_windows: Vec::new(),
                 thumbnails: Default::default(),
                 ndi_scan: true,
                 ndi_status: String::new(),
@@ -3667,6 +3673,11 @@ impl Switcher {
                 (Kind::VideoList { paths, idx: 0 }, "List".into())
             }
             AddKind::Desktop => match &d.ndi_source {
+                Some(link) if link.starts_with(crate::media_common::DESKTOP_MONITOR_PREFIX)
+                    || link.starts_with(crate::media_common::DESKTOP_WINDOW_PREFIX) => {
+                    let label = crate::media_common::desktop_target_label(link);
+                    (Kind::Desktop, label)
+                }
                 Some(link) => (Kind::Device { link: link.clone(), blackmagic: false }, link[4..].to_owned()),
                 None => (Kind::Desktop, "Desktop Capture".into()),
             },
@@ -3776,6 +3787,13 @@ impl Switcher {
         let name = if d.name.trim().is_empty() { default_name } else { d.name.trim().to_string() };
         let mut i = Input::new(0, &name, kind);
         i.call = call_settings;
+        if matches!(i.kind, Kind::Desktop) {
+            i.desktop_target = match &d.ndi_source {
+                Some(link) if link.starts_with(crate::media_common::DESKTOP_MONITOR_PREFIX)
+                    || link.starts_with(crate::media_common::DESKTOP_WINDOW_PREFIX) => link.clone(),
+                _ => crate::media_common::desktop_monitor_target(0),
+            };
+        }
         if matches!(i.kind, Kind::VirtualSet { .. }) {
             i.layers[1].place = Position { zoom: 0.48, pan_x: -0.45, pan_y: -0.12, ..Default::default() };
             i.layers[2].place = Position { zoom: 0.48, pan_x: 0.45, pan_y: -0.12, ..Default::default() };
@@ -3968,7 +3986,7 @@ impl Switcher {
                 Kind::ImageFile { path } => ("imagefile", path.clone(), String::new()),
                 Kind::VideoList { paths, .. } => ("list", paths.join("|"), String::new()),
                 Kind::Replay { channel, .. } => ("replay", String::new(), channel.to_string()),
-                Kind::Desktop => ("desktop", String::new(), String::new()),
+                Kind::Desktop => ("desktop", i.desktop_target.clone(), String::new()),
                 Kind::ImageSequence { folder } => ("imagesequence", folder.clone(), String::new()),
                 Kind::Photos { folder } => ("photos", folder.clone(), String::new()),
                 Kind::Presentation { path } => ("presentation", path.clone(), String::new()),
@@ -4244,6 +4262,9 @@ impl Switcher {
                             colour: if c.len() == 3 { [c[0], c[1], c[2]] } else { Key::default().colour },
                             tolerance: f[11].parse().unwrap_or(60),
                         };
+                    }
+                    if matches!(i.kind, Kind::Desktop) {
+                        i.desktop_target = f[3].into();
                     }
                     if matches!(i.kind, Kind::VideoDelay { .. }) {
                         let n = f[3].parse::<usize>().unwrap_or(0);

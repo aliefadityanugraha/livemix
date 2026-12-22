@@ -211,7 +211,7 @@ fn start_reader(src: Source, paused: bool, gpu_playback: bool) -> Arc<Shared> {
         Source::Presentation(path) => crate::slides::run(s2, path),
         Source::Web(url, transparent) => crate::web_input::run(s2, url, transparent),
         Source::FfmpegFile(path, deinterlace, hardware) => crate::ffmpeg_media::play_configured(&s2, &path, deinterlace, hardware, None),
-        Source::Desktop => run_desktop(s2),
+        Source::Desktop(target) => run_desktop(s2, target),
         Source::Sequence(folder, fps) => run_pictures(s2, folder, true, fps, 0.0),
         Source::Photos(folder, secs) => run_pictures(s2, folder, false, 0.0, secs),
         Source::DirectShowFile(path, config, deinterlace, hardware) => {
@@ -1775,39 +1775,132 @@ pub fn browse(kind: PickKind) -> Receiver<Option<String>> {
 
 // ---------------------------------------------------------------- desktop and pictures
 
-/// Desktop capture of the main screen (GDI BitBlt), ~20 frames a second (estimated rate).
-fn run_desktop(sh: Arc<Shared>) {
-    use windows::Win32::Graphics::Gdi::*;
-    use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN};
+/// Enumerates visible top-level application windows for Window Capture.
+pub fn list_windows() -> Vec<WindowInfo> {
+    use windows::Win32::Foundation::{BOOL, LPARAM, RECT};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetClassNameW, GetWindowLongW, GetWindowRect, GetWindowTextLengthW,
+        GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, GWL_EXSTYLE,
+        WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+    };
+
+    unsafe extern "system" fn each(hwnd: HWND, data: LPARAM) -> BOOL {
+        let (own_pid, list) = &mut *(data.0 as *mut (u32, Vec<WindowInfo>));
+        if !IsWindowVisible(hwnd).as_bool() {
+            return BOOL(1);
+        }
+        let mut pid = 0_u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        if pid == *own_pid {
+            return BOOL(1);
+        }
+        let ex_style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+        if (ex_style & WS_EX_TOOLWINDOW.0) != 0 && (ex_style & WS_EX_APPWINDOW.0) == 0 {
+            return BOOL(1);
+        }
+        let len = GetWindowTextLengthW(hwnd);
+        if len <= 0 {
+            return BOOL(1);
+        }
+        if !IsIconic(hwnd).as_bool() {
+            let mut rect = RECT::default();
+            if GetWindowRect(hwnd, &mut rect).is_err()
+                || rect.right <= rect.left
+                || rect.bottom <= rect.top
+            {
+                return BOOL(1);
+            }
+        }
+        let mut title_buf = vec![0_u16; (len as usize) + 1];
+        let copied = GetWindowTextW(hwnd, &mut title_buf);
+        if copied <= 0 {
+            return BOOL(1);
+        }
+        let title = String::from_utf16_lossy(&title_buf[..copied as usize]).trim().to_owned();
+        if title.is_empty() {
+            return BOOL(1);
+        }
+        let mut class_buf = [0_u16; 256];
+        let class_len = GetClassNameW(hwnd, &mut class_buf);
+        let class = if class_len > 0 {
+            String::from_utf16_lossy(&class_buf[..class_len as usize])
+        } else {
+            String::new()
+        };
+        list.push(WindowInfo { hwnd: hwnd.0 as isize, title, class });
+        BOOL(1)
+    }
+
+    let mut state: (u32, Vec<WindowInfo>) = (std::process::id(), Vec::new());
     unsafe {
-        let w = GetSystemMetrics(SM_CXSCREEN).max(1);
-        let h = GetSystemMetrics(SM_CYSCREEN).max(1);
+        let _ = EnumWindows(Some(each), LPARAM(&mut state as *mut _ as isize));
+    }
+    state.1.sort_by(|a, b| a.title.to_ascii_lowercase().cmp(&b.title.to_ascii_lowercase()));
+    state.1
+}
+
+/// Desktop capture for any connected monitor (GDI BitBlt) or a specific window (PrintWindow),
+/// at ~20 frames a second.
+fn run_desktop(sh: Arc<Shared>, target: String) {
+    if target.starts_with(DESKTOP_WINDOW_PREFIX) {
+        run_window(sh, target);
+        return;
+    }
+    use windows::Win32::Graphics::Gdi::*;
+    let monitor_index = parse_desktop_monitor(&target).unwrap_or(0);
+    unsafe {
         let screen = GetDC(HWND::default());
         let mem = CreateCompatibleDC(screen);
-        let bmp = CreateCompatibleBitmap(screen, w, h);
-        let old = SelectObject(mem, bmp);
+        let mut bmp = HBITMAP::default();
+        let mut old = HGDIOBJ::default();
+        let mut cur_size = (0_i32, 0_i32);
         let mut bi = BITMAPINFO::default();
         bi.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
-        bi.bmiHeader.biWidth = w;
-        bi.bmiHeader.biHeight = -h; // top-down rows
         bi.bmiHeader.biPlanes = 1;
         bi.bmiHeader.biBitCount = 32;
         bi.bmiHeader.biCompression = BI_RGB.0;
-        let (wu, hu) = (w as usize, h as usize);
-        let mut buf = vec![0u8; wu * hu * 4];
-        *sh.size.lock().unwrap() = (wu, hu);
-        sh.set_status("");
+        let mut buf: Vec<u8> = Vec::new();
+        let mut spare: Option<Vec<u8>> = None;
         while !sh.stop.load(Ordering::Relaxed) {
             let t0 = Instant::now();
-            if BitBlt(mem, 0, 0, w, h, screen, 0, 0, SRCCOPY | CAPTUREBLT).is_ok()
+            let screens = monitors();
+            let Some(&[left, top, raw_w, raw_h]) = screens.get(monitor_index) else {
+                sh.set_status(&format!("Monitor {} not found", monitor_index + 1));
+                std::thread::sleep(Duration::from_millis(250));
+                continue;
+            };
+            let w = raw_w.max(1);
+            let h = raw_h.max(1);
+            let (wu, hu) = (w as usize, h as usize);
+            if cur_size != (w, h) {
+                if !old.is_invalid() {
+                    SelectObject(mem, old);
+                }
+                if !bmp.is_invalid() {
+                    let _ = DeleteObject(bmp);
+                }
+                bmp = CreateCompatibleBitmap(screen, w, h);
+                old = SelectObject(mem, bmp);
+                bi.bmiHeader.biWidth = w;
+                bi.bmiHeader.biHeight = -h; // top-down rows
+                buf.resize(wu * hu * 4, 0);
+                spare = None;
+                *sh.size.lock().unwrap() = (wu, hu);
+                cur_size = (w, h);
+            }
+            if BitBlt(mem, 0, 0, w, h, screen, left, top, SRCCOPY | CAPTUREBLT).is_ok()
                 && GetDIBits(mem, bmp, 0, h as u32, Some(buf.as_mut_ptr() as *mut _), &mut bi, DIB_RGB_COLORS) > 0
             {
-                let mut rgba = vec![0u8; wu * hu * 4];
+                let mut rgba = spare.take().unwrap_or_default();
+                rgba.resize(wu * hu * 4, 0);
                 copy_rows(buf.as_ptr(), (wu * 4) as isize, wu, hu, &mut rgba, sh.key.load(Ordering::Relaxed));
                 let frame = Frame { w: wu, h: hu, rgba };
                 sh.tap_frame(&frame);
-                *sh.frame.lock().unwrap() = Some(frame);
+                if let Some(prev) = sh.frame.lock().unwrap().replace(frame) {
+                    spare = Some(prev.rgba);
+                }
                 sh.seq.fetch_add(1, Ordering::Relaxed);
+                sh.set_status("");
             } else {
                 sh.set_status("Desktop capture failed");
             }
@@ -1816,8 +1909,153 @@ fn run_desktop(sh: Arc<Shared>) {
                 std::thread::sleep(Duration::from_millis(50) - el);
             }
         }
-        SelectObject(mem, old);
-        let _ = DeleteObject(bmp);
+        if !old.is_invalid() {
+            SelectObject(mem, old);
+        }
+        if !bmp.is_invalid() {
+            let _ = DeleteObject(bmp);
+        }
+        let _ = DeleteDC(mem);
+        ReleaseDC(HWND::default(), screen);
+    }
+}
+
+fn resolve_window(saved_hwnd: isize, saved_class: &str, saved_title: &str) -> Option<HWND> {
+    use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetWindowTextW, IsWindow};
+    unsafe {
+        if saved_hwnd != 0 {
+            let hwnd = HWND(saved_hwnd as *mut _);
+            if IsWindow(hwnd).as_bool() {
+                let mut tbuf = [0_u16; 512];
+                let tlen = GetWindowTextW(hwnd, &mut tbuf);
+                let title = if tlen > 0 { String::from_utf16_lossy(&tbuf[..tlen as usize]) } else { String::new() };
+                let mut cbuf = [0_u16; 256];
+                let clen = GetClassNameW(hwnd, &mut cbuf);
+                let class = if clen > 0 { String::from_utf16_lossy(&cbuf[..clen as usize]) } else { String::new() };
+                if (saved_title.is_empty() || title.trim() == saved_title.trim())
+                    && (saved_class.is_empty() || class == saved_class)
+                {
+                    return Some(hwnd);
+                }
+            }
+        }
+    }
+    let windows = list_windows();
+    if !saved_class.is_empty() && !saved_title.is_empty() {
+        if let Some(info) = windows.iter().find(|w| w.class == saved_class && w.title == saved_title) {
+            return Some(HWND(info.hwnd as *mut _));
+        }
+    }
+    if !saved_title.is_empty() {
+        if let Some(info) = windows.iter().find(|w| w.title.eq_ignore_ascii_case(saved_title)) {
+            return Some(HWND(info.hwnd as *mut _));
+        }
+    }
+    None
+}
+
+fn run_window(sh: Arc<Shared>, target: String) {
+    use windows::Win32::Foundation::{BOOL, RECT};
+    use windows::Win32::Graphics::Gdi::*;
+    use windows::Win32::UI::WindowsAndMessaging::{GetWindowRect, IsIconic, IsWindow};
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn PrintWindow(hwnd: HWND, hdc_blt: HDC, n_flags: u32) -> BOOL;
+    }
+    const PW_RENDERFULLCONTENT: u32 = 2;
+
+    let Some((saved_hwnd, saved_class, saved_title)) = parse_desktop_window(&target) else {
+        sh.set_status("Invalid window capture target");
+        return;
+    };
+    let saved_class = saved_class.to_owned();
+    let saved_title = saved_title.to_owned();
+
+    unsafe {
+        let screen = GetDC(HWND::default());
+        let mem = CreateCompatibleDC(screen);
+        let mut bmp = HBITMAP::default();
+        let mut old = HGDIOBJ::default();
+        let mut cur_size = (0_i32, 0_i32);
+        let mut bi = BITMAPINFO::default();
+        bi.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
+        bi.bmiHeader.biPlanes = 1;
+        bi.bmiHeader.biBitCount = 32;
+        bi.bmiHeader.biCompression = BI_RGB.0;
+        let mut buf: Vec<u8> = Vec::new();
+        let mut spare: Option<Vec<u8>> = None;
+        let mut active_hwnd: Option<HWND> = None;
+
+        while !sh.stop.load(Ordering::Relaxed) {
+            let t0 = Instant::now();
+            if active_hwnd.is_none_or(|h| !IsWindow(h).as_bool()) {
+                active_hwnd = resolve_window(saved_hwnd, &saved_class, &saved_title);
+            }
+            let Some(hwnd) = active_hwnd else {
+                sh.set_status("Window closed or not found");
+                std::thread::sleep(Duration::from_millis(250));
+                continue;
+            };
+            if IsIconic(hwnd).as_bool() {
+                sh.set_status("Window minimized");
+                std::thread::sleep(Duration::from_millis(100));
+                continue;
+            }
+            let mut rect = RECT::default();
+            if GetWindowRect(hwnd, &mut rect).is_err() || rect.right <= rect.left || rect.bottom <= rect.top {
+                sh.set_status("Window unavailable");
+                std::thread::sleep(Duration::from_millis(100));
+                continue;
+            }
+            let w = (rect.right - rect.left).max(1);
+            let h = (rect.bottom - rect.top).max(1);
+            let (wu, hu) = (w as usize, h as usize);
+            if cur_size != (w, h) {
+                if !old.is_invalid() {
+                    SelectObject(mem, old);
+                }
+                if !bmp.is_invalid() {
+                    let _ = DeleteObject(bmp);
+                }
+                bmp = CreateCompatibleBitmap(screen, w, h);
+                old = SelectObject(mem, bmp);
+                bi.bmiHeader.biWidth = w;
+                bi.bmiHeader.biHeight = -h;
+                buf.resize(wu * hu * 4, 0);
+                spare = None;
+                *sh.size.lock().unwrap() = (wu, hu);
+                cur_size = (w, h);
+            }
+            let printed = PrintWindow(hwnd, mem, PW_RENDERFULLCONTENT).as_bool()
+                || PrintWindow(hwnd, mem, 0).as_bool();
+            if printed
+                && GetDIBits(mem, bmp, 0, h as u32, Some(buf.as_mut_ptr() as *mut _), &mut bi, DIB_RGB_COLORS) > 0
+            {
+                let mut rgba = spare.take().unwrap_or_default();
+                rgba.resize(wu * hu * 4, 0);
+                copy_rows(buf.as_ptr(), (wu * 4) as isize, wu, hu, &mut rgba, sh.key.load(Ordering::Relaxed));
+                let frame = Frame { w: wu, h: hu, rgba };
+                sh.tap_frame(&frame);
+                if let Some(prev) = sh.frame.lock().unwrap().replace(frame) {
+                    spare = Some(prev.rgba);
+                }
+                sh.seq.fetch_add(1, Ordering::Relaxed);
+                sh.set_status("");
+            } else {
+                sh.set_status("Window capture failed");
+            }
+            let el = t0.elapsed();
+            if el < Duration::from_millis(50) {
+                std::thread::sleep(Duration::from_millis(50) - el);
+            }
+        }
+        if !old.is_invalid() {
+            SelectObject(mem, old);
+        }
+        if !bmp.is_invalid() {
+            let _ = DeleteObject(bmp);
+        }
         let _ = DeleteDC(mem);
         ReleaseDC(HWND::default(), screen);
     }
@@ -2325,7 +2563,7 @@ mod desktop_test {
 
     #[test]
     fn desktop_capture_delivers_frames() {
-        let sh = start(Source::Desktop);
+        let sh = start(Source::Desktop(String::new()));
         let t = Instant::now();
         while sh.seq.load(Ordering::Relaxed) < 3 && t.elapsed() < Duration::from_secs(5) {
             std::thread::sleep(Duration::from_millis(20));
