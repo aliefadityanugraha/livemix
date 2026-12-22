@@ -1,0 +1,75 @@
+name: Hardware test report
+description: Share what worked and what did not on your hardware
+labels: ["hardware-test"]
+body:
+  - type: markdown
+    attributes:
+      value: Reports from real productions are the most useful contribution. See the roadmap for tests that need coverage.
+  - type: input
+    id: hardware
+    attributes:
+      label: Hardware
+      description: Computer, GPU(s), capture device or card, audio interface
+    validations:
+      required: true
+  - type: input
+    id: software
+    attributes:
+      label: OS, drivers and LiveMix version
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area tested
+      options:
+        - Camera or capture card
+        - Blackmagic DeckLink
+        - NDI or OMT
+        - SRT or RTMP streaming
+        - Recording
+        - Replay
+        - GPU path
+        - Teleprompter
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: outcome
+    attributes:
+      label: Did it work?
+      options:
+        - Yes, fully
+        - Partly
+        - No
+    validations:
+      required: true
+  - type: dropdown
+    id: layer
+    attributes:
+      label: Which test did you run?
+      description: See docs/TESTING.md
+      options:
+        - Self-test only (livemix --selftest)
+        - Ignored cargo tests (cargo test -- --ignored)
+        - MediaMTX streaming check
+        - 30-minute rehearsal
+        - Replay with several cameras
+        - Other manual test
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Result
+      description: Project format, duration, dropped frames, A/V drift and whether reconnect worked
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Output of livemix --report and --selftest
+      description: Paste it as is. Remove anything private.
+      render: text
+    validations:
+      required: false
