@@ -2,6 +2,7 @@
 /inuteis/
 /app/shots/
 /app/dist/
+/dist/
 /vcam-win/build/
 
 # Local investigation and workspace artifacts
