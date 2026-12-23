@@ -25,6 +25,13 @@ jobs:
       - name: Build release executable
         working-directory: app
         run: cargo build --locked --release
+      - name: Download FFmpeg essentials (Windows)
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP "ffmpeg-release-essentials.zip"
+          $dir = Join-Path $env:RUNNER_TEMP "ffmpeg-essentials"
+          Invoke-WebRequest -Uri "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip" -OutFile $zip
+          Expand-Archive -Path $zip -DestinationPath $dir -Force
       - name: Package Windows ZIP bundle
         shell: pwsh
         run: |
@@ -33,6 +40,12 @@ jobs:
           New-Item -ItemType Directory -Force -Path dist\LiveMix-Windows-x64 | Out-Null
           Copy-Item app\target\release\livemix.exe dist\LiveMix-Windows-x64\livemix.exe
           Copy-Item vcam-win\build\livemix_vcam.dll dist\LiveMix-Windows-x64\livemix_vcam.dll
+          $ffRoot = Get-ChildItem -Path (Join-Path $env:RUNNER_TEMP "ffmpeg-essentials") -Directory | Select-Object -First 1
+          Copy-Item (Join-Path $ffRoot.FullName "bin\ffmpeg.exe") dist\LiveMix-Windows-x64\ffmpeg.exe
+          Copy-Item (Join-Path $ffRoot.FullName "bin\ffprobe.exe") dist\LiveMix-Windows-x64\ffprobe.exe
+          if (Test-Path (Join-Path $ffRoot.FullName "LICENSE")) {
+            Copy-Item (Join-Path $ffRoot.FullName "LICENSE") dist\LiveMix-Windows-x64\FFMPEG-LICENSE.txt
+          }
           Copy-Item README.md dist\LiveMix-Windows-x64\README.md
           Copy-Item CHANGELOG.md dist\LiveMix-Windows-x64\CHANGELOG.md
           Copy-Item docs\THIRD-PARTY-MIT.txt dist\LiveMix-Windows-x64\THIRD-PARTY-MIT.txt

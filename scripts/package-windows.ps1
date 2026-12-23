@@ -42,6 +42,26 @@ try {
         }
     }
 
+    $ffFound = $false
+    $ffDirs = @(
+        $(if ($env:LIVEMIX_FFMPEG) { Split-Path -Parent $env:LIVEMIX_FFMPEG }),
+        $releaseDir,
+        (Join-Path $env:LOCALAPPDATA "LiveMix\dependencies\ffmpeg")
+    ) | Where-Object { $_ -and (Test-Path $_) }
+
+    foreach ($dir in $ffDirs) {
+        $ffmpeg = Join-Path $dir "ffmpeg.exe"
+        $ffprobe = Join-Path $dir "ffprobe.exe"
+        if (Test-Path $ffmpeg) {
+            Copy-Item $ffmpeg -Destination (Join-Path $stage "ffmpeg.exe")
+            if (Test-Path $ffprobe) {
+                Copy-Item $ffprobe -Destination (Join-Path $stage "ffprobe.exe")
+            }
+            $ffFound = $true
+            break
+        }
+    }
+
     $omtFound = $false
     $omtDirs = @(
         $env:LIVEMIX_OMT_DIR,
@@ -66,6 +86,7 @@ try {
 
     Write-Host "Packaged folder : $stage"
     Write-Host "Packaged archive: $zip ($([math]::Round((Get-Item $zip).Length / 1MB, 2)) MB)"
+    Write-Host "FFmpeg bundled  : $ffFound"
     Write-Host "VCam DLL bundled: $vcamFound"
     Write-Host "OMT DLLs bundled: $omtFound"
     Get-ChildItem $stage | Select-Object Name, Length | Format-Table -AutoSize
