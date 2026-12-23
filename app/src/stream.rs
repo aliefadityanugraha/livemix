@@ -138,6 +138,24 @@ pub(crate) fn publish_url(dest: &Destination) -> Result<String, String> {
 }
 
 #[test]
+fn apply_encoder_tuning_locks_gop_and_cbr_for_rtmp_libx264() {
+    let mut cmd = Command::new("ffmpeg");
+    apply_encoder_tuning(&mut cmd, "libx264", "libx264", false, "60");
+    let args: Vec<_> = cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
+    assert!(args.windows(2).any(|w| w == ["-preset", "superfast"]));
+    assert!(args.windows(2).any(|w| w == ["-keyint_min", "60"]));
+    assert!(args.windows(2).any(|w| w == ["-sc_threshold", "0"]));
+    assert!(args.windows(2).any(|w| w == ["-x264-params", "nal-hrd=cbr:force-cfr=1"]));
+    assert!(args.windows(2).any(|w| w == ["-fps_mode", "cfr"]));
+
+    let mut srt_cmd = Command::new("ffmpeg");
+    apply_encoder_tuning(&mut srt_cmd, "libx264", "libx264", true, "60");
+    let srt_args: Vec<_> = srt_cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
+    assert!(srt_args.windows(2).any(|w| w == ["-tune", "zerolatency"]));
+    assert!(!srt_args.iter().any(|a| a == "-x264-params"));
+}
+
+#[test]
 fn submit_audio_keeps_video_and_audio_queues_aligned_on_overflow() {
     let queue = Arc::new((
         Mutex::new(FrameBuffer { video: VecDeque::with_capacity(12), audio: VecDeque::with_capacity(32), closed: false }),
@@ -454,6 +472,24 @@ struct Encoding {
     secrets: Vec<String>,
 }
 
+fn apply_encoder_tuning(cmd: &mut Command, encoder: &str, cpu: &str, srt: bool, gop: &str) {
+    if encoder == cpu {
+        if srt {
+            cmd.args(["-preset", "veryfast", "-tune", "zerolatency"]);
+        } else {
+            cmd.args(["-preset", "superfast"]);
+        }
+        // Lock keyframes strictly to the configured GOP and disable scene-cut spikes,
+        // matching OBS Studio's RTMP pacing.
+        cmd.args(["-keyint_min", gop, "-sc_threshold", "0"]);
+        if encoder == "libx264" && !srt {
+            cmd.args(["-x264-params", "nal-hrd=cbr:force-cfr=1"]);
+        }
+    }
+    hardware_only(cmd, encoder);
+    cmd.args(["-fps_mode", "cfr"]);
+}
+
 fn run(state: &Arc<Mutex<State>>, queue: &Arc<(Mutex<FrameBuffer>, Condvar)>,
     dropped: &Arc<std::sync::atomic::AtomicU64>, encoding: &Encoding,
     [w, h]: [u32; 2], fps: f64) -> Result<(), String>
@@ -481,14 +517,7 @@ fn run(state: &Arc<Mutex<State>>, queue: &Arc<(Mutex<FrameBuffer>, Condvar)>,
     cmd.args(["-hide_banner", "-loglevel", "error", "-nostats", "-progress", "pipe:1", "-nostdin"])
         .args(["-probesize", "32", "-analyzeduration", "1", "-f", "matroska", "-i", "pipe:0"])
         .args(["-map", "0:v:0", "-map", "0:a:0", "-c:v", encoder]);
-    if encoder == cpu {
-        if srt {
-            cmd.args(["-preset", "veryfast", "-tune", "zerolatency"]);
-        } else {
-            cmd.args(["-preset", "superfast"]);
-        }
-    }
-    hardware_only(&mut cmd, encoder);
+    apply_encoder_tuning(&mut cmd, encoder, cpu, srt, &gop);
     let filter = if encoding.vertical {
         let [tw, th] = encoding.resolution.unwrap_or([h, w]);
         vertical_bt709_filter((tw, th), encoding.vertical_fit, encoding.crop_x, "yuv420p")
