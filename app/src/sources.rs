@@ -191,8 +191,8 @@ pub(crate) fn inputs_panel(ctx: &egui::Context, s: &mut Switcher, t: f64) {
                 .inner_margin(egui::Margin::same(6)),
         )
         .show(ctx, |ui| {
-            // Category filter: coloured squares as in the original (first = all inputs),
-            // followed by quick input search and a persistent + Add Input button.
+            // Category filter: "All" button + coloured category squares, followed by quick
+            // input search and a compact input count indicator (primary Add Input sits in the bottom bar).
             let search_id = egui::Id::new("input-search-query");
             let mut query = ui
                 .ctx()
@@ -200,10 +200,25 @@ pub(crate) fn inputs_panel(ctx: &egui::Context, s: &mut Switcher, t: f64) {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 3.0;
                 let cr = ui.style().visuals.widgets.inactive.corner_radius;
-                let square = |ui: &mut egui::Ui, col: Color32, sel: bool, tip: String| -> bool {
-                    let (r, resp) = ui.allocate_exact_size(Vec2::new(28.0, 24.0), Sense::click());
+                let square = |ui: &mut egui::Ui,
+                              w: f32,
+                              col: Color32,
+                              label: Option<&str>,
+                              sel: bool,
+                              tip: String|
+                 -> bool {
+                    let (r, resp) = ui.allocate_exact_size(Vec2::new(w, 24.0), Sense::click());
                     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
                     ui.painter().rect_filled(r, cr, col);
+                    if let Some(txt) = label {
+                        ui.painter().text(
+                            r.center(),
+                            egui::Align2::CENTER_CENTER,
+                            txt,
+                            egui::FontId::proportional(11.0),
+                            if sel { Color32::WHITE } else { TEXT },
+                        );
+                    }
                     if sel {
                         ui.painter().rect_stroke(
                             r.shrink(1.0),
@@ -221,13 +236,22 @@ pub(crate) fn inputs_panel(ctx: &egui::Context, s: &mut Switcher, t: f64) {
                     }
                     resp.on_hover_text(tip).clicked()
                 };
-                if square(ui, BTN, s.filter.is_none(), "Show all Inputs".into()) {
+                if square(
+                    ui,
+                    34.0,
+                    BTN,
+                    Some(tr(ui, "All")),
+                    s.filter.is_none(),
+                    "Show all Inputs".into(),
+                ) {
                     s.filter = None;
                 }
                 for (k, (name, col)) in CATEGORIES.iter().enumerate() {
                     if square(
                         ui,
+                        28.0,
                         *col,
+                        None,
                         s.filter == Some(k as u8),
                         format!("Show Inputs assigned to {name} category"),
                     ) {
@@ -235,7 +259,7 @@ pub(crate) fn inputs_panel(ctx: &egui::Context, s: &mut Switcher, t: f64) {
                     }
                 }
                 ui.add_space(6.0);
-                let search_w = (ui.available_width() - 125.0).clamp(90.0, 170.0);
+                let search_w = (ui.available_width() - 96.0).clamp(90.0, 180.0);
                 if ui
                     .add_sized(
                         [search_w, 22.0],
@@ -258,24 +282,22 @@ pub(crate) fn inputs_panel(ctx: &egui::Context, s: &mut Switcher, t: f64) {
                         .data_mut(|d| d.insert_temp(search_id, String::new()));
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let add_label = format!("+ {}", tr(ui, "Add Input"));
-                    if ui
-                        .add(
-                            egui::Button::new(
-                                RichText::new(add_label)
-                                    .strong()
-                                    .size(12.0)
-                                    .color(Color32::WHITE),
-                            )
-                            .fill(BTN_DARK)
-                            .corner_radius(cr)
-                            .min_size(Vec2::new(88.0, 22.0)),
-                        )
-                        .on_hover_text(tr(ui, "Add Input"))
-                        .clicked()
-                    {
-                        s.add_dialog.open = true;
-                    }
+                    let total = s.inputs.len();
+                    let ql = query.trim().to_ascii_lowercase();
+                    let shown = s
+                        .inputs
+                        .iter()
+                        .filter(|inp| {
+                            s.filter.is_none_or(|c| inp.category == Some(c))
+                                && (ql.is_empty() || inp.title.to_ascii_lowercase().contains(&ql))
+                        })
+                        .count();
+                    let count_lbl = if shown == total {
+                        format!("{total} {}", tr(ui, "inputs"))
+                    } else {
+                        format!("{shown} / {total}")
+                    };
+                    ui.label(RichText::new(count_lbl).size(11.0).color(TEXT_DIM));
                 });
             });
             let query_lower = query.trim().to_ascii_lowercase();

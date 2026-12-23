@@ -55,6 +55,9 @@ pub(crate) fn settings_navigation(
         });
 }
 
+/// Number of external output rows shown in the UI (4 outputs + 1 Virtual Cam = 5 total).
+const VISIBLE_OUTPUTS: usize = 4;
+
 /// Settings table for the same routes exposed by the External cog.
 pub(crate) fn output_routes(ui: &mut egui::Ui, s: &mut Switcher) {
     let choices = src_choices(s, true);
@@ -63,6 +66,7 @@ pub(crate) fn output_routes(ui: &mut egui::Ui, s: &mut Switcher) {
         .show(ui, |ui| {
             for label in [
                 "Output",
+                "Active",
                 "Source",
                 "Overlays",
                 "NDI",
@@ -73,8 +77,18 @@ pub(crate) fn output_routes(ui: &mut egui::Ui, s: &mut Switcher) {
                 ui.strong(tr(ui, label));
             }
             ui.end_row();
-            for channel in 0..OUTPUT_COUNT {
+            for channel in 0..VISIBLE_OUTPUTS {
                 ui.label(format!("Output {}", channel + 1));
+                if ui
+                    .checkbox(&mut s.cfg.external_enabled[channel], "")
+                    .on_hover_text(format!(
+                        "Include Output {} when clicking the External button",
+                        channel + 1
+                    ))
+                    .changed()
+                {
+                    s.save_settings();
+                }
                 let source = s.cfg.outputs[channel].source;
                 let title = src_name(s, source);
                 let route = &mut s.cfg.outputs[channel];
@@ -124,7 +138,64 @@ pub(crate) fn output_routes(ui: &mut egui::Ui, s: &mut Switcher) {
                 }
                 ui.end_row();
             }
+            // 5th slot: Virtual Camera (4 External outputs + 1 Virtual Cam = 5 total).
+            ui.label(RichText::new("Virtual Cam").strong());
+            if cfg!(windows) {
+                if ui
+                    .checkbox(&mut s.cfg.vcam_enabled, "")
+                    .on_hover_text(
+                        "Include LiveMix Virtual Camera when clicking the External button",
+                    )
+                    .changed()
+                {
+                    s.save_settings();
+                }
+            } else {
+                ui.label(RichText::new("—").color(TEXT_DIM));
+            }
+            let vcam_src = src_name(s, s.cfg.outputs[0].source);
+            ui.label(RichText::new(vcam_src).color(TEXT_DIM))
+                .on_hover_text("Shares Output 1 source with LiveMix Virtual Camera");
+            ui.label(RichText::new("—").color(TEXT_DIM));
+            ui.label(RichText::new("—").color(TEXT_DIM));
+            ui.label(RichText::new("—").color(TEXT_DIM));
+            ui.label(RichText::new("—").color(TEXT_DIM));
+            if cfg!(windows) {
+                let registered = crate::vcam::dll_registered();
+                let resp = setting_toggle(ui, &mut s.vcam_active, "").on_hover_text(
+                    if !s.vcam_status.is_empty() {
+                        s.vcam_status.as_str()
+                    } else if registered {
+                        "LiveMix Virtual Camera (DLL Registered — also toggled by External button)"
+                    } else {
+                        "DLL not registered. Run as Admin: regsvr32 livemix_vcam.dll"
+                    },
+                );
+                if resp.changed() && !s.vcam_active {
+                    s.vcam_status.clear();
+                }
+            } else {
+                ui.label(RichText::new("Use NDI").size(11.0).color(TEXT_DIM));
+            }
+            ui.end_row();
         });
+    if cfg!(windows) && !s.vcam_status.is_empty() {
+        ui.add_space(4.0);
+        ui.label(
+            RichText::new(format!("Virtual Cam: {}", s.vcam_status))
+                .size(11.0)
+                .color(TEXT_DIM),
+        );
+    } else if !cfg!(windows) {
+        ui.add_space(4.0);
+        ui.label(
+            RichText::new(
+                "On macOS, enable NDI Output above and select it in NDI Virtual Input (native CoreMediaIO requires an Apple Developer ID).",
+            )
+            .size(11.0)
+            .color(TEXT_DIM),
+        );
+    }
 }
 
 pub(crate) fn omt_quality(ui: &mut egui::Ui, quality: &mut u8) -> bool {
@@ -311,7 +382,28 @@ pub(crate) fn external_menu(ui: &mut egui::Ui, s: &mut Switcher) {
 
 pub(crate) fn external_menu_items(ui: &mut egui::Ui, s: &mut Switcher) {
     let choices = src_choices(s, true);
-    for channel in 0..OUTPUT_COUNT {
+    if cfg!(windows) {
+        if ui
+            .checkbox(&mut s.cfg.vcam_enabled, "Virtual Camera (follow External)")
+            .changed()
+        {
+            s.save_settings();
+        }
+        let label = if s.vcam_active {
+            "Stop Virtual Camera now"
+        } else {
+            "Start Virtual Camera now"
+        };
+        if ui.button(label).clicked() {
+            s.vcam_active = !s.vcam_active;
+            if !s.vcam_active {
+                s.vcam_status.clear();
+            }
+            ui.close_menu();
+        }
+        ui.separator();
+    }
+    for channel in 0..VISIBLE_OUTPUTS {
         let name = src_name(s, s.cfg.outputs[channel].source);
         ui.menu_button(format!("Output {} · {name}", channel + 1), |ui| {
             if ui
@@ -497,31 +589,134 @@ pub(crate) fn external_preset(route: &crate::model::DeckLinkRoute) -> Option<&'s
 
 pub(crate) fn external_output_settings(ui: &mut egui::Ui, s: &mut Switcher) {
     let key = ui.id().with("external-output-channel");
-    let mut channel = ui
+    let mut tab = ui
         .data(|d| d.get_temp::<usize>(key))
         .unwrap_or(0)
-        .min(OUTPUT_COUNT - 1);
-    ui.horizontal_wrapped(|ui| {
-        let width = ((ui.available_width() - ui.spacing().item_spacing.x * 3.0) / 4.0).max(1.0);
-        for index in 0..OUTPUT_COUNT {
-            let label = if index == 0 {
-                "External".to_owned()
+        .min(VISIBLE_OUTPUTS); // 0..4 = Output 1..4, 4 = Virtual Cam
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        let width = ((ui.available_width() - 6.0 * 4.0) / 5.0).max(70.0);
+        for index in 0..VISIBLE_OUTPUTS {
+            let live = s.external[index].open || s.decklink_active[index];
+            let en = s.cfg.external_enabled[index];
+            let label = if live {
+                format!("● Output {}", index + 1)
+            } else if en {
+                format!("✓ Output {}", index + 1)
             } else {
-                format!("External {}", index + 1)
+                format!("Output {}", index + 1)
             };
             if ui
                 .add_sized(
-                    [width, 34.0],
-                    egui::Button::new(label).selected(index == channel),
+                    [width, 32.0],
+                    egui::Button::new(label).selected(index == tab),
                 )
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
                 .clicked()
             {
-                channel = index;
+                tab = index;
             }
         }
+        let vcam_label = if s.vcam_active {
+            "● Virtual Cam"
+        } else if cfg!(windows) && s.cfg.vcam_enabled {
+            "✓ Virtual Cam"
+        } else {
+            "Virtual Cam"
+        };
+        if ui
+            .add_sized(
+                [width, 32.0],
+                egui::Button::new(vcam_label).selected(tab == VISIBLE_OUTPUTS),
+            )
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .clicked()
+        {
+            tab = VISIBLE_OUTPUTS;
+        }
     });
-    ui.data_mut(|d| d.insert_temp(key, channel));
+    ui.data_mut(|d| d.insert_temp(key, tab));
+    ui.add_space(6.0);
     ui.separator();
+    ui.add_space(4.0);
+
+    // Tab 5: Virtual Camera
+    if tab == VISIBLE_OUTPUTS {
+        let src = src_name(s, s.cfg.outputs[0].source);
+        let registered = cfg!(windows) && crate::vcam::dll_registered();
+        if cfg!(windows) {
+            egui::Grid::new("vcam-settings-grid")
+                .num_columns(2)
+                .spacing([16.0, 10.0])
+                .show(ui, |ui| {
+                    ui.label(tr(ui, "Status"));
+                    ui.horizontal(|ui| {
+                        if ui
+                            .button(if s.vcam_active { "Stop" } else { "Start" })
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .clicked()
+                        {
+                            s.vcam_active = !s.vcam_active;
+                            if !s.vcam_active {
+                                s.vcam_status.clear();
+                            }
+                        }
+                        if s.vcam_active {
+                            ui.label(
+                                RichText::new("Live")
+                                    .strong()
+                                    .color(Color32::from_rgb(0x10, 0xb9, 0x81)),
+                            );
+                        } else {
+                            ui.label(RichText::new("Stopped").color(TEXT_DIM));
+                        }
+                    });
+                    ui.end_row();
+                    ui.label(tr(ui, "Follow External"));
+                    if setting_toggle(
+                        ui,
+                        &mut s.cfg.vcam_enabled,
+                        "Start Virtual Camera when clicking the External button",
+                    )
+                    .changed()
+                    {
+                        s.save_settings();
+                    }
+                    ui.end_row();
+                    ui.label(tr(ui, "Source"));
+                    ui.label(format!("{src} (follows Output 1)"));
+                    ui.end_row();
+                    ui.label(tr(ui, "Driver"));
+                    if registered {
+                        ui.label(
+                            RichText::new("DLL Registered · Ready for Zoom / Meet / Teams / OBS")
+                                .color(Color32::from_rgb(0x10, 0xb9, 0x81)),
+                        );
+                    } else {
+                        ui.label(
+                            RichText::new(
+                                "DLL Not Registered — run PowerShell as Admin: regsvr32 livemix_vcam.dll",
+                            )
+                            .color(Color32::from_rgb(0xf5, 0x9e, 0x0b)),
+                        );
+                    }
+                    ui.end_row();
+                    if !s.vcam_status.is_empty() {
+                        ui.label(tr(ui, "Details"));
+                        ui.label(RichText::new(&s.vcam_status).color(TEXT_DIM));
+                        ui.end_row();
+                    }
+                });
+        } else {
+            ui.label(
+                "On macOS, enable NDI Output under Outputs / NDI / OMT / SRT and select it in NDI Virtual Input (native CoreMediaIO requires an Apple Developer ID).",
+            );
+        }
+        return;
+    }
+
+    // Tabs 1–4: Output 1..4
+    let channel = tab;
     let devices = decklink::devices_cached();
     let choices = src_choices(s, true);
     let source_name = src_name(s, s.cfg.outputs[channel].source);
@@ -529,8 +724,9 @@ pub(crate) fn external_output_settings(ui: &mut egui::Ui, s: &mut Switcher) {
     let fps = s.cfg.frame_rate();
     let window_open = s.external[channel].open;
     let renderer_active = s.decklink_active[channel];
-    let route = &mut s.cfg.decklink_outputs[channel];
-    let before = route.device;
+    let mut toggle_window = false;
+    let mut toggle_renderer = false;
+    let before = s.cfg.decklink_outputs[channel].device;
     let name = before.map_or_else(
         || "None".into(),
         |index| {
@@ -541,127 +737,251 @@ pub(crate) fn external_output_settings(ui: &mut egui::Ui, s: &mut Switcher) {
                 .unwrap_or_else(|| format!("Device {} unavailable", index + 1))
         },
     );
-    let mut toggle_window = false;
-    let mut toggle_renderer = false;
+
     ui.push_id(channel, |ui| {
-        egui::Grid::new("external-form").num_columns(3).spacing([16.0, 8.0]).show(ui, |ui| {
-            ui.label("Destination");
-            ui.strong("Local window");
-            ui.strong("External Renderer");
-            ui.end_row();
-            ui.label("Status");
-            toggle_window = ui.button(if window_open { "Close" } else { "Open" }).clicked();
-            toggle_renderer = ui.add_enabled(route.device.is_some(),
-                egui::Button::new(if renderer_active { "Stop" } else { "Start" })).clicked();
-            ui.end_row();
-            ui.label("Frame Rate");
-            ui.label(format!("{fps:.2} fps · project"));
-            ui.add_enabled_ui(route.device.is_some(), |ui| {
-                if let Some(device) = route.device {
-                    decklink_mode_picker(ui, "decklink-output-mode", device, true, &mut route.mode);
-                } else {
-                    ui.label("Select a device");
+        egui::Grid::new("external-basic-form")
+            .num_columns(2)
+            .spacing([16.0, 10.0])
+            .show(ui, |ui| {
+                ui.label(tr(ui, "Follow External"));
+                if setting_toggle(
+                    ui,
+                    &mut s.cfg.external_enabled[channel],
+                    format!("Include Output {} when clicking the External button", channel + 1),
+                )
+                .changed()
+                {
+                    s.save_settings();
                 }
-            });
-            ui.end_row();
-            ui.label("Format preset");
-            ui.label("");
-            ui.add_enabled_ui(route.mode == 0, |ui| {
-                let current = if route.format_size.is_none() && route.format_rate.is_none() { "Project format" }
-                    else { external_preset(route).unwrap_or("Custom") };
-                egui::ComboBox::from_id_salt("renderer-preset").selected_text(current).show_ui(ui, |ui| {
-                    if ui.selectable_label(current == "Project format", "Project format").clicked() {
-                        route.format_size = None;
-                        route.format_rate = None;
-                        route.format_interlaced = false;
-                    }
-                    for (label, size, rate, interlaced) in EXTERNAL_PRESETS {
-                        if ui.selectable_label(current == label, label).clicked() {
-                            route.format_size = Some(size);
-                            route.format_rate = Some(rate);
-                            route.format_interlaced = interlaced;
-                        }
-                    }
-                });
-            });
-            ui.end_row();
-            ui.label("Output Size");
-            egui::ComboBox::from_id_salt("ext-size").selected_text(EXT_SIZES[s.cfg.ext_size.min(2) as usize].0).show_ui(ui, |ui| {
-                for (index, (label, _)) in EXT_SIZES.iter().enumerate() {
-                    ui.selectable_value(&mut s.cfg.ext_size, index as u8, *label);
-                }
-            });
-            ui.add_enabled_ui(route.mode == 0, |ui| {
-                let label = route.format_size.and_then(|i| OUTPUT_SIZES.get(i as usize))
-                    .map_or_else(|| format!("{width} × {height} · project"), |(w,h)| format!("{w} × {h}"));
-                egui::ComboBox::from_id_salt("renderer-size").selected_text(label).show_ui(ui, |ui| {
-                    ui.selectable_value(&mut route.format_size, None, "Project size");
-                    for (i, (w,h)) in OUTPUT_SIZES.iter().enumerate() {
-                        ui.selectable_value(&mut route.format_size, Some(i as u8), format!("{w} × {h}"));
-                    }
-                });
-            });
-            ui.end_row();
-            ui.label("Renderer Auto timing");
-            ui.label("DeckLink");
-            ui.add_enabled_ui(route.mode == 0, |ui| {
-                egui::ComboBox::from_id_salt("renderer-rate")
-                    .selected_text(route.format_rate.and_then(|i| FRAME_RATES.get(i as usize)).map_or("Project rate", |(label, _)| *label))
+                ui.end_row();
+                ui.label(tr(ui, "Source"));
+                egui::ComboBox::from_id_salt("external-source")
+                    .selected_text(source_name)
                     .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut route.format_rate, None, "Project rate");
-                        for (i, (label, _)) in FRAME_RATES.iter().enumerate() {
-                            ui.selectable_value(&mut route.format_rate, Some(i as u8), *label);
+                        for (value, label) in choices {
+                            ui.selectable_value(&mut s.cfg.outputs[channel].source, value, label);
                         }
                     });
-                if route.format_rate.is_some() { ui.checkbox(&mut route.format_interlaced, "Interlaced"); }
+                ui.end_row();
+                ui.label(tr(ui, "Local Window"));
+                ui.horizontal(|ui| {
+                    toggle_window = ui
+                        .button(if window_open { "Close" } else { "Open" })
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .clicked();
+                    egui::ComboBox::from_id_salt("ext-size")
+                        .selected_text(EXT_SIZES[s.cfg.ext_size.min(2) as usize].0)
+                        .show_ui(ui, |ui| {
+                            for (index, (label, _)) in EXT_SIZES.iter().enumerate() {
+                                ui.selectable_value(&mut s.cfg.ext_size, index as u8, *label);
+                            }
+                        });
+                    ui.checkbox(&mut s.cfg.outputs[channel].overlays, tr(ui, "Overlays"));
+                });
+                ui.end_row();
+                ui.label(tr(ui, "Project Format"));
+                ui.label(
+                    RichText::new(format!("{width} × {height} · {fps:.2} fps")).color(TEXT_DIM),
+                );
+                ui.end_row();
             });
-            ui.end_row();
-            ui.label("Source");
-            egui::ComboBox::from_id_salt("external-source").selected_text(source_name).show_ui(ui, |ui| {
-                for (value, label) in choices {
-                    ui.selectable_value(&mut s.cfg.outputs[channel].source, value, label);
+
+        ui.add_space(10.0);
+        let has_decklink = before.is_some();
+        let header_text = if has_decklink {
+            format!("DeckLink Hardware Output ({name})")
+        } else {
+            "DeckLink Hardware Output (Optional / SDI)".into()
+        };
+        let route = &mut s.cfg.decklink_outputs[channel];
+        egui::CollapsingHeader::new(header_text)
+            .id_salt(("ext-decklink-adv", channel))
+            .default_open(has_decklink)
+            .show(ui, |ui| {
+                egui::Grid::new("external-decklink-form")
+                    .num_columns(2)
+                    .spacing([16.0, 8.0])
+                    .show(ui, |ui| {
+                        ui.label("Device");
+                        ui.horizontal(|ui| {
+                            egui::ComboBox::from_id_salt("decklink-output-device")
+                                .width(190.0)
+                                .selected_text(&name)
+                                .show_ui(ui, |ui| {
+                                    ui.selectable_value(&mut route.device, None, tr(ui, "None"));
+                                    for device in devices.iter().filter(|device| device.playback) {
+                                        ui.selectable_value(
+                                            &mut route.device,
+                                            Some(device.index),
+                                            &device.name,
+                                        );
+                                    }
+                                });
+                            toggle_renderer = ui
+                                .add_enabled(
+                                    route.device.is_some(),
+                                    egui::Button::new(if renderer_active { "Stop" } else { "Start" }),
+                                )
+                                .clicked();
+                        });
+                        ui.end_row();
+                        ui.label("Format preset");
+                        ui.add_enabled_ui(route.mode == 0, |ui| {
+                            let current = if route.format_size.is_none()
+                                && route.format_rate.is_none()
+                            {
+                                "Project format"
+                            } else {
+                                external_preset(route).unwrap_or("Custom")
+                            };
+                            egui::ComboBox::from_id_salt("renderer-preset")
+                                .selected_text(current)
+                                .show_ui(ui, |ui| {
+                                    if ui
+                                        .selectable_label(
+                                            current == "Project format",
+                                            "Project format",
+                                        )
+                                        .clicked()
+                                    {
+                                        route.format_size = None;
+                                        route.format_rate = None;
+                                        route.format_interlaced = false;
+                                    }
+                                    for (label, size, rate, interlaced) in EXTERNAL_PRESETS {
+                                        if ui.selectable_label(current == label, label).clicked() {
+                                            route.format_size = Some(size);
+                                            route.format_rate = Some(rate);
+                                            route.format_interlaced = interlaced;
+                                        }
+                                    }
+                                });
+                        });
+                        ui.end_row();
+                        ui.label("Output Size");
+                        ui.add_enabled_ui(route.mode == 0, |ui| {
+                            let label = route
+                                .format_size
+                                .and_then(|i| OUTPUT_SIZES.get(i as usize))
+                                .map_or_else(
+                                    || format!("{width} × {height} · project"),
+                                    |(w, h)| format!("{w} × {h}"),
+                                );
+                            egui::ComboBox::from_id_salt("renderer-size")
+                                .selected_text(label)
+                                .show_ui(ui, |ui| {
+                                    ui.selectable_value(&mut route.format_size, None, "Project size");
+                                    for (i, (w, h)) in OUTPUT_SIZES.iter().enumerate() {
+                                        ui.selectable_value(
+                                            &mut route.format_size,
+                                            Some(i as u8),
+                                            format!("{w} × {h}"),
+                                        );
+                                    }
+                                });
+                        });
+                        ui.end_row();
+                        ui.label("Frame Rate");
+                        ui.add_enabled_ui(route.mode == 0, |ui| {
+                            egui::ComboBox::from_id_salt("renderer-rate")
+                                .selected_text(
+                                    route
+                                        .format_rate
+                                        .and_then(|i| FRAME_RATES.get(i as usize))
+                                        .map_or("Project rate", |(label, _)| *label),
+                                )
+                                .show_ui(ui, |ui| {
+                                    ui.selectable_value(&mut route.format_rate, None, "Project rate");
+                                    for (i, (label, _)) in FRAME_RATES.iter().enumerate() {
+                                        ui.selectable_value(
+                                            &mut route.format_rate,
+                                            Some(i as u8),
+                                            *label,
+                                        );
+                                    }
+                                });
+                            if route.format_rate.is_some() {
+                                ui.checkbox(&mut route.format_interlaced, "Interlaced");
+                            }
+                        });
+                        ui.end_row();
+                        ui.label("Mode");
+                        ui.add_enabled_ui(route.device.is_some(), |ui| {
+                            if let Some(device) = route.device {
+                                decklink_mode_picker(
+                                    ui,
+                                    "decklink-output-mode",
+                                    device,
+                                    true,
+                                    &mut route.mode,
+                                );
+                            } else {
+                                ui.label(RichText::new("Select a device").color(TEXT_DIM));
+                            }
+                        });
+                        ui.end_row();
+                        ui.label("Port");
+                        if cfg!(windows) {
+                            ui.add_enabled_ui(route.device.is_some(), |ui| {
+                                decklink_connector(ui, "decklink-output-port", &mut route.port)
+                            });
+                        } else {
+                            ui.label("Desktop Video Setup");
+                        }
+                        ui.end_row();
+                        ui.label("Audio Channels");
+                        ui.add_enabled_ui(!route.key_fill, |ui| {
+                            setting_toggle(
+                                ui,
+                                &mut route.multichannel_audio,
+                                "16 channels (Master, A–G)",
+                            );
+                        });
+                        ui.end_row();
+                        ui.label("Stereo audio bus");
+                        ui.add_enabled_ui(!route.key_fill && !route.multichannel_audio, |ui| {
+                            egui::ComboBox::from_id_salt("external-audio-bus")
+                                .selected_text(
+                                    AUDIO_BUS_NAMES[usize::from(route.audio_bus.min(7))],
+                                )
+                                .show_ui(ui, |ui| {
+                                    for (index, name) in AUDIO_BUS_NAMES.into_iter().enumerate() {
+                                        ui.selectable_value(&mut route.audio_bus, index as u8, name);
+                                    }
+                                });
+                        });
+                        ui.end_row();
+                        ui.label("Audio Delay");
+                        ui.add_enabled(
+                            !route.key_fill,
+                            egui::DragValue::new(&mut route.audio_delay_ms)
+                                .range(0..=1000)
+                                .suffix(" ms"),
+                        );
+                        ui.end_row();
+                        ui.label("Alpha Channel");
+                        setting_toggle(ui, &mut route.key_fill, "Key + Fill (Graphics Only)")
+                            .on_hover_text(
+                                "Send active Program overlays over transparent video. Requires DeckLink external keying.",
+                            );
+                        ui.end_row();
+                        ui.label("Pixel format");
+                        ui.add_enabled_ui(!route.key_fill, |ui| {
+                            setting_toggle(ui, &mut route.ten_bit, "10-bit YUV (v210)");
+                        });
+                        ui.end_row();
+                    });
+                if route.device.is_none() && !devices.iter().any(|device| device.playback) {
+                    ui.label(
+                        RichText::new(tr(ui, "No DeckLink playback device detected."))
+                            .size(11.0)
+                            .color(TEXT_DIM),
+                    );
                 }
             });
-            ui.end_row();
-            ui.label("Device");
-            egui::ComboBox::from_id_salt("decklink-output-device").width(190.0).selected_text(name).show_ui(ui, |ui| {
-                ui.selectable_value(&mut route.device, None, tr(ui, "None"));
-                for device in devices.iter().filter(|device| device.playback) {
-                    ui.selectable_value(&mut route.device, Some(device.index), &device.name);
-                }
-            });
-            ui.end_row();
-            ui.label("Port");
-            if cfg!(windows) {
-                ui.add_enabled_ui(route.device.is_some(), |ui| decklink_connector(ui, "decklink-output-port", &mut route.port));
-            } else {
-                ui.label("Desktop Video Setup");
-            }
-            ui.end_row();
-            ui.label("Audio Channels");
-            ui.add_enabled_ui(!route.key_fill, |ui| {
-                setting_toggle(ui, &mut route.multichannel_audio, "16 channels (Master, A–G)");
-            });
-            ui.end_row();
-            ui.label("Stereo audio bus");
-            ui.add_enabled_ui(!route.key_fill && !route.multichannel_audio, |ui| egui::ComboBox::from_id_salt("external-audio-bus").selected_text(AUDIO_BUS_NAMES[usize::from(route.audio_bus.min(7))]).show_ui(ui, |ui| {
-                for (index, name) in AUDIO_BUS_NAMES.into_iter().enumerate() {
-                    ui.selectable_value(&mut route.audio_bus, index as u8, name);
-                }
-            }));
-            ui.end_row();
-            ui.label("Audio Delay");
-            ui.add_enabled(!route.key_fill, egui::DragValue::new(&mut route.audio_delay_ms).range(0..=1000).suffix(" ms"));
-            ui.end_row();
-            ui.label("Alpha Channel");
-            setting_toggle(ui, &mut route.key_fill, "Key + Fill (Graphics Only)")
-                .on_hover_text("Send active Program overlays over transparent video. Requires DeckLink external keying.");
-            ui.end_row();
-            ui.label("Pixel format");
-            ui.add_enabled_ui(!route.key_fill, |ui| setting_toggle(ui, &mut route.ten_bit, "10-bit YUV (v210)"));
-            ui.end_row();
-        });
     });
+
+    let route = &mut s.cfg.decklink_outputs[channel];
     let device_changed = before != route.device;
     if device_changed {
         route.mode = 0;
@@ -675,15 +995,8 @@ pub(crate) fn external_output_settings(ui: &mut egui::Ui, s: &mut Switcher) {
     if toggle_renderer && !device_changed {
         s.toggle_external_route(channel);
     }
-    if s.cfg.decklink_outputs[channel].device.is_some() {
+    if s.cfg.decklink_outputs[channel].device.is_some() && !s.decklink_status[channel].is_empty() {
         ui.label(&s.decklink_status[channel]);
-    } else if !devices.iter().any(|device| device.playback) {
-        ui.label(tr(ui, "No DeckLink playback device detected."));
-        if cfg!(target_os = "macos") {
-            ui.label(
-                "Install Desktop Video and use a DeckLink-enabled FFmpeg build, then refresh.",
-            );
-        }
     }
 }
 
@@ -800,11 +1113,21 @@ fn display_project(ui: &mut egui::Ui, s: &mut Switcher) {
             // Project format (frmSettings lblOutputFormat / lblOutputSize / lblSystem).
             ui.label(tr(ui, "Output Size:"));
             let (w, h) = s.cfg.out_dims();
+            let cur_lbl = if h > w {
+                format!("{w}x{h} (9:16)")
+            } else {
+                format!("{w}x{h}")
+            };
             egui::ComboBox::from_id_salt("out-size")
-                .selected_text(format!("{w}x{h}"))
+                .selected_text(cur_lbl)
                 .show_ui(ui, |ui| {
                     for (k, (w, h)) in OUTPUT_SIZES.iter().enumerate() {
-                        ui.selectable_value(&mut s.cfg.out_size, k as u8, format!("{w}x{h}"));
+                        let lbl = if h > w {
+                            format!("{w}x{h} (9:16)")
+                        } else {
+                            format!("{w}x{h}")
+                        };
+                        ui.selectable_value(&mut s.cfg.out_size, k as u8, lbl);
                     }
                 });
             ui.end_row();
@@ -1393,15 +1716,123 @@ pub(crate) fn settings_page(
             );
         }
         9 => {
-            if s.remote.is_some() {
-                ui.hyperlink(format!("http://{}", automation::WEB_ADDRESS));
-                if ui.button("Stop web controller").clicked() {
+            let running = s.remote.is_some();
+            egui::Grid::new("web-controller-settings")
+                .num_columns(2)
+                .spacing([16.0, 10.0])
+                .show(ui, |ui| {
+                    ui.label(tr(ui, "Status"));
+                    ui.horizontal(|ui| {
+                        if let Some(remote) = &s.remote {
+                            ui.label(
+                                RichText::new("● Running")
+                                    .strong()
+                                    .color(Color32::from_rgb(0x10, 0xb9, 0x81)),
+                            );
+                            let url = remote.url();
+                            ui.hyperlink(&url);
+                            if ui
+                                .small_button(tr(ui, "Copy URL"))
+                                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                .clicked()
+                            {
+                                ui.ctx().copy_text(url);
+                                s.notice("Web Controller URL copied");
+                            }
+                        } else {
+                            ui.label(RichText::new("Stopped").color(TEXT_DIM));
+                        }
+                    });
+                    ui.end_row();
+                    ui.label(tr(ui, "Port"));
+                    ui.add_enabled_ui(!running, |ui| {
+                        if ui
+                            .add(
+                                egui::DragValue::new(&mut s.cfg.web_port)
+                                    .range(1024..=65535)
+                                    .speed(1),
+                            )
+                            .changed()
+                        {
+                            s.save_settings();
+                        }
+                    });
+                    ui.end_row();
+                    ui.label(tr(ui, "Network Access"));
+                    ui.add_enabled_ui(!running, |ui| {
+                        if setting_toggle(
+                            ui,
+                            &mut s.cfg.web_lan,
+                            "Allow LAN access (phones & tablets on same Wi-Fi)",
+                        )
+                        .changed()
+                        {
+                            s.save_settings();
+                        }
+                    });
+                    ui.end_row();
+                    ui.label(tr(ui, "Password"));
+                    ui.add_enabled_ui(!running, |ui| {
+                        if ui
+                            .add(
+                                egui::TextEdit::singleline(&mut s.cfg.web_password)
+                                    .password(true)
+                                    .hint_text("Optional (leave empty for no password)")
+                                    .desired_width(220.0),
+                            )
+                            .changed()
+                        {
+                            s.save_settings();
+                        }
+                    });
+                    ui.end_row();
+                });
+            if s.cfg.web_lan && s.cfg.web_password.is_empty() {
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new(
+                        "⚠ LAN access is enabled without a password. Set a password before using on a shared Wi-Fi.",
+                    )
+                    .size(11.0)
+                    .color(Color32::from_rgb(0xf5, 0x9e, 0x0b)),
+                );
+            }
+            if running {
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new(
+                        "Stop the Web Controller to change port, network access, or password.",
+                    )
+                    .size(11.0)
+                    .color(TEXT_DIM),
+                );
+            }
+            ui.add_space(8.0);
+            if running {
+                if ui
+                    .button(tr(ui, "Stop web controller"))
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .clicked()
+                {
                     s.remote = None;
                 }
-            } else if ui.button("Start local web controller").clicked() {
-                match automation::Remote::start() {
-                    Ok(remote) => s.remote = Some(remote),
-                    Err(error) => s.notice(&format!("Web controller: {error}")),
+            } else if ui
+                .button(tr(ui, "Start web controller"))
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .clicked()
+            {
+                let cfg = automation::WebConfig {
+                    port: s.cfg.web_port,
+                    lan: s.cfg.web_lan,
+                    password: s.cfg.web_password.clone(),
+                };
+                match automation::Remote::start_with(&cfg) {
+                    Ok(remote) => {
+                        let url = remote.url();
+                        s.remote = Some(remote);
+                        s.notice(&format!("Web controller running at {url}"));
+                    }
+                    Err(error) => s.alert(&format!("Web controller failed to start: {error}")),
                 }
             }
         }

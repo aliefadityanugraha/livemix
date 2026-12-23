@@ -56,6 +56,7 @@ mod slides;
 mod srt;
 mod stream;
 mod timing;
+mod vcam;
 mod video_call;
 mod web_input;
 
@@ -194,7 +195,7 @@ fn main() -> eframe::Result<()> {
             .with_inner_size([1600.0, 900.0])
             .with_min_inner_size([1000.0, 640.0])
             .with_icon(Arc::clone(&icon))
-            .with_title("LiveMix — Live Production"),
+            .with_title("LiveMix by aliefadityanugraha"),
         ..Default::default()
     };
     eframe::run_native(
@@ -575,6 +576,7 @@ struct App {
     decklink_settings_visible: bool,
     ndi_outputs: [Option<(f64, ndi::Sender)>; OUTPUT_COUNT],
     omt_outputs: [Option<((f64, u8), omt::Sender)>; OUTPUT_COUNT],
+    vcam_sender: Option<vcam::Sender>,
     srt_outputs: [Option<(([u32; 2], f64), stream::Output)>; OUTPUT_COUNT],
     stream_outputs: [Option<StreamGroup>; stream::COUNT],
     /// When a stream or SRT output that lost its connection may be started again.
@@ -1139,8 +1141,10 @@ impl eframe::App for App {
         self.decklink_settings_visible = external_settings;
         let picture_time = self.video_clock.picture_time;
         self.frame += 1;
-        if !self.s.automation.active() {
-            if let Some(command) = self.s.remote.as_ref().and_then(automation::Remote::receive) {
+        if let Some(command) = self.s.remote.as_ref().and_then(automation::Remote::receive) {
+            if automation::is_web_action(&command) {
+                automation::execute_web_action(&mut self.s, &command, ctx.input(|i| i.time));
+            } else if !self.s.automation.active() {
                 let _ = self.s.automation.start(&command);
             }
         }

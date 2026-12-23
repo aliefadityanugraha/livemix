@@ -535,7 +535,10 @@ impl App {
                 let size = destinations
                     .first()
                     .filter(|d| d.vertical && d.custom_vertical)
-                    .map(|d| d.target_resolution())
+                    .map(|_| {
+                        let (vw, vh) = self.s.cfg.vertical_layout.dims();
+                        [vw, vh]
+                    })
                     .unwrap_or(proj_size);
                 if retry.attempts() == 0 {
                     for (index, _) in &group {
@@ -609,6 +612,45 @@ impl App {
         }
         for alert in pending_alerts {
             self.s.alert(&alert);
+        }
+        // Windows Virtual Camera (shared-memory NV12 output for livemix_vcam.dll)
+        if !self.s.vcam_active {
+            if self.vcam_sender.take().is_some() {
+                self.s.vcam_status.clear();
+            }
+        } else if let Some(error) = offscreen_error.as_ref() {
+            self.vcam_sender = None;
+            self.s.vcam_active = false;
+            self.s.vcam_status = format!("Virtual Camera requires offscreen video: {error}");
+            self.s.alert(&self.s.vcam_status.clone());
+        } else {
+            if self.vcam_sender.is_none() {
+                let (size, fps) = self.record_format;
+                match vcam::Sender::start(size, fps) {
+                    Ok(sender) => {
+                        self.vcam_sender = Some(sender);
+                    }
+                    Err(error) => {
+                        self.s.vcam_active = false;
+                        self.s.vcam_status = error.clone();
+                        self.s.alert(&error);
+                    }
+                }
+            }
+            if let Some(sender) = &self.vcam_sender {
+                let (w, h) = (
+                    self.record_format.0[0].min(vcam::VCAM_MAX_WIDTH),
+                    self.record_format.0[1].min(vcam::VCAM_MAX_HEIGHT),
+                );
+                let frames = sender.frames();
+                self.s.vcam_status = if vcam::dll_registered() {
+                    format!("Active · {w}×{h} NV12 · {frames} frames")
+                } else {
+                    format!(
+                        "Shared memory active ({frames} frames) · Register livemix_vcam.dll to show in Zoom/Meet"
+                    )
+                };
+            }
         }
     }
 }

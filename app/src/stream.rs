@@ -24,6 +24,7 @@ pub struct Destination {
     pub vertical_fit: u8,
     pub crop_x: i8,
     pub custom_vertical: bool,
+    pub enabled: bool,
 }
 
 impl Default for Destination {
@@ -43,6 +44,7 @@ impl Default for Destination {
             vertical_fit: 0,
             crop_x: 0,
             custom_vertical: false,
+            enabled: true,
         }
     }
 }

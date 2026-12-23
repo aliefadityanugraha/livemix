@@ -1185,25 +1185,19 @@ pub(crate) fn mixer_strip(
                         } else {
                             Stroke::NONE
                         };
-                        if ui
+                        let mute_resp = ui
                             .add_sized(
                                 [24.0, 24.0],
-                                egui::Button::new(
-                                    RichText::new(if muted { "×" } else { "♪" })
-                                        .strong()
-                                        .color(Color32::WHITE),
-                                )
-                                .fill(mute_fill)
-                                .stroke(mute_stroke),
+                                egui::Button::new("").fill(mute_fill).stroke(mute_stroke),
                             )
                             .on_hover_cursor(egui::CursorIcon::PointingHand)
                             .on_hover_text(if muted {
                                 "Unmute audio (currently muted)"
                             } else {
                                 "Mute audio"
-                            })
-                            .clicked()
-                        {
+                            });
+                        draw_mute_icon(ui.painter(), mute_resp.rect, muted);
+                        if mute_resp.clicked() {
                             *on = !*on;
                         }
                     });
@@ -1252,6 +1246,7 @@ pub(crate) fn mixer_strip(
                         {
                             if ui
                                 .add_sized([25.0, 18.0], egui::Button::new(name).selected(*enabled))
+                                .on_hover_cursor(egui::CursorIcon::PointingHand)
                                 .on_hover_text(format!("Route to {bus}"))
                                 .clicked()
                             {
@@ -1270,7 +1265,12 @@ pub(crate) fn mixer_strip(
                         } else {
                             "Headphone monitoring through the system output"
                         };
-                        if ui.add_sized([25.0, 18.0], btn).on_hover_text(tip).clicked() {
+                        if ui
+                            .add_sized([25.0, 18.0], btn)
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .on_hover_text(tip)
+                            .clicked()
+                        {
                             *monitor = !*monitor;
                         }
                         headphone_knob(ui, &mut controls.headphones);
@@ -1289,6 +1289,45 @@ pub(crate) fn mixer_strip(
             .inner
         })
         .inner
+}
+
+fn draw_mute_icon(p: &egui::Painter, rect: egui::Rect, muted: bool) {
+    let c = rect.center();
+    let fg = Color32::WHITE;
+    let body = egui::Rect::from_center_size(c + Vec2::new(-4.5, 0.0), Vec2::new(3.6, 5.2));
+    p.rect_filled(body, 0.5, fg);
+    let cone = vec![
+        egui::pos2(body.right() - 0.5, body.top()),
+        egui::pos2(c.x + 0.8, c.y - 5.6),
+        egui::pos2(c.x + 0.8, c.y + 5.6),
+        egui::pos2(body.right() - 0.5, body.bottom()),
+    ];
+    p.add(egui::Shape::convex_polygon(cone, fg, Stroke::NONE));
+    if muted {
+        // Crisp diagonal slash + small muted mark (speaker off).
+        p.line_segment(
+            [c + Vec2::new(2.8, -2.5), c + Vec2::new(6.8, 2.5)],
+            Stroke::new(1.6_f32, fg),
+        );
+        p.line_segment(
+            [c + Vec2::new(6.8, -2.5), c + Vec2::new(2.8, 2.5)],
+            Stroke::new(1.6_f32, fg),
+        );
+    } else {
+        // Two sound wave arcs indicating audio is active.
+        let s = Stroke::new(1.4_f32, fg);
+        for (dx, h) in [(3.0_f32, 3.0_f32), (5.5_f32, 5.2_f32)] {
+            p.add(egui::Shape::line(
+                vec![
+                    egui::pos2(c.x + dx - 0.6, c.y - h),
+                    egui::pos2(c.x + dx + 0.8, c.y - h * 0.45),
+                    egui::pos2(c.x + dx + 0.8, c.y + h * 0.45),
+                    egui::pos2(c.x + dx - 0.6, c.y + h),
+                ],
+                s,
+            ));
+        }
+    }
 }
 
 #[cfg(test)]

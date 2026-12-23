@@ -53,7 +53,7 @@ pub(crate) fn top_bar(ctx: &egui::Context, s: &mut Switcher) {
                 // External Output indicator beside Fullscreen (lit while the External window is on).
                 let (r, resp) = ui.allocate_exact_size(Vec2::new(40.0, 24.0), Sense::click());
                 let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-                let on = s.external[0].open || s.decklink_active[0];
+                let on = s.external[0].open || s.decklink_active[0] || s.vcam_active;
                 let cr = ui.style().visuals.widgets.inactive.corner_radius;
                 ui.painter().rect_filled(r, cr, if on { ACTIVE_RED } else { BTN_DARK });
                 if resp.hovered() {
@@ -347,18 +347,29 @@ pub(crate) fn monitor(
                 }
                 x = r.left() - 3.0;
             }
+            // Visual divider separating view mode toggles (16:9 / 9:16 / Both) from the Layout editor button.
+            {
+                let div_x = x - 5.0;
+                ui.painter().line_segment(
+                    [egui::pos2(div_x, bar.top() + 5.0), egui::pos2(div_x, bar.bottom() - 5.0)],
+                    Stroke::new(1.0_f32, Color32::from_white_alpha(65)),
+                );
+                x = div_x - 6.0;
+            }
             // One-click shortcut to the Custom Vertical Layout (9:16) editor.
             {
                 let label = "Layout";
                 let g = ui.painter().layout_no_wrap(label.into(), egui::FontId::proportional(10.5), Color32::WHITE);
                 let bw = g.size().x + 12.0;
-                let r = egui::Rect::from_min_size(egui::pos2(x - bw - 3.0, bar.top() + 4.0), Vec2::new(bw, bar.height() - 8.0));
+                let r = egui::Rect::from_min_size(egui::pos2(x - bw, bar.top() + 4.0), Vec2::new(bw, bar.height() - 8.0));
                 let resp = ui.interact(r, egui::Id::new("out-vertical-layout-btn"), Sense::click())
                     .on_hover_cursor(egui::CursorIcon::PointingHand);
                 let active = s.vertical_editor_open;
                 let fill = if active { Color32::from_rgb(0x2d, 0x6c, 0xdf) } else if resp.hovered() { HOVER } else { BTN_DARK };
+                let stroke = Stroke::new(1.0_f32, if active || resp.hovered() { Color32::from_white_alpha(130) } else { Color32::from_white_alpha(55) });
                 ui.painter().rect_filled(r, 3.0, fill);
-                ui.painter().galley(r.min + Vec2::new(6.0, (r.height() - g.size().y) / 2.0), g, if active || resp.hovered() { Color32::WHITE } else { TEXT_DIM });
+                ui.painter().rect_stroke(r, 3.0, stroke, egui::StrokeKind::Inside);
+                ui.painter().galley(r.min + Vec2::new(6.0, (r.height() - g.size().y) / 2.0), g, if active || resp.hovered() { Color32::WHITE } else { TEXT });
                 if resp.on_hover_text(tr(ui, "Edit Custom Vertical Layout (9:16)")).clicked() {
                     s.vertical_editor_open = !s.vertical_editor_open;
                 }
@@ -1524,7 +1535,7 @@ pub(crate) fn bottom_bar(ctx: &egui::Context, s: &mut Switcher, t: f64) {
                 }
                 ui.add_space(14.0);
                 external_menu(ui, s);
-                if big_btn(ui, "External", s.external[0].open || s.decklink_active[0], Some(red)).on_hover_text(tr(ui, "Start or stop External Output 1")).clicked() {
+                if big_btn(ui, "External", s.external[0].open || s.decklink_active[0] || s.vcam_active, Some(red)).on_hover_text(tr(ui, "Start or stop External Output 1 and Virtual Camera")).clicked() {
                     s.toggle_external_route(0);
                 }
                 ui.add_space(14.0);
@@ -1546,7 +1557,7 @@ pub(crate) fn bottom_bar(ctx: &egui::Context, s: &mut Switcher, t: f64) {
                             s.stream_active.fill(false);
                         } else {
                             for (active, dest) in s.stream_active.iter_mut().zip(&s.cfg.streams) {
-                                *active = !dest.url.trim().is_empty();
+                                *active = dest.enabled && !dest.url.trim().is_empty();
                             }
                         }
                     } else {
@@ -1554,9 +1565,18 @@ pub(crate) fn bottom_bar(ctx: &egui::Context, s: &mut Switcher, t: f64) {
                         ui.ctx().request_repaint_after(std::time::Duration::from_millis(80));
                     }
                 }
+                let enabled_slots: Vec<String> = s
+                    .cfg
+                    .streams
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, d)| d.enabled && !d.url.trim().is_empty())
+                    .map(|(i, _)| format!("Stream {}", i + 1))
+                    .collect();
                 let stream_label = match cd_step {
                     Some((step, true)) => format!("Stop ({step})"),
                     Some((step, false)) => format!("Stream ({step})"),
+                    None if !enabled_slots.is_empty() => format!("Stream ({})", enabled_slots.len()),
                     None => "Stream".into(),
                 };
                 let amber = Color32::from_rgb(0xd9, 0x77, 0x06);
@@ -1568,10 +1588,17 @@ pub(crate) fn bottom_bar(ctx: &egui::Context, s: &mut Switcher, t: f64) {
                 let stream_resp = big_btn(ui, &stream_label, btn_active, btn_color)
                     .on_hover_text(if cd_step.is_some() {
                         tr(ui, "Click again to cancel").into()
-                    } else if status.is_empty() {
-                        tr(ui, "Start or stop all configured streams").into()
-                    } else {
+                    } else if !status.is_empty() {
                         status
+                    } else if enabled_slots.is_empty() {
+                        tr(ui, "No streams enabled — click to configure Stream Settings").into()
+                    } else {
+                        format!(
+                            "{}: {} · {}",
+                            tr(ui, "Enabled"),
+                            enabled_slots.join(", "),
+                            tr(ui, "click to go live")
+                        )
                     });
                 if let Some((step, stopping)) = cd_step {
                     let p = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("stream-123-overlay")));
@@ -1607,12 +1634,20 @@ pub(crate) fn bottom_bar(ctx: &egui::Context, s: &mut Switcher, t: f64) {
                         s.notice(&tr(ui, "Stream countdown cancelled"));
                     } else if streaming {
                         ui.ctx().data_mut(|d| d.insert_temp(cd_id, (t, true)));
-                    } else if s.cfg.streams.iter().all(|dest| dest.url.trim().is_empty()) {
+                    } else if s.cfg.streams.iter().all(|dest| !dest.enabled || dest.url.trim().is_empty()) {
                         s.stream_setup = true;
-                        s.alert(&tr(ui, "Stream URL and Stream Key are not set yet. Configure them in Stream Settings before going live."));
+                        let has_saved_url = s.cfg.streams.iter().any(|dest| !dest.url.trim().is_empty());
+                        if has_saved_url {
+                            s.alert(&tr(ui, "No streams are enabled. Turn on at least one Stream in Stream Settings before going live."));
+                        } else {
+                            s.alert(&tr(ui, "Stream URL and Stream Key are not set yet. Configure them in Stream Settings before going live."));
+                        }
                     } else {
                         let mut first_err: Option<String> = None;
                         for (idx, dest) in s.cfg.streams.iter().enumerate() {
+                            if !dest.enabled {
+                                continue;
+                            }
                             let url = dest.url.trim();
                             if url.is_empty() {
                                 continue;

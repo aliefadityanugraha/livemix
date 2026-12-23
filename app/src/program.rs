@@ -53,6 +53,7 @@ pub struct Destinations {
     pub streams: Vec<crate::stream::Output>,
     pub ndi: Vec<crate::ndi::Sender>,
     pub omt: Vec<crate::omt::Sender>,
+    pub vcam: Option<crate::vcam::Sender>,
     pub scope: Option<(ScopeKey, ScopeMailbox)>,
     pub scope_textures: Vec<(u8, egui::TextureHandle)>,
 }
@@ -64,6 +65,7 @@ impl Destinations {
             && self.decklinks.is_empty()
             && self.streams.is_empty()
             && self.omt.is_empty()
+            && self.vcam.is_none()
             && self.scope.is_none()
     }
 }
@@ -460,6 +462,9 @@ impl Target {
             gl.unmap_buffer(glow::PIXEL_PACK_BUFFER);
             #[cfg(windows)]
             if frame.nv12 {
+                if let Some(vcam) = &frame.destinations.vcam {
+                    vcam.push_nv12(w as u32, h as u32, &pixels);
+                }
                 if !frame.destinations.recorders.is_empty() {
                     crate::media::Recorder::push_nv12_group(
                         &frame.destinations.recorders,
@@ -509,6 +514,9 @@ impl Target {
             }
             for sink in &frame.destinations.omt {
                 sink.submit(network_frame.clone(), frame.destinations.audio.clone());
+            }
+            if let Some(vcam) = &frame.destinations.vcam {
+                vcam.push_bgra(w as u32, h as u32, &pixels);
             }
             if let Some((key, mailbox)) = frame.destinations.scope {
                 *mailbox.lock().unwrap() = Some(ScopeFrame {

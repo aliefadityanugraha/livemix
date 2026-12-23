@@ -421,6 +421,7 @@ impl App {
             decklink_settings_visible: false,
             ndi_outputs: Default::default(),
             omt_outputs: Default::default(),
+            vcam_sender: None,
             srt_outputs: Default::default(),
             stream_outputs: Default::default(),
             stream_retry: Default::default(),
@@ -1456,6 +1457,7 @@ impl App {
                 .any(|(_, sink)| sink.subscribed())
             || self.srt_outputs.iter().any(Option::is_some)
             || self.stream_outputs.iter().any(Option::is_some)
+            || self.vcam_sender.is_some()
             || self.composed_recordings().next().is_some();
         if available && now >= self.next_record_frame && any_output {
             self.advance_record_clock(now);
@@ -1576,6 +1578,25 @@ impl App {
                         route.source,
                         program::Destinations {
                             omt: vec![sink.clone()],
+                            ..Default::default()
+                        },
+                    ));
+                }
+            }
+            if let Some(vcam) = self.vcam_sender.clone() {
+                let route = self.s.cfg.outputs[0];
+                if let Some((_, _, destinations)) =
+                    groups.iter_mut().find(|(existing, audio, destinations)| {
+                        *existing == route && *audio == route.source && !destinations.key_fill
+                    })
+                {
+                    destinations.vcam = Some(vcam);
+                } else {
+                    groups.push((
+                        route,
+                        route.source,
+                        program::Destinations {
+                            vcam: Some(vcam),
                             ..Default::default()
                         },
                     ));

@@ -193,55 +193,368 @@ impl State {
 }
 
 pub const WEB_ADDRESS: &str = "127.0.0.1:8088";
-const WEB_PAGE: &str = r#"<!doctype html><meta charset="utf-8"><title>LiveMix control</title>
-<h1>LiveMix control</h1>
-<p id="tally"></p><label>Preview input <select id="input"></select></label>
-<button onclick="send('Preview '+document.querySelector('#input').value)">Preview</button>
-<button onclick="send('Cut')">Cut</button><button onclick="send('Fade 500')">Fade</button>
-<p id="overlays"></p><p><a href="/telestrator/">Telestrator</a></p>
-<p id="status" role="status"></p><script>
-let previous;
-async function refresh() {
+const WEB_PAGE: &str = r#"<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>LiveMix Web Controller</title>
+<style>
+  :root{
+    --bg:#0d1117;--panel:#161b22;--card:#1c232d;--border:#2d3643;
+    --text:#e6edf3;--dim:#8b949e;--blue:#2f6fed;--blue-soft:rgba(47,111,237,.22);
+    --green:#16a34a;--green-soft:rgba(22,163,74,.20);
+    --amber:#f59e0b;--amber-soft:rgba(245,158,11,.20);
+    --red:#dc2626;--red-soft:rgba(220,38,38,.24);
+    --cyan:#06b6d4;--radius:10px;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--text);font:14px/1.35 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;-webkit-tap-highlight-color:transparent}
+  .wrap{max-width:1120px;margin:0 auto;padding:12px 14px 72px;display:flex;flex-direction:column;gap:12px}
+  header{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);padding:10px 14px}
+  .brand{display:flex;align-items:center;gap:9px;font-weight:700;font-size:16px;letter-spacing:.2px}
+  .dot{width:10px;height:10px;border-radius:50%;background:var(--red);box-shadow:0 0 8px var(--red);flex:none}
+  .dot.ok{background:#22c55e;box-shadow:0 0 8px #22c55e}
+  .pills{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  .pill{font-size:11px;font-weight:700;padding:4px 8px;border-radius:999px;background:var(--card);border:1px solid var(--border);color:var(--dim);letter-spacing:.4px}
+  .pill.on-red{background:var(--red);border-color:#f87171;color:#fff}
+  .pill.on-green{background:var(--green);border-color:#4ade80;color:#fff}
+  .pill.on-amber{background:var(--amber);border-color:#fcd34d;color:#111}
+  a.nav{color:#fff;text-decoration:none;background:var(--card);border:1px solid var(--border);border-radius:8px;padding:6px 11px;font-size:12px;font-weight:600}
+  a.nav:hover{border-color:var(--blue);background:var(--blue-soft)}
+
+  .tally-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .tally{background:var(--panel);border:2px solid var(--border);border-radius:var(--radius);padding:12px 14px;min-height:68px;display:flex;flex-direction:column;justify-content:center}
+  .tally.pvw{border-color:var(--amber);background:linear-gradient(135deg,var(--amber-soft),var(--panel) 60%)}
+  .tally.pgm{border-color:var(--green);background:linear-gradient(135deg,var(--green-soft),var(--panel) 60%)}
+  .tally small{font-size:11px;font-weight:700;letter-spacing:.9px;color:var(--dim)}
+  .tally.pvw small{color:#fbbf24}
+  .tally.pgm small{color:#4ade80}
+  .tally .name{font-size:20px;font-weight:700;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+  .card{background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);padding:12px}
+  .card h2{margin:0 0 10px;font-size:11px;font-weight:700;letter-spacing:.9px;text-transform:uppercase;color:var(--dim);display:flex;justify-content:space-between;align-items:center}
+
+  .actions{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+  button{font:inherit;cursor:pointer;color:var(--text);background:var(--card);border:1px solid var(--border);border-radius:8px;padding:10px 8px;font-weight:600;transition:.12s ease}
+  button:hover:not(:disabled){border-color:#60a5fa;filter:brightness(1.08)}
+  button:active:not(:disabled){transform:scale(.97)}
+  button:disabled{opacity:.38;cursor:not-allowed}
+  .btn-cut{background:#1d4ed8;border-color:#60a5fa;color:#fff;font-size:15px;letter-spacing:.5px}
+  .btn-fade{background:#243447;border-color:#4b6b8a;color:#fff}
+  .btn-ftb{background:#2d2d33;color:#e5e7eb}
+  .btn-ftb.on{background:var(--red);border-color:#f87171;color:#fff}
+  .btn-out.on{background:var(--red);border-color:#f87171;color:#fff}
+
+  .inputs-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:8px}
+  .inp{background:var(--card);border:2px solid var(--border);border-radius:9px;padding:9px;display:flex;flex-direction:column;gap:8px;transition:.12s ease}
+  .inp.is-pvw{border-color:var(--amber);background:var(--amber-soft)}
+  .inp.is-pgm{border-color:var(--green);background:var(--green-soft)}
+  .inp-top{display:flex;align-items:center;gap:6px;min-width:0}
+  .inp-num{font-size:11px;font-weight:800;min-width:22px;height:22px;border-radius:5px;display:grid;place-items:center;background:#0d1117;color:var(--dim);flex:none}
+  .inp.is-pvw .inp-num{background:var(--amber);color:#111}
+  .inp.is-pgm .inp-num{background:var(--green);color:#fff}
+  .inp-name{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .inp-btns{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+  .inp-btns button{padding:6px 4px;font-size:11px;border-radius:6px}
+  .inp-btns .cut-mini{background:#1e3a5f;border-color:#3b82f6;color:#fff}
+
+  .ov-grid{display:grid;grid-template-columns:repeat(8,1fr);gap:6px}
+  .ov-btn.on{background:var(--cyan);border-color:#67e8f9;color:#082f49;font-weight:800}
+
+  .out-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+
+  .audio-list{display:flex;flex-direction:column;gap:8px}
+  .aud-row{display:grid;grid-template-columns:150px 42px 1fr 44px;gap:10px;align-items:center;background:var(--card);border:1px solid var(--border);border-radius:8px;padding:8px 10px}
+  .aud-name{font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .aud-mute{padding:6px;font-size:13px;font-weight:700;border-radius:6px;background:#166534;border-color:#22c55e;color:#fff}
+  .aud-mute.muted{background:var(--red);border-color:#f87171}
+  .aud-val{font-size:12px;color:var(--dim);text-align:right;font-variant-numeric:tabular-nums}
+  input[type=range]{width:100%;accent-color:var(--blue);cursor:pointer}
+
+  #authGate{position:fixed;inset:0;background:rgba(13,17,23,.92);display:none;place-items:center;padding:16px;z-index:50}
+  #authGate.show{display:grid}
+  .auth-box{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:20px;width:100%;max-width:340px;display:flex;flex-direction:column;gap:10px}
+  .auth-box h3{margin:0;font-size:16px}
+  .auth-box input{background:var(--card);border:1px solid var(--border);color:var(--text);border-radius:8px;padding:10px;font:inherit}
+  .auth-err{color:#f87171;font-size:12px;min-height:16px}
+  #toast{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);background:#1f2937;border:1px solid var(--border);color:#fff;padding:8px 16px;border-radius:999px;font-size:12px;font-weight:600;box-shadow:0 8px 24px rgba(0,0,0,.5);opacity:0;pointer-events:none;transition:.18s ease}
+  #toast.show{opacity:1}
+  #toast.err{background:#7f1d1d;border-color:#f87171}
+
+  @media (max-width:720px){
+    .tally-grid{grid-template-columns:1fr}
+    .actions{grid-template-columns:repeat(3,1fr)}
+    .ov-grid{grid-template-columns:repeat(4,1fr)}
+    .out-grid{grid-template-columns:repeat(2,1fr)}
+    .aud-row{grid-template-columns:110px 40px 1fr 38px;gap:6px}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand"><span id="connDot" class="dot"></span><span>LiveMix Controller</span></div>
+    <div class="pills">
+      <span id="pillRec" class="pill">REC</span>
+      <span id="pillStrm" class="pill">STREAM</span>
+      <span id="pillExt" class="pill">EXT</span>
+      <span id="pillFps" class="pill">FPS –</span>
+      <a class="nav" href="/telestrator/">Telestrator</a>
+    </div>
+  </header>
+
+  <section class="tally-grid">
+    <div class="tally pvw"><small>PREVIEW</small><div id="pvwName" class="name">—</div></div>
+    <div class="tally pgm"><small>PROGRAM (ON AIR)</small><div id="pgmName" class="name">—</div></div>
+  </section>
+
+  <section class="card">
+    <h2><span>Transitions</span><span>Keys: Space Cut · F Fade · 1–9 Preview</span></h2>
+    <div class="actions">
+      <button class="btn-cut" onclick="send('Cut')">CUT</button>
+      <button class="btn-fade" onclick="send('Fade 500')">FADE 0.5s</button>
+      <button class="btn-fade" onclick="send('Fade 1000')">FADE 1s</button>
+      <button class="btn-fade" onclick="send('Fade 2000')">FADE 2s</button>
+      <button id="btnFtb" class="btn-ftb" onclick="send('FTB')">FTB</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2><span>Inputs</span><span id="inputCount">0 inputs</span></h2>
+    <div id="inputs" class="inputs-grid"></div>
+  </section>
+
+  <section class="card">
+    <h2>Overlays</h2>
+    <div id="overlays" class="ov-grid"></div>
+  </section>
+
+  <section class="card">
+    <h2>Outputs &amp; Capture</h2>
+    <div class="out-grid">
+      <button id="btnRec" class="btn-out" onclick="toggleOut('rec')">● Record</button>
+      <button id="btnStrm" class="btn-out" onclick="toggleOut('strm')">▲ Stream</button>
+      <button id="btnExt" class="btn-out" onclick="toggleOut('ext')">◧ External</button>
+      <button onclick="send('Snapshot')">📷 Snapshot</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Audio Mixer</h2>
+    <div id="audio" class="audio-list"></div>
+  </section>
+</div>
+<div id="authGate">
+  <form class="auth-box" onsubmit="submitPassword(event)">
+    <h3>🔒 LiveMix Controller Locked</h3>
+    <div style="font-size:12px;color:var(--dim)">Enter the password set in LiveMix → Settings → Web Controller.</div>
+    <input id="pwInput" type="password" placeholder="Password" autocomplete="current-password" required>
+    <div id="authErr" class="auth-err"></div>
+    <button type="submit" class="btn-cut">Unlock</button>
+  </form>
+</div>
+<div id="toast" role="status"></div>
+
+<script>
+let lastState = null;
+let prevJson = '';
+let toastTimer = null;
+let draggingAudio = false;
+let webPassword = sessionStorage.getItem('livemix_pw') || '';
+
+function authHeaders(extra){
+  const h = Object.assign({}, extra || {});
+  if (webPassword) h['X-LiveMix-Password'] = webPassword;
+  return h;
+}
+
+function showAuth(msg){
+  document.querySelector('#authGate').className = 'show';
+  document.querySelector('#authErr').textContent = msg || '';
+  document.querySelector('#pwInput').focus();
+}
+
+function submitPassword(e){
+  e.preventDefault();
+  webPassword = document.querySelector('#pwInput').value;
+  sessionStorage.setItem('livemix_pw', webPassword);
+  document.querySelector('#authErr').textContent = '';
+  document.querySelector('#authGate').className = '';
+  prevJson = '';
+  refresh();
+}
+
+function showToast(text, isErr){
+  const el = document.querySelector('#toast');
+  el.textContent = text;
+  el.className = 'show' + (isErr ? ' err' : '');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.className = ''; }, 2200);
+}
+
+async function send(command){
   try {
-    const response = await fetch('/state', {cache:'no-store'});
-    const state = await response.json();
-    if (state.inputs && JSON.stringify(state) !== previous) {
-      previous = JSON.stringify(state);
-      const input = document.querySelector('#input');
-      const selected = input.value;
-      input.replaceChildren(...state.inputs.map(source => new Option(
-        source.number + ' · ' + source.name, source.number)));
-      if ([...input.options].some(option => option.value === selected)) input.value = selected;
-      const name = id => state.inputs.find(source => source.id === id)?.name ?? '—';
-      document.querySelector('#tally').textContent = 'Program: ' + name(state.program)
-        + ' | Preview: ' + name(state.preview)
-        + (state.recording ? ' | REC' : '') + (state.streaming ? ' | STREAM' : '');
-      document.querySelector('#overlays').replaceChildren(...state.overlays.map((overlay, index) => {
-        const button = document.createElement('button');
-        button.textContent = 'Overlay ' + (index + 1);
-        button.disabled = !overlay.assigned && !overlay.on;
-        button.setAttribute('aria-pressed', overlay.on);
-        if (overlay.on) button.style.fontWeight = 'bold';
-        button.onclick = () => send('Overlay ' + (index + 1));
-        return button;
-      }));
+    const res = await fetch('/command', {
+      method:'POST',
+      headers:authHeaders({'X-LiveMix-Control':'1'}),
+      body:command
+    });
+    if (res.status === 401) {
+      showAuth('Password required or incorrect');
+      return;
     }
+    const txt = await res.text();
+    showToast(txt || (res.ok ? 'OK' : 'Error'), !res.ok);
+    if (res.ok) setTimeout(refresh, 80);
   } catch {
-    previous = undefined;
-    document.querySelector('#tally').textContent = 'LiveMix disconnected';
-  } finally {
-    setTimeout(refresh, 500);
+    showToast('Connection failed', true);
   }
 }
-refresh();
-async function send(command) {
-  const status = document.querySelector('#status');
-  try {
-    const response = await fetch('/command', {method:'POST', headers:{'X-LiveMix-Control':'1'}, body:command});
-    status.textContent = await response.text();
-  } catch { status.textContent = 'Connection failed'; }
+
+function toggleOut(kind){
+  if (!lastState) return;
+  if (kind === 'rec') send(lastState.recording ? 'StopRecording' : 'StartRecording');
+  if (kind === 'strm') send(lastState.streaming ? 'StopStreaming' : 'StartStreaming');
+  if (kind === 'ext') send(lastState.external ? 'StopExternal' : 'StartExternal');
 }
-</script>"#;
+
+function render(s){
+  lastState = s;
+  const dot = document.querySelector('#connDot');
+  dot.className = 'dot ok';
+  const findName = id => {
+    const found = (s.inputs || []).find(i => i.id === id);
+    return found ? (found.number + ' · ' + found.name) : '—';
+  };
+  document.querySelector('#pvwName').textContent = findName(s.preview);
+  document.querySelector('#pgmName').textContent = findName(s.program);
+  document.querySelector('#pillRec').className = 'pill' + (s.recording ? ' on-red' : '');
+  document.querySelector('#pillStrm').className = 'pill' + (s.streaming ? ' on-red' : '');
+  document.querySelector('#pillExt').className = 'pill' + (s.external ? ' on-amber' : '');
+  const fps = s.stats && s.stats.fps != null ? Math.round(s.stats.fps) : '–';
+  document.querySelector('#pillFps').textContent = 'FPS ' + fps;
+  document.querySelector('#btnFtb').className = 'btn-ftb' + (s.ftb ? ' on' : '');
+  document.querySelector('#btnRec').className = 'btn-out' + (s.recording ? ' on' : '');
+  document.querySelector('#btnRec').textContent = s.recording ? '■ Stop Record' : '● Record';
+  document.querySelector('#btnStrm').className = 'btn-out' + (s.streaming ? ' on' : '');
+  document.querySelector('#btnStrm').textContent = s.streaming ? '■ Stop Stream' : '▲ Stream';
+  document.querySelector('#btnExt').className = 'btn-out' + (s.external ? ' on' : '');
+  document.querySelector('#btnExt').textContent = s.external ? '■ Stop External' : '◧ External';
+
+  const inputs = s.inputs || [];
+  document.querySelector('#inputCount').textContent = inputs.length + ' inputs';
+  document.querySelector('#inputs').replaceChildren(...inputs.map(src => {
+    const box = document.createElement('div');
+    const cls = src.id === s.program ? ' is-pgm' : src.id === s.preview ? ' is-pvw' : '';
+    box.className = 'inp' + cls;
+    const top = document.createElement('div');
+    top.className = 'inp-top';
+    const num = document.createElement('span');
+    num.className = 'inp-num';
+    num.textContent = src.number;
+    const nm = document.createElement('span');
+    nm.className = 'inp-name';
+    nm.textContent = src.name;
+    nm.title = src.name;
+    top.append(num, nm);
+    const btns = document.createElement('div');
+    btns.className = 'inp-btns';
+    const pvw = document.createElement('button');
+    pvw.textContent = 'PVW';
+    pvw.onclick = () => send('Preview ' + src.number);
+    const cut = document.createElement('button');
+    cut.className = 'cut-mini';
+    cut.textContent = 'CUT';
+    cut.onclick = () => send('ActiveInput ' + src.number);
+    btns.append(pvw, cut);
+    box.append(top, btns);
+    return box;
+  }));
+
+  document.querySelector('#overlays').replaceChildren(...(s.overlays || []).map((ov, i) => {
+    const b = document.createElement('button');
+    b.className = 'ov-btn' + (ov.on ? ' on' : '');
+    b.textContent = 'OV ' + (i + 1);
+    b.disabled = !ov.assigned && !ov.on;
+    b.setAttribute('aria-pressed', ov.on);
+    b.onclick = () => send('Overlay ' + (i + 1));
+    return b;
+  }));
+
+  if (!draggingAudio) {
+    const rows = [];
+    rows.push(audioRow('Master', s.master_on !== false, Math.round(s.master_volume ?? 100),
+      () => send(s.master_on !== false ? 'MasterAudioOff' : 'MasterAudioOn'),
+      v => send('SetMasterVolume ' + v)));
+    for (const src of inputs.filter(i => i.has_audio)) {
+      const on = src.audio_on !== false;
+      rows.push(audioRow(src.number + ' · ' + src.name, on, Math.round(src.volume ?? 100),
+        () => send((on ? 'AudioOff ' : 'AudioOn ') + src.number),
+        v => send('SetVolume ' + src.number + ' ' + v)));
+    }
+    document.querySelector('#audio').replaceChildren(...rows);
+  }
+}
+
+function audioRow(title, on, vol, onMute, onVol){
+  const row = document.createElement('div');
+  row.className = 'aud-row';
+  const name = document.createElement('div');
+  name.className = 'aud-name';
+  name.textContent = title;
+  name.title = title;
+  const mute = document.createElement('button');
+  mute.className = 'aud-mute' + (on ? '' : ' muted');
+  mute.textContent = on ? '🔊' : '🔇';
+  mute.title = on ? 'Mute' : 'Unmute';
+  mute.onclick = onMute;
+  const slider = document.createElement('input');
+  slider.type = 'range'; slider.min = 0; slider.max = 100; slider.value = vol;
+  const val = document.createElement('div');
+  val.className = 'aud-val';
+  val.textContent = vol + '%';
+  slider.onpointerdown = () => { draggingAudio = true; };
+  slider.onpointerup = () => { draggingAudio = false; };
+  slider.oninput = () => { val.textContent = slider.value + '%'; };
+  slider.onchange = () => { draggingAudio = false; onVol(slider.value); };
+  row.append(name, mute, slider, val);
+  return row;
+}
+
+async function refresh(){
+  try {
+    const res = await fetch('/state', {cache:'no-store', headers:authHeaders()});
+    if (res.status === 401) {
+      showAuth(webPassword ? 'Incorrect password' : '');
+      return;
+    }
+    const txt = await res.text();
+    if (txt !== prevJson) {
+      prevJson = txt;
+      render(JSON.parse(txt));
+    }
+  } catch {
+    prevJson = '';
+    document.querySelector('#connDot').className = 'dot';
+    document.querySelector('#pvwName').textContent = 'Disconnected';
+    document.querySelector('#pgmName').textContent = 'Disconnected';
+  } finally {
+    setTimeout(refresh, 400);
+  }
+}
+
+document.addEventListener('keydown', e => {
+  if (['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName)) return;
+  if (e.code === 'Space') { e.preventDefault(); send('Cut'); }
+  else if (e.key === 'f' || e.key === 'F') { send('Fade 500'); }
+  else if (e.key >= '1' && e.key <= '9') { send('Preview ' + e.key); }
+});
+
+refresh();
+</script>
+</body>
+</html>"#;
 
 /// Telestrator page of the original (\telestrator\), drawing over the program picture.
 const TELESTRATOR_PAGE: &str = r#"<!doctype html><meta charset="utf-8">
@@ -377,12 +690,42 @@ impl Stats {
     }
 }
 
+#[derive(Clone, Debug)]
+pub struct WebConfig {
+    pub port: u16,
+    pub lan: bool,
+    pub password: String,
+}
+
+impl Default for WebConfig {
+    fn default() -> Self {
+        Self {
+            port: 8088,
+            lan: false,
+            password: String::new(),
+        }
+    }
+}
+
+pub fn local_lan_ip() -> Option<String> {
+    let socket = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    socket.connect("8.8.8.8:80").ok()?;
+    let ip = socket.local_addr().ok()?.ip();
+    if ip.is_loopback() || ip.is_unspecified() {
+        None
+    } else {
+        Some(ip.to_string())
+    }
+}
+
 pub struct Remote {
     requests: mpsc::Receiver<String>,
     strokes: mpsc::Receiver<StrokeMessage>,
     snapshot: Arc<Mutex<String>>,
     last_publish: Cell<Option<Instant>>,
     stop: Arc<AtomicBool>,
+    port: u16,
+    lan: bool,
 }
 
 impl Drop for Remote {
@@ -393,7 +736,13 @@ impl Drop for Remote {
 
 impl Remote {
     pub fn start() -> std::io::Result<Self> {
-        let listener = TcpListener::bind(WEB_ADDRESS)?;
+        Self::start_with(&WebConfig::default())
+    }
+
+    pub fn start_with(cfg: &WebConfig) -> std::io::Result<Self> {
+        let port = if cfg.port == 0 { 8088 } else { cfg.port };
+        let bind_ip = if cfg.lan { "0.0.0.0" } else { "127.0.0.1" };
+        let listener = TcpListener::bind((bind_ip, port))?;
         listener.set_nonblocking(true)?;
         let (tx, requests) = mpsc::sync_channel(8);
         let (stroke_tx, strokes) = mpsc::sync_channel(64);
@@ -401,11 +750,16 @@ impl Remote {
         let running = stop.clone();
         let snapshot = Arc::new(Mutex::new("{}".into()));
         let worker_snapshot = snapshot.clone();
+        let worker_cfg = WebConfig {
+            port,
+            lan: cfg.lan,
+            password: cfg.password.clone(),
+        };
         std::thread::spawn(move || {
             while !running.load(Ordering::Acquire) {
                 match listener.accept() {
                     Ok((socket, _)) => {
-                        let _ = request(socket, &tx, &stroke_tx, &worker_snapshot);
+                        let _ = request(socket, &tx, &stroke_tx, &worker_snapshot, &worker_cfg);
                     }
                     Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                         std::thread::sleep(Duration::from_millis(25))
@@ -420,7 +774,26 @@ impl Remote {
             stop,
             snapshot,
             last_publish: Cell::new(None),
+            port,
+            lan: cfg.lan,
         })
+    }
+
+    pub fn url(&self) -> String {
+        if self.lan {
+            if let Some(ip) = local_lan_ip() {
+                return format!("http://{ip}:{}", self.port);
+            }
+        }
+        format!("http://127.0.0.1:{}", self.port)
+    }
+
+    pub fn port(&self) -> u16 {
+        self.port
+    }
+
+    pub fn is_lan(&self) -> bool {
+        self.lan
     }
 
     pub fn publish(&self, switcher: &Switcher, now: Instant, stats: &Stats) {
@@ -432,16 +805,40 @@ impl Remote {
             return;
         }
         self.last_publish.set(Some(now));
-        let inputs: Vec<_> = switcher.inputs.iter().enumerate().map(|(index, input)| {
-            serde_json::json!({ "id": input.id, "number": index + 1, "name": input.title })
-        }).collect();
-        let overlays: Vec<_> = switcher.overlays.iter().map(|overlay| {
-            serde_json::json!({ "assigned": overlay.assigned.is_some(), "on": overlay.on })
-        }).collect();
+        let inputs: Vec<_> = switcher
+            .inputs
+            .iter()
+            .enumerate()
+            .map(|(index, input)| {
+                serde_json::json!({
+                    "id": input.id,
+                    "number": index + 1,
+                    "name": input.title,
+                    "has_audio": input.kind.has_audio(),
+                    "audio_on": input.audio_on,
+                    "volume": input.volume,
+                    "solo": input.solo,
+                })
+            })
+            .collect();
+        let overlays: Vec<_> = switcher
+            .overlays
+            .iter()
+            .map(|overlay| {
+                serde_json::json!({ "assigned": overlay.assigned.is_some(), "on": overlay.on })
+            })
+            .collect();
         let snapshot = serde_json::json!({
-            "inputs": inputs, "program": switcher.output, "preview": switcher.preview,
-            "overlays": overlays, "recording": switcher.rec.is_some(),
+            "inputs": inputs,
+            "program": switcher.output,
+            "preview": switcher.preview,
+            "overlays": overlays,
+            "recording": switcher.rec.is_some(),
             "streaming": switcher.stream_active.contains(&true),
+            "external": switcher.external_active(),
+            "ftb": switcher.ftb_on,
+            "master_on": switcher.master_on,
+            "master_volume": switcher.master_volume,
             "stats": stats.to_json(),
         })
         .to_string();
@@ -466,6 +863,7 @@ fn request(
     tx: &mpsc::SyncSender<String>,
     strokes: &mpsc::SyncSender<StrokeMessage>,
     snapshot: &Mutex<String>,
+    cfg: &WebConfig,
 ) -> std::io::Result<()> {
     const MAX_HEADERS: usize = 16_384;
     const MAX_REQUEST: u64 = MAX_HEADERS as u64 + 65_536;
@@ -485,9 +883,12 @@ fn request(
         );
     }
     let request_line = line.trim().to_owned();
-    let mut host = false;
+    let mut host = cfg.lan;
     let mut authorized = false;
+    let mut pw_ok = cfg.password.is_empty();
     let mut size = None;
+    let local_127 = format!("127.0.0.1:{}", cfg.port);
+    let local_name = format!("localhost:{}", cfg.port);
     loop {
         line.clear();
         let read = input.read_line(&mut line)?;
@@ -509,10 +910,14 @@ fn request(
         }
         if let Some((header, value)) = line.split_once(':') {
             if header.eq_ignore_ascii_case("Host") {
-                host = value.trim() == WEB_ADDRESS;
+                let v = value.trim();
+                host = cfg.lan || v == local_127 || v.eq_ignore_ascii_case(&local_name);
             }
             if header.eq_ignore_ascii_case("X-LiveMix-Control") {
                 authorized = value.trim() == "1";
+            }
+            if header.eq_ignore_ascii_case("X-LiveMix-Password") && !cfg.password.is_empty() {
+                pw_ok = value.trim() == cfg.password;
             }
             if header.eq_ignore_ascii_case("Content-Length") {
                 size = value.trim().parse::<usize>().ok();
@@ -520,11 +925,19 @@ fn request(
         }
     }
     if host && request_line.starts_with("GET /state HTTP/1.") {
+        drop(input);
+        if !pw_ok {
+            return response(
+                &mut socket,
+                "401 Unauthorized",
+                "text/plain",
+                "Unauthorized",
+            );
+        }
         let snapshot = snapshot
             .lock()
             .unwrap_or_else(|error| error.into_inner())
             .clone();
-        drop(input);
         return response(&mut socket, "200 OK", "application/json", &snapshot);
     }
     let (status, mime, body) = if host && request_line.starts_with("GET / HTTP/1.") {
@@ -535,6 +948,14 @@ fn request(
     {
         ("200 OK", "text/html", TELESTRATOR_PAGE)
     } else if host && authorized && request_line.starts_with("POST /command HTTP/1.") {
+        if !pw_ok {
+            return response(
+                &mut socket,
+                "401 Unauthorized",
+                "text/plain",
+                "Unauthorized",
+            );
+        }
         let Some(size) = size.filter(|size| (1..=256).contains(size)) else {
             return response(
                 &mut socket,
@@ -546,7 +967,10 @@ fn request(
         let mut bytes = vec![0; size];
         input.read_exact(&mut bytes)?;
         match String::from_utf8(bytes) {
-            Ok(command) if parse(&command).is_ok_and(|steps| steps.len() == 1) => {
+            Ok(command)
+                if parse(&command).is_ok_and(|steps| steps.len() == 1)
+                    || is_web_action(&command) =>
+            {
                 if tx.try_send(command).is_ok() {
                     ("202 Accepted", "text/plain", "Command queued")
                 } else {
@@ -560,6 +984,14 @@ fn request(
             _ => ("400 Bad Request", "text/plain", "Invalid command"),
         }
     } else if host && authorized && request_line.starts_with("POST /telestrator/stroke HTTP/1.") {
+        if !pw_ok {
+            return response(
+                &mut socket,
+                "401 Unauthorized",
+                "text/plain",
+                "Unauthorized",
+            );
+        }
         let Some(size) = size.filter(|size| (2..=65_536).contains(size)) else {
             return response(
                 &mut socket,
@@ -594,6 +1026,116 @@ fn response(socket: &mut TcpStream, status: &str, mime: &str, body: &str) -> std
     write!(socket, "HTTP/1.1 {status}\r\nContent-Type: {mime}; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())
 }
 
+pub fn is_web_action(command: &str) -> bool {
+    let parts: Vec<&str> = command.split_whitespace().collect();
+    match parts.as_slice() {
+        [op] => matches!(
+            op.to_ascii_lowercase().as_str(),
+            "ftb"
+                | "masteraudioon"
+                | "masteraudiooff"
+                | "startrecording"
+                | "stoprecording"
+                | "startstreaming"
+                | "stopstreaming"
+                | "startexternal"
+                | "stopexternal"
+                | "snapshot"
+        ),
+        [op, n] => match op.to_ascii_lowercase().as_str() {
+            "activeinput" | "audioon" | "audiooff" => n.parse::<usize>().is_ok_and(|v| v > 0),
+            "setmastervolume" => n.parse::<f32>().is_ok_and(|v| (0.0..=100.0).contains(&v)),
+            _ => false,
+        },
+        [op, n, v] => {
+            op.eq_ignore_ascii_case("setvolume")
+                && n.parse::<usize>().is_ok_and(|i| i > 0)
+                && v.parse::<f32>().is_ok_and(|x| (0.0..=100.0).contains(&x))
+        }
+        _ => false,
+    }
+}
+
+pub fn execute_web_action(s: &mut Switcher, command: &str, now_secs: f64) {
+    let parts: Vec<&str> = command.split_whitespace().collect();
+    match parts.as_slice() {
+        [op] => match op.to_ascii_lowercase().as_str() {
+            "ftb" => s.ftb_on = !s.ftb_on,
+            "masteraudioon" => s.master_on = true,
+            "masteraudiooff" => s.master_on = false,
+            "startrecording" => {
+                if s.rec.is_none() {
+                    s.rec = Some(now_secs);
+                }
+            }
+            "stoprecording" => s.rec = None,
+            "startstreaming" => {
+                for (active, dest) in s.stream_active.iter_mut().zip(&s.cfg.streams) {
+                    *active = dest.enabled && !dest.url.trim().is_empty();
+                }
+            }
+            "stopstreaming" => s.stream_active.fill(false),
+            "startexternal" => {
+                if !s.external_active() {
+                    s.toggle_external_route(0);
+                }
+            }
+            "stopexternal" => {
+                if s.external_active() {
+                    s.toggle_external_route(0);
+                }
+            }
+            "snapshot" => s.snapshot_req = true,
+            _ => {}
+        },
+        [op, n] => match op.to_ascii_lowercase().as_str() {
+            "activeinput" => {
+                if let Ok(num) = n.parse::<usize>() {
+                    let _ = s.perform_action(&format!("ActiveInput {num}"), now_secs);
+                }
+            }
+            "audioon" => {
+                if let Some(inp) = n
+                    .parse::<usize>()
+                    .ok()
+                    .and_then(|i| i.checked_sub(1))
+                    .and_then(|i| s.inputs.get_mut(i))
+                {
+                    inp.audio_on = true;
+                }
+            }
+            "audiooff" => {
+                if let Some(inp) = n
+                    .parse::<usize>()
+                    .ok()
+                    .and_then(|i| i.checked_sub(1))
+                    .and_then(|i| s.inputs.get_mut(i))
+                {
+                    inp.audio_on = false;
+                }
+            }
+            "setmastervolume" => {
+                if let Ok(v) = n.parse::<f32>() {
+                    s.master_volume = v.clamp(0.0, 100.0);
+                }
+            }
+            _ => {}
+        },
+        [op, n, v] if op.eq_ignore_ascii_case("setvolume") => {
+            if let (Some(inp), Ok(vol)) = (
+                n.parse::<usize>()
+                    .ok()
+                    .and_then(|i| i.checked_sub(1))
+                    .and_then(|i| s.inputs.get_mut(i)),
+                v.parse::<f32>(),
+            ) {
+                inp.volume = vol.clamp(0.0, 100.0);
+            }
+        }
+        _ => {}
+    }
+}
+
 #[test]
 fn program_trigger_waits_without_blocking_the_switcher() {
     use crate::model::{Input, Kind};
@@ -624,6 +1166,7 @@ fn web_controller_accepts_a_local_command() {
             &send,
             &stroke_send,
             &Mutex::new("{}".into()),
+            &WebConfig::default(),
         )
         .unwrap()
     });
@@ -652,6 +1195,7 @@ fn web_state_requires_the_local_host() {
                 &send,
                 &strokes,
                 &Mutex::new(r#"{"program":3}"#.into()),
+                &WebConfig::default(),
             )
             .unwrap();
         });
@@ -669,6 +1213,38 @@ fn web_state_requires_the_local_host() {
 }
 
 #[test]
+fn web_controller_enforces_password_when_set() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let cfg = WebConfig {
+        port: 8088,
+        lan: false,
+        password: "secret".into(),
+    };
+    let worker = std::thread::spawn(move || {
+        let (send, _receive) = mpsc::sync_channel(1);
+        let (strokes, _receive_strokes) = mpsc::sync_channel(1);
+        request(
+            listener.accept().unwrap().0,
+            &send,
+            &strokes,
+            &Mutex::new(r#"{"ok":true}"#.into()),
+            &cfg,
+        )
+        .unwrap();
+    });
+    let mut client = TcpStream::connect(address).unwrap();
+    client
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+    write!(client, "GET /state HTTP/1.1\r\nHost: {WEB_ADDRESS}\r\n\r\n").unwrap();
+    let mut reply = String::new();
+    client.read_to_string(&mut reply).unwrap();
+    assert!(reply.starts_with("HTTP/1.1 401"), "{reply}");
+    worker.join().unwrap();
+}
+
+#[test]
 fn web_telestrator_accepts_a_stroke_larger_than_16_kib() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
@@ -680,6 +1256,7 @@ fn web_telestrator_accepts_a_stroke_larger_than_16_kib() {
             &send,
             &stroke_send,
             &Mutex::new("{}".into()),
+            &WebConfig::default(),
         )
         .unwrap()
     });

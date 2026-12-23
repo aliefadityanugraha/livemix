@@ -208,17 +208,44 @@ pub(crate) fn setup_windows(ctx: &egui::Context, s: &mut Switcher) {
                 ui.spacing_mut().item_spacing = Vec2::splat(8.0);
                 ui.horizontal(|ui| {
                     for slot in 0..stream::COUNT {
-                        ui.selectable_value(
-                            &mut s.stream_slot,
-                            slot,
-                            format!("Stream {}", slot + 1),
-                        );
+                        let d = &s.cfg.streams[slot];
+                        let live = s.stream_active[slot];
+                        let ready = d.enabled && !d.url.trim().is_empty();
+                        let label = if live {
+                            format!("● Stream {}", slot + 1)
+                        } else if ready {
+                            format!("✓ Stream {}", slot + 1)
+                        } else if !d.enabled {
+                            format!("○ Stream {}", slot + 1)
+                        } else {
+                            format!("Stream {}", slot + 1)
+                        };
+                        ui.selectable_value(&mut s.stream_slot, slot, label)
+                            .on_hover_cursor(egui::CursorIcon::PointingHand);
                     }
                 });
                 let index = s.stream_slot;
                 let active = &mut s.stream_active[index];
                 let destination = &mut s.cfg.streams[index];
                 let mut open_vertical_editor = false;
+                ui.horizontal(|ui| {
+                    ui.add_enabled_ui(!*active, |ui| {
+                        changed |= setting_toggle(
+                            ui,
+                            &mut destination.enabled,
+                            "Enable this stream when clicking Stream",
+                        )
+                        .changed();
+                    });
+                    if !destination.enabled {
+                        ui.label(
+                            RichText::new(tr(ui, "(Saved, skipped when going live)"))
+                                .size(11.0)
+                                .color(TEXT_DIM),
+                        );
+                    }
+                });
+                ui.separator();
                 ui.add_enabled_ui(!*active, |ui| {
                     egui::Grid::new("stream-setup")
                         .num_columns(2)
@@ -2038,13 +2065,29 @@ fn vertical_layout_window(ctx: &egui::Context, s: &mut Switcher, changed: &mut b
                         ui.painter().rect_stroke(icon_r, 4.0, Stroke::new(1.0_f32, accent), egui::StrokeKind::Inside);
                         ui.painter().rect_stroke(icon_r.shrink2(Vec2::new(6.0, 3.0)), 1.0, Stroke::new(1.2_f32, accent), egui::StrokeKind::Inside);
                         ui.label(RichText::new(tr(ui, "Output Canvas")).strong().size(11.5).color(text_fg));
-                        egui::Frame::new()
-                            .fill(panel)
-                            .stroke(Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(0x10, 0xb9, 0x81, 95)))
-                            .corner_radius(4.0)
-                            .inner_margin(egui::Margin::symmetric(6, 2))
-                            .show(ui, |ui| {
-                                ui.label(RichText::new("1080 × 1920").monospace().size(11.0).color(green));
+                        let (cur_w, cur_h) = s.cfg.vertical_layout.dims();
+                        egui::ComboBox::from_id_salt("vl-res-preset")
+                            .width(104.0)
+                            .selected_text(
+                                RichText::new(format!("{cur_w} × {cur_h}"))
+                                    .monospace()
+                                    .size(11.0)
+                                    .color(green),
+                            )
+                            .show_ui(ui, |ui| {
+                                for (idx, (vw, vh)) in VERTICAL_SIZES.iter().enumerate() {
+                                    if ui
+                                        .selectable_value(
+                                            &mut s.cfg.vertical_layout.res_preset,
+                                            idx as u8,
+                                            format!("{vw} × {vh}"),
+                                        )
+                                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                        .changed()
+                                    {
+                                        *changed = true;
+                                    }
+                                }
                             });
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             let platforms = ["TikTok Live", "IG Reels", "YT Shorts"];
@@ -2335,6 +2378,9 @@ fn vertical_layout_window(ctx: &egui::Context, s: &mut Switcher, changed: &mut b
                             // Interactive Overlay Handles + Drag/Resize on Canvas
                             let mut snap_x = false;
                             let mut snap_y = false;
+                            let (vl_w_u, vl_h_u) = s.cfg.vertical_layout.dims();
+                            let vl_w = vl_w_u as f32;
+                            let vl_h = vl_h_u as f32;
                             for idx in 0..2 {
                                 let ov = &mut s.cfg.vertical_layout.overlays[idx];
                                 if !vl_has_source(ov.input, &sources) || ov.opacity <= 0.0 {
@@ -2387,12 +2433,12 @@ fn vertical_layout_window(ctx: &egui::Context, s: &mut Switcher, changed: &mut b
                                         let d = r_resp.drag_delta();
                                         let lock = st.lock_aspect || ui.input(|i| i.modifiers.shift);
                                         if lock && ov.h > 0.001 {
-                                            let aspect_px = (ov.w * 1080.0) / (ov.h * 1920.0);
+                                            let aspect_px = (ov.w * vl_w) / (ov.h * vl_h);
                                             let mut new_w = (ov.w + d.x / stage.width()).clamp(0.08, 1.0 - ov.x);
-                                            let mut new_h = (new_w * 1080.0) / (aspect_px * 1920.0);
+                                            let mut new_h = (new_w * vl_w) / (aspect_px * vl_h);
                                             if ov.y + new_h > 1.0 {
                                                 new_h = 1.0 - ov.y;
-                                                new_w = (new_h * 1920.0 * aspect_px) / 1080.0;
+                                                new_w = (new_h * vl_h * aspect_px) / vl_w;
                                             }
                                             if new_h >= 0.05 && new_w >= 0.08 {
                                                 ov.w = new_w.clamp(0.08, 1.0 - ov.x);
@@ -2526,6 +2572,7 @@ fn vertical_layout_window(ctx: &egui::Context, s: &mut Switcher, changed: &mut b
                             }
                         } else {
                             // Overlay 1 / 2 Inspector
+                            let (vl_w_u, vl_h_u) = vl.dims();
                             let ov = &mut vl.overlays[st.selected - 1];
                             let ov_label = ov.input
                                 .and_then(|id| sources.iter().find(|(sid, _)| *sid == id).map(|(_, n)| n.clone()))
@@ -2539,37 +2586,43 @@ fn vertical_layout_window(ctx: &egui::Context, s: &mut Switcher, changed: &mut b
                                 }
                             });
                             ui.add_space(8.0);
+                            let vl_w = vl_w_u as f32;
+                            let vl_h = vl_h_u as f32;
+                            let max_x = (vl_w_u as i32 - 40).max(100);
+                            let max_y = (vl_h_u as i32 - 40).max(100);
+                            let min_w = (vl_w_u / 20).max(32) as i32;
+                            let min_h = (vl_h_u / 20).max(32) as i32;
                             egui::Grid::new("vl-px-grid").num_columns(2).spacing([8.0, 6.0]).show(ui, |ui| {
-                                let mut x_px = (ov.x * 1080.0).round() as i32;
-                                let mut y_px = (ov.y * 1920.0).round() as i32;
-                                let mut w_px = (ov.w * 1080.0).round() as i32;
-                                let mut h_px = (ov.h * 1920.0).round() as i32;
+                                let mut x_px = (ov.x * vl_w).round() as i32;
+                                let mut y_px = (ov.y * vl_h).round() as i32;
+                                let mut w_px = (ov.w * vl_w).round() as i32;
+                                let mut h_px = (ov.h * vl_h).round() as i32;
                                 ui.vertical(|ui| {
                                     ui.label(RichText::new("X (px)").size(10.0).color(text_dim));
-                                    if ui.add(egui::DragValue::new(&mut x_px).range(0..=1040).speed(4)).changed() {
-                                        ov.x = (x_px as f32 / 1080.0).clamp(0.0, 0.95);
+                                    if ui.add(egui::DragValue::new(&mut x_px).range(0..=max_x).speed(4)).changed() {
+                                        ov.x = (x_px as f32 / vl_w).clamp(0.0, 0.95);
                                         *changed = true;
                                     }
                                 });
                                 ui.vertical(|ui| {
                                     ui.label(RichText::new("Y (px)").size(10.0).color(text_dim));
-                                    if ui.add(egui::DragValue::new(&mut y_px).range(0..=1880).speed(4)).changed() {
-                                        ov.y = (y_px as f32 / 1920.0).clamp(0.0, 0.95);
+                                    if ui.add(egui::DragValue::new(&mut y_px).range(0..=max_y).speed(4)).changed() {
+                                        ov.y = (y_px as f32 / vl_h).clamp(0.0, 0.95);
                                         *changed = true;
                                     }
                                 });
                                 ui.end_row();
                                 ui.vertical(|ui| {
                                     ui.label(RichText::new("Width (px)").size(10.0).color(text_dim));
-                                    if ui.add(egui::DragValue::new(&mut w_px).range(54..=1080).speed(4)).changed() {
-                                        ov.w = (w_px as f32 / 1080.0).clamp(0.05, 1.0);
+                                    if ui.add(egui::DragValue::new(&mut w_px).range(min_w..=vl_w_u as i32).speed(4)).changed() {
+                                        ov.w = (w_px as f32 / vl_w).clamp(0.05, 1.0);
                                         *changed = true;
                                     }
                                 });
                                 ui.vertical(|ui| {
                                     ui.label(RichText::new("Height (px)").size(10.0).color(text_dim));
-                                    if ui.add(egui::DragValue::new(&mut h_px).range(54..=1920).speed(4)).changed() {
-                                        ov.h = (h_px as f32 / 1920.0).clamp(0.05, 1.0);
+                                    if ui.add(egui::DragValue::new(&mut h_px).range(min_h..=vl_h_u as i32).speed(4)).changed() {
+                                        ov.h = (h_px as f32 / vl_h).clamp(0.05, 1.0);
                                         *changed = true;
                                     }
                                 });

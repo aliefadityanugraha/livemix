@@ -1074,7 +1074,7 @@ pub fn set_output_fps(fps: f32) {
 
 /// Output sizes offered for the project (frmInput's list 640x480 … 1920x1080, plus the New
 /// Preset sizes 2560x1440, 3840x2160, 2276x1280 and 3412x1920 from ss::e @0x1c9128).
-pub const OUTPUT_SIZES: [(u32, u32); 11] = [
+pub const OUTPUT_SIZES: [(u32, u32); 15] = [
     (640, 480),
     (720, 480),
     (720, 576),
@@ -1086,7 +1086,13 @@ pub const OUTPUT_SIZES: [(u32, u32); 11] = [
     (3840, 2160),
     (2276, 1280),
     (3412, 1920),
+    (720, 1280),
+    (1080, 1920),
+    (1440, 2560),
+    (2160, 3840),
 ];
+/// Portrait (9:16) canvas resolution presets for the Custom Vertical Layout Editor.
+pub const VERTICAL_SIZES: [(u32, u32); 4] = [(720, 1280), (1080, 1920), (1440, 2560), (2160, 3840)];
 /// Resolutions of the New Preset window, in the original's order (ss::e 0x060046cf @0x1c9128:
 /// 720x480, 720x576, 1280x720, 1920x1080, 2560x1440, 3840x2160, 2276x1280, 3412x1920), as
 /// OUTPUT_SIZES indexes.
@@ -1627,6 +1633,8 @@ pub struct Switcher {
     pub decklink_status: [String; OUTPUT_COUNT],
     pub ndi_status: [String; OUTPUT_COUNT],
     pub omt_status: [String; OUTPUT_COUNT],
+    pub vcam_active: bool,
+    pub vcam_status: String,
     pub srt_active: [bool; OUTPUT_COUNT],
     pub srt_status: [String; OUTPUT_COUNT],
     pub srt_logs: [String; OUTPUT_COUNT],
@@ -2074,6 +2082,11 @@ pub struct Settings {
     /// External window source (config OutputsExternal, empty = Output): SRC_OUTPUT, SRC_PREVIEW,
     /// SRC_MV1 / SRC_MV2 (MultiView 1 / 2) or an input id + 1.
     pub outputs: [OutputRoute; OUTPUT_COUNT],
+    pub external_enabled: [bool; OUTPUT_COUNT],
+    pub vcam_enabled: bool,
+    pub web_port: u16,
+    pub web_lan: bool,
+    pub web_password: String,
     pub decklink_outputs: [DeckLinkRoute; OUTPUT_COUNT],
     pub ndi_outputs: [bool; OUTPUT_COUNT],
     pub omt_outputs: [bool; OUTPUT_COUNT],
@@ -2185,7 +2198,15 @@ pub struct VerticalLayout {
     pub rotate: u8,
     pub bg_color: [u8; 3],
     pub include_program_overlays: bool,
+    /// Index into `VERTICAL_SIZES` (default 1 = 1080×1920).
+    pub res_preset: u8,
     pub overlays: [VerticalOverlay; 2],
+}
+
+impl VerticalLayout {
+    pub fn dims(&self) -> (u32, u32) {
+        VERTICAL_SIZES[usize::from(self.res_preset).min(VERTICAL_SIZES.len() - 1)]
+    }
 }
 
 impl Default for VerticalLayout {
@@ -2197,6 +2218,7 @@ impl Default for VerticalLayout {
             rotate: 0,
             bg_color: [12, 14, 18],
             include_program_overlays: false,
+            res_preset: 1,
             overlays: [
                 VerticalOverlay {
                     input: None,
@@ -2267,6 +2289,11 @@ impl Default for Settings {
             start_external: false,
             start_maximised: true,
             outputs: [OutputRoute::default(); OUTPUT_COUNT],
+            external_enabled: [true, false, false, false, false, false, false, false],
+            vcam_enabled: true,
+            web_port: 8088,
+            web_lan: false,
+            web_password: String::new(),
             decklink_outputs: [DeckLinkRoute::default(); OUTPUT_COUNT],
             ndi_outputs: [false; OUTPUT_COUNT],
             omt_outputs: [false; OUTPUT_COUNT],
@@ -2571,6 +2598,17 @@ impl Switcher {
             format!("start_maximised={}", b(c.start_maximised)),
             format!("ext_source={}", c.outputs[0].source),
             format!("ndi_outputs={}", c.ndi_outputs.iter().map(|on| if *on { '1' } else { '0' }).collect::<String>()),
+            format!(
+                "external_enabled={}",
+                c.external_enabled
+                    .iter()
+                    .map(|on| if *on { '1' } else { '0' })
+                    .collect::<String>()
+            ),
+            format!("vcam_enabled={}", b(c.vcam_enabled)),
+            format!("web_port={}", c.web_port),
+            format!("web_lan={}", b(c.web_lan)),
+            format!("web_password={}", c.web_password),
             format!("omt_outputs={}", c.omt_outputs.iter().map(|on| if *on { '1' } else { '0' }).collect::<String>()),
             format!("omt_quality={}", serde_json::to_string(&c.omt_quality).unwrap_or_default()),
             format!("srt_outputs={}", serde_json::to_string(&c.srt_outputs).unwrap_or_default()),
@@ -2622,7 +2660,7 @@ impl Switcher {
                     "quality": d.quality, "source": d.source, "hardware": d.hardware, "hevc": d.hevc,
                     "direct": d.direct, "bitrate": d.bitrate, "source_audio": d.source_audio,
                     "vertical": d.vertical, "vertical_fit": d.vertical_fit, "crop_x": d.crop_x,
-                    "custom_vertical": d.custom_vertical})).collect())),
+                    "custom_vertical": d.custom_vertical, "enabled": d.enabled})).collect())),
             format!("vertical_layout={}", serde_json::json!({
                 "main_input": c.vertical_layout.main_input,
                 "fit_mode": c.vertical_layout.fit_mode,
@@ -2630,6 +2668,7 @@ impl Switcher {
                 "rotate": c.vertical_layout.rotate,
                 "bg_color": c.vertical_layout.bg_color,
                 "include_program_overlays": c.vertical_layout.include_program_overlays,
+                "res_preset": c.vertical_layout.res_preset,
                 "overlays": c.vertical_layout.overlays.iter().map(|o| serde_json::json!({
                     "input": o.input, "x": o.x, "y": o.y, "w": o.w, "h": o.h, "opacity": o.opacity
                 })).collect::<Vec<_>>(),
@@ -2782,6 +2821,17 @@ impl Switcher {
                         *enabled = value == b'1';
                     }
                 }
+                "external_enabled" => {
+                    for (enabled, ch) in c.external_enabled.iter_mut().zip(v.bytes()) {
+                        *enabled = ch == b'1';
+                    }
+                }
+                "vcam_enabled" => c.vcam_enabled = on,
+                "web_port" => {
+                    c.web_port = v.parse::<u16>().ok().filter(|p| *p >= 1024).unwrap_or(8088);
+                }
+                "web_lan" => c.web_lan = on,
+                "web_password" => c.web_password = v.to_string(),
                 "omt_outputs" => {
                     for (enabled, value) in c.omt_outputs.iter_mut().zip(v.bytes()) {
                         *enabled = value == b'1';
@@ -2947,6 +2997,7 @@ impl Switcher {
                                 .as_u64()
                                 .map(|value| value.clamp(1, 100) as u32);
                             destination.vertical = stream["vertical"].as_bool().unwrap_or(false);
+                            destination.enabled = stream["enabled"].as_bool().unwrap_or(true);
                             destination.vertical_fit =
                                 stream["vertical_fit"].as_u64().unwrap_or(0).min(1) as u8;
                             destination.crop_x =
@@ -2968,6 +3019,9 @@ impl Switcher {
                         c.vertical_layout.rotate = val["rotate"].as_u64().unwrap_or(0).min(3) as u8;
                         c.vertical_layout.include_program_overlays =
                             val["include_program_overlays"].as_bool().unwrap_or(false);
+                        c.vertical_layout.res_preset = (val["res_preset"].as_u64().unwrap_or(1)
+                            as u8)
+                            .min((VERTICAL_SIZES.len() - 1) as u8);
                         if let Some(bg) = val["bg_color"].as_array() {
                             if bg.len() == 3 {
                                 c.vertical_layout.bg_color = [
@@ -3226,6 +3280,8 @@ impl Switcher {
             decklink_status: Default::default(),
             ndi_status: Default::default(),
             omt_status: Default::default(),
+            vcam_active: false,
+            vcam_status: String::new(),
             srt_active: Default::default(),
             srt_status: Default::default(),
             srt_logs: Default::default(),
@@ -5014,14 +5070,51 @@ impl Switcher {
     }
 
     pub fn external_active(&self) -> bool {
-        self.external.iter().any(|window| window.open) || self.decklink_active.contains(&true)
+        self.external.iter().any(|window| window.open)
+            || self.decklink_active.contains(&true)
+            || self.vcam_active
     }
 
     pub fn toggle_external_route(&mut self, channel: usize) {
-        if self.cfg.decklink_outputs[channel].device.is_some() {
-            self.decklink_active[channel] = !self.decklink_active[channel];
-        } else {
-            self.toggle_external(channel);
+        if channel != 0 {
+            if self.cfg.decklink_outputs[channel].device.is_some() {
+                self.decklink_active[channel] = !self.decklink_active[channel];
+            } else {
+                self.toggle_external(channel);
+            }
+            return;
+        }
+        if self.external_active() {
+            for win in &mut self.external {
+                win.open = false;
+                win.fullscreen = false;
+            }
+            self.decklink_active.fill(false);
+            self.vcam_active = false;
+            self.vcam_status.clear();
+            return;
+        }
+        let mut started_any = false;
+        for ch in 0..4 {
+            if !self.cfg.external_enabled[ch] {
+                continue;
+            }
+            started_any = true;
+            if self.cfg.decklink_outputs[ch].device.is_some() {
+                self.decklink_active[ch] = true;
+            } else {
+                self.external[ch].open = true;
+                self.external[ch].fullscreen = false;
+            }
+        }
+        if cfg!(windows) && self.cfg.vcam_enabled {
+            self.vcam_active = true;
+            started_any = true;
+        }
+        if !started_any {
+            self.alert(
+                "No External outputs or Virtual Camera are enabled. Enable at least one in Settings → Outputs.",
+            );
         }
     }
 
