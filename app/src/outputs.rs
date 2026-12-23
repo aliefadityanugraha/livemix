@@ -70,7 +70,8 @@ impl App {
         let selected_camera = self.s.inputs.iter().any(|i| matches!(i.kind, Kind::Device { .. }) && !self.s.mc_off.contains(&i.id));
         if self.s.multicorder.is_some() && !selected_camera && !self.s.cfg.mc_outputs.contains(&true) {
             self.s.multicorder = None;
-            self.s.notice("Select a camera or an output in MultiCorder");
+            self.s.mc_setup = true;
+            self.s.alert("MultiCorder has no cameras or outputs selected. Choose at least one source.");
         }
         let split = f64::from(self.s.cfg.mc_split_min) * 60.0;
         for channel in 0..OUTPUT_COUNT {
@@ -181,7 +182,7 @@ impl App {
                 if let Some(error) = sink.error() {
                     self.s.decklink_status[channel] = error.clone();
                     self.s.decklink_active[channel] = false;
-                    self.s.notice(&format!("DeckLink Output {}: {error}", channel + 1));
+                    self.s.alert(&format!("DeckLink Output {}: {error}", channel + 1));
                 } else {
                     self.s.decklink_status[channel] = if sink.frames() > 0 {
                         if wanted.is_some_and(|config| config.key_fill) { "Sending DeckLink Key + Fill".into() }
@@ -198,12 +199,14 @@ impl App {
 
     pub(crate) fn update_network_outputs(&mut self) {
         let offscreen_error = self.program.lock().unwrap().error.clone();
+        let mut pending_alerts: Vec<String> = Vec::new();
         for (channel, slot) in self.ndi_outputs.iter_mut().enumerate() {
             let active = &mut self.s.cfg.ndi_outputs[channel];
             let status = &mut self.s.ndi_status[channel];
             if let Some(error) = offscreen_error.as_ref().filter(|_| *active) {
                 *status = format!("NDI requires offscreen video: {error}");
                 *active = false;
+                pending_alerts.push(format!("NDI Output {}: {status}", channel + 1));
             }
             let fps = self.record_format.1;
             if slot.as_ref().is_some_and(|(rate, _)| !*active || *rate != fps) {
@@ -214,8 +217,11 @@ impl App {
                     (fps, ndi::Sender::start(format!("LiveMix Output {}", channel + 1), fps))
                 });
                 let (message, failed) = sender.status();
-                *status = message;
-                if failed { *active = false; }
+                *status = message.clone();
+                if failed {
+                    *active = false;
+                    pending_alerts.push(format!("NDI Output {}: {message}", channel + 1));
+                }
             } else if status.starts_with("Sending") || status.starts_with("Starting") || status.starts_with("Waiting") {
                 status.clear();
             }
@@ -227,6 +233,7 @@ impl App {
             if let Some(error) = offscreen_error.as_ref().filter(|_| *active) {
                 *status = format!("OMT requires offscreen video: {error}");
                 *active = false;
+                pending_alerts.push(format!("OMT Output {}: {status}", channel + 1));
             }
             if slot.as_ref().is_some_and(|(previous, _)| !*active || *previous != config) {
                 slot.take().unwrap().1.stop();
@@ -236,8 +243,11 @@ impl App {
                     (config, omt::Sender::start(format!("LiveMix Output {}", channel + 1), config.0, config.1))
                 });
                 let (message, failed) = sender.status();
-                *status = message;
-                if failed { *active = false; }
+                *status = message.clone();
+                if failed {
+                    *active = false;
+                    pending_alerts.push(format!("OMT Output {}: {message}", channel + 1));
+                }
             }
         }
         let now = std::time::Instant::now();
@@ -248,6 +258,7 @@ impl App {
             if let Some(error) = offscreen_error.as_ref().filter(|_| *active) {
                 *status = format!("SRT requires offscreen video: {error}");
                 *active = false;
+                pending_alerts.push(format!("SRT Output {}: {status}", channel + 1));
             }
             if slot.as_ref().is_some_and(|(format, _)| !*active || *format != self.record_format) {
                 let (_, output) = slot.take().unwrap();
@@ -266,16 +277,27 @@ impl App {
                 if retry.attempts() == 0 { self.s.srt_logs[channel].clear(); }
                 match stream::Output::start_srt(&self.s.cfg.srt_outputs[channel], size, fps) {
                     Ok(output) => { *slot = Some((self.record_format, output)); retry.connected(now); }
-                    Err(error) => { *status = error; *active = false; }
+                    Err(error) => {
+                        *status = error.clone();
+                        *active = false;
+                        pending_alerts.push(format!("SRT Output {}: {error}", channel + 1));
+                    }
                 }
             }
             if let Some((_, output)) = slot.as_ref() {
                 let (message, failed) = output.status();
-                *status = message;
-                if self.s.srt_setup == Some(channel) || failed { self.s.srt_logs[channel] = output.diagnostics(); }
+                let log = (self.s.srt_setup == Some(channel) || failed).then(|| output.diagnostics());
+                *status = message.clone();
+                if let Some(log) = &log { self.s.srt_logs[channel].clone_from(log); }
                 if failed {
                     let wait = retry.failed(now);
                     *status = reconnect::waiting_text(wait, retry.attempts());
+                    pending_alerts.push(friendly_stream_failure(
+                        &format!("SRT Output {}", channel + 1),
+                        &message,
+                        log.as_deref(),
+                        retry.attempts(),
+                    ));
                     if let Some((_, output)) = slot.take() { output.stop(); }
                 }
             }
@@ -290,8 +312,9 @@ impl App {
             let error = offscreen_error.as_ref().map(|error| format!("Streaming requires offscreen video: {error}"))
                 .or_else(|| stream::publish_url(destination).err());
             if let Some(error) = error {
-                *status = error;
+                *status = error.clone();
                 self.s.stream_active[index] = false;
+                pending_alerts.push(format!("Stream {}: {error}", index + 1));
                 continue;
             }
             let leader = groups.iter().position(|group| group.first().is_some_and(|(_, first)| {
@@ -312,8 +335,13 @@ impl App {
                 for (index, _) in previous { self.s.stream_logs[index].clone_from(&log); }
                 output.stop();
                 retry.reset();
+                self.stream_drop_alert[slot_index] = (0, None);
             }
-            if group.is_empty() { retry.reset(); continue; }
+            if group.is_empty() {
+                retry.reset();
+                self.stream_drop_alert[slot_index] = (0, None);
+                continue;
+            }
             if slot.is_none() {
                 // A stream that lost its connection goes back on air by itself, after a pause that
                 // grows from 2 to 10 seconds, until the operator stops it.
@@ -332,10 +360,12 @@ impl App {
                 match stream::Output::start_group(&destinations, size, fps) {
                     Ok(output) => { *slot = Some((self.record_format, group.clone(), output)); retry.connected(now); }
                     Err(error) => {
+                        let first_idx = group.first().map(|(i, _)| *i + 1).unwrap_or(1);
                         for (index, _) in group {
                             self.s.stream_status[index] = error.clone();
                             self.s.stream_active[index] = false;
                         }
+                        pending_alerts.push(format!("Stream {first_idx}: {error}"));
                         continue;
                     }
                 }
@@ -344,6 +374,7 @@ impl App {
                 let (message, failed) = output.status();
                 let log = (self.s.stream_setup || failed).then(|| output.diagnostics());
                 let group_size = group.len();
+                let first_idx = group.first().map(|(i, _)| *i + 1).unwrap_or(1);
                 let wait = failed.then(|| retry.failed(now));
                 for (index, _) in group {
                     self.s.stream_status[index] = if let Some(wait) = wait {
@@ -354,9 +385,95 @@ impl App {
                     if let Some(log) = &log { self.s.stream_logs[index].clone_from(log); }
                 }
                 if failed {
+                    self.stream_drop_alert[slot_index] = (0, None);
+                    pending_alerts.push(friendly_stream_failure(
+                        &format!("Stream {first_idx}"),
+                        &message,
+                        log.as_deref(),
+                        retry.attempts(),
+                    ));
                     if let Some((_, _, output)) = slot.take() { output.stop(); }
+                } else {
+                    let drops = output.dropped();
+                    let (last_drops, last_at) = self.stream_drop_alert[slot_index];
+                    let delta = drops.saturating_sub(last_drops);
+                    let cooled_down = last_at.is_none_or(|prev| now.duration_since(prev).as_secs() >= 20);
+                    if delta >= 15 && cooled_down {
+                        self.stream_drop_alert[slot_index] = (drops, Some(now));
+                        let cause = if message.contains("speed") {
+                            "encoding or upload is falling behind"
+                        } else {
+                            "check your internet connection or lower the bitrate"
+                        };
+                        pending_alerts.push(format!(
+                            "Stream {first_idx}: {delta} frames dropped (total: {drops}) — {cause}."
+                        ));
+                    }
                 }
             }
         }
+        for alert in pending_alerts {
+            self.s.alert(&alert);
+        }
+    }
+}
+
+fn friendly_stream_failure(label: &str, status: &str, log: Option<&str>, attempts: u32) -> String {
+    let stderr_line = log
+        .into_iter()
+        .flat_map(str::lines)
+        .filter_map(|line| line.strip_prefix("FFmpeg:"))
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .next_back();
+    let lower = stderr_line.unwrap_or(status).to_ascii_lowercase();
+    let attempt_note = if attempts > 1 {
+        format!(" Reconnecting (attempt {attempts}).")
+    } else {
+        " Retrying automatically.".into()
+    };
+    let rejected = ["refused", "rejected", "403", "401", "forbidden", "unauthorized", "invalid argument", "server returned", "handshake", "stream key", "not authorized"]
+        .iter()
+        .any(|needle| lower.contains(needle));
+    if rejected {
+        return format!("{label}: Server rejected the connection. Check your Stream URL and Stream Key.{attempt_note}");
+    }
+    let network = ["timed out", "timeout", "broken pipe", "reset by peer", "unreachable", "failed to resolve", "name or service", "i/o error", "connection closed", "end of file"]
+        .iter()
+        .any(|needle| lower.contains(needle));
+    if network {
+        return format!("{label}: Connection lost. Check your internet connection or lower the bitrate.{attempt_note}");
+    }
+    let detail = status.trim();
+    if detail.is_empty() {
+        format!("{label}: Stream disconnected.{attempt_note}")
+    } else {
+        format!("{label}: {detail}{attempt_note}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::friendly_stream_failure;
+
+    #[test]
+    fn friendly_stream_failure_classifies_handshake_and_network_errors() {
+        let auth = friendly_stream_failure(
+            "Stream 1",
+            "Stream disconnected.",
+            Some("FFmpeg: rtmp://a.rtmp.youtube.com/live2: Server returned 403 Forbidden"),
+            1,
+        );
+        assert!(auth.contains("Server rejected the connection"));
+        assert!(auth.contains("Stream Key"));
+
+        let net = friendly_stream_failure(
+            "Stream 1",
+            "Stream disconnected.",
+            Some("FFmpeg: av_interleaved_write_frame(): Broken pipe"),
+            3,
+        );
+        assert!(net.contains("Connection lost"));
+        assert!(net.contains("attempt 3"));
     }
 }

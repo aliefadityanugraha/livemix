@@ -460,6 +460,7 @@ struct App {
     stream_outputs: [Option<StreamGroup>; stream::COUNT],
     /// When a stream or SRT output that lost its connection may be started again.
     stream_retry: [reconnect::Retry; stream::COUNT],
+    stream_drop_alert: [(u64, Option<Instant>); stream::COUNT],
     srt_retry: [reconnect::Retry; OUTPUT_COUNT],
     network_scan: Option<std::sync::mpsc::Receiver<[Result<Vec<String>, String>; 2]>>,
     network_thumbnail: Option<NetworkThumbnail>,

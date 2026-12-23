@@ -318,6 +318,7 @@ impl App {
             srt_outputs: Default::default(),
             stream_outputs: Default::default(),
             stream_retry: Default::default(),
+            stream_drop_alert: Default::default(),
             srt_retry: Default::default(),
             network_scan: None,
             network_thumbnail: None,

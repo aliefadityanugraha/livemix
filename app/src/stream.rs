@@ -89,6 +89,10 @@ struct FrameBuffer {
     closed: bool,
 }
 
+fn lock_unpoisoned<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 struct State {
     status: String,
     child: Option<Child>,
@@ -120,18 +124,18 @@ fn redact(line: &str, secrets: &[String]) -> String {
 pub(crate) fn publish_url(dest: &Destination) -> Result<String, String> {
     let url = dest.url.trim();
     let (_, host) = url.split_once("://").filter(|(scheme, _)| matches!(*scheme, "rtmp" | "rtmps" | "srt"))
-        .ok_or("Enter an rtmp://, rtmps:// or srt:// server URL")?;
+        .ok_or("Enter a valid server URL starting with rtmp://, rtmps://, or srt:// (example: rtmp://a.rtmp.youtube.com/live2)")?;
     let key = dest.key.trim();
     let endpoint = host.split(['/', '?']).next().unwrap_or("");
     if endpoint.is_empty() || url.chars().any(char::is_whitespace)
         || (!dest.is_srt() && key.chars().any(char::is_whitespace))
     {
-        return Err("The destination URL or stream key is invalid".into());
+        return Err("The Stream URL or Stream Key is invalid. Check for typos or extra spaces.".into());
     }
     if dest.is_srt() {
         if endpoint.rsplit_once(':').is_none_or(|(address, port)| {
             address.is_empty() || port.parse::<u16>().ok().is_none_or(|port| port == 0)
-        }) { return Err("Enter an SRT host and port".into()); }
+        }) { return Err("SRT URL must include a host and port (example: srt://127.0.0.1:9000).".into()); }
         return Ok(url.into());
     }
     Ok(if key.is_empty() { url.into() } else { format!("{}/{}", url.trim_end_matches('/'), key) })
@@ -352,9 +356,9 @@ impl Output {
         }
         let (muxer, url) = if dest.is_srt() {
             if urls.len() != 1 { return Err("Each SRT stream uses its own encoder".into()); }
-            ("mpegts", urls.into_iter().next().unwrap())
+            ("mpegts", urls.into_iter().next().ok_or("Missing SRT destination URL")?)
         } else if urls.len() == 1 {
-            ("flv", urls.into_iter().next().unwrap())
+            ("flv", urls.into_iter().next().ok_or("Missing RTMP destination URL")?)
         } else {
             let slaves = urls.iter().map(|url| {
                 let escaped = url.replace('\\', "\\\\").replace('\'', "\\'").replace('|', "\\|");
@@ -390,7 +394,7 @@ impl Output {
         let worker_dropped = Arc::clone(&dropped);
         std::thread::spawn(move || {
             let result = run(&worker, &worker_queue, &worker_dropped, &encoding, size, fps);
-            let mut state = worker.lock().unwrap();
+            let mut state = lock_unpoisoned(&worker);
             if let Some(mut child) = state.child.take() {
                 let _ = child.kill();
                 let _ = child.wait();
@@ -407,7 +411,7 @@ impl Output {
 
     pub fn submit_audio(&self, frame: NetworkFrame, audio: crate::audio::Packet, captured: std::time::Instant) {
         let (lock, cvar) = &*self.queue;
-        let mut buf = lock.lock().unwrap();
+        let mut buf = lock_unpoisoned(lock);
         if buf.closed {
             return;
         }
@@ -433,22 +437,22 @@ impl Output {
     pub fn dropped(&self) -> u64 { self.dropped.load(std::sync::atomic::Ordering::Relaxed) }
 
     pub fn status(&self) -> (String, bool) {
-        let state = self.state.lock().unwrap();
+        let state = lock_unpoisoned(&self.state);
         (state.status.clone(), state.failed)
     }
 
     pub fn diagnostics(&self) -> String {
-        self.state.lock().unwrap().log.iter().cloned().collect::<Vec<_>>().join("\n")
+        lock_unpoisoned(&self.state).log.iter().cloned().collect::<Vec<_>>().join("\n")
     }
 
     pub fn stop(&self) {
         {
             let (lock, cvar) = &*self.queue;
-            let mut buf = lock.lock().unwrap();
+            let mut buf = lock_unpoisoned(lock);
             buf.closed = true;
             cvar.notify_all();
         }
-        let mut state = self.state.lock().unwrap();
+        let mut state = lock_unpoisoned(&self.state);
         state.stop = true;
         if let Some(child) = &mut state.child {
             let _ = child.kill();
@@ -490,6 +494,34 @@ fn apply_encoder_tuning(cmd: &mut Command, encoder: &str, cpu: &str, srt: bool, 
     cmd.args(["-fps_mode", "cfr"]);
 }
 
+/// Builds the video filter for an already-BT.709 limited-range NV12 input from the GPU shader,
+/// skipping redundant RGB->YUV conversion in FFmpeg.
+fn nv12_bt709_filter(size: Option<(u32, u32)>, letterbox: bool, vertical: bool, vertical_fit: u8, crop_x: i8) -> String {
+    if vertical {
+        if let Some((width, height)) = size {
+            if vertical_fit != 0 {
+                return format!(
+                    "scale={width}:{height}:force_original_aspect_ratio=decrease:force_divisible_by=2,\
+                    pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,\
+                    setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv"
+                );
+            }
+            let pos = (f32::from(crop_x.clamp(-100, 100)) + 100.0) / 200.0;
+            return format!(
+                "crop=w='min(iw,trunc(ih*{width}/{height}/2)*2)':h='min(ih,trunc(iw*{height}/{width}/2)*2)':x='(iw-ow)*{pos:.3}':y='(ih-oh)/2',\
+                scale={width}:{height},setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv"
+            );
+        }
+    }
+    let scale = match size {
+        Some((width, height)) if letterbox =>
+            format!("scale={width}:{height}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,"),
+        Some((width, height)) => format!("scale={width}:{height},"),
+        None => String::new(),
+    };
+    format!("{scale}format=yuv420p,setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv")
+}
+
 fn run(state: &Arc<Mutex<State>>, queue: &Arc<(Mutex<FrameBuffer>, Condvar)>,
     dropped: &Arc<std::sync::atomic::AtomicU64>, encoding: &Encoding,
     [w, h]: [u32; 2], fps: f64) -> Result<(), String>
@@ -497,6 +529,25 @@ fn run(state: &Arc<Mutex<State>>, queue: &Arc<(Mutex<FrameBuffer>, Condvar)>,
     let (n, d) = crate::media::rate_fraction(fps as f32);
     let srt = encoding.muxer == "mpegts";
     if srt { crate::srt::check_ffmpeg()?; }
+    let bgra_len = (w as usize) * (h as usize) * 4;
+    let nv12_len = (w as usize) * (h as usize) * 3 / 2;
+    let (lock, cvar) = &**queue;
+    // Peek at the first frame's pixel layout so GPU NV12 frames use the low-bandwidth pipe path.
+    let use_nv12 = loop {
+        if lock_unpoisoned(state).stop { return Ok(()); }
+        let mut buf = lock_unpoisoned(lock);
+        if let Some((first, _)) = buf.video.front() {
+            if first.width == w as usize && first.height == h as usize {
+                break first.pixels.len() == nv12_len;
+            }
+            buf.video.pop_front();
+            continue;
+        }
+        if buf.closed { return Ok(()); }
+        let _ = cvar.wait_timeout(buf, Duration::from_millis(100))
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+    };
+    let expected_len = if use_nv12 { nv12_len } else { bgra_len };
     let cpu = if encoding.hevc { "libx265" } else { "libx264" };
     let kbps = encoding.kbps.clamp(100, 100_000);
     let bitrate = format!("{kbps}k");
@@ -506,9 +557,9 @@ fn run(state: &Arc<Mutex<State>>, queue: &Arc<(Mutex<FrameBuffer>, Condvar)>,
         "-g", &gop, "-bf", "0"];
     let encoder = if encoding.hardware {
         hardware_encoder(encoding.hevc, encoding.resolution.unwrap_or([w, h]), (n, d), &video_options,
-            || state.lock().unwrap().stop).unwrap_or(cpu)
+            || lock_unpoisoned(state).stop).unwrap_or(cpu)
     } else { cpu };
-    let mut state_lock = state.lock().unwrap();
+    let mut state_lock = lock_unpoisoned(state);
     if state_lock.stop { return Ok(()); }
     if encoding.hardware && encoder == cpu {
         state_lock.log(format!("No hardware encoder passed the output format test. Using {cpu}."));
@@ -518,7 +569,14 @@ fn run(state: &Arc<Mutex<State>>, queue: &Arc<(Mutex<FrameBuffer>, Condvar)>,
         .args(["-probesize", "32", "-analyzeduration", "1", "-f", "matroska", "-i", "pipe:0"])
         .args(["-map", "0:v:0", "-map", "0:a:0", "-c:v", encoder]);
     apply_encoder_tuning(&mut cmd, encoder, cpu, srt, &gop);
-    let filter = if encoding.vertical {
+    let filter = if use_nv12 {
+        let scale_target = if encoding.vertical {
+            Some(encoding.resolution.map(|[tw, th]| (tw, th)).unwrap_or((h, w)))
+        } else {
+            encoding.resolution.filter(|&res| res != [w, h]).map(|[width, height]| (width, height))
+        };
+        nv12_bt709_filter(scale_target, scale_target.is_some(), encoding.vertical, encoding.vertical_fit, encoding.crop_x)
+    } else if encoding.vertical {
         let [tw, th] = encoding.resolution.unwrap_or([h, w]);
         vertical_bt709_filter((tw, th), encoding.vertical_fit, encoding.crop_x, "yuv420p")
     } else {
@@ -530,18 +588,19 @@ fn run(state: &Arc<Mutex<State>>, queue: &Arc<(Mutex<FrameBuffer>, Condvar)>,
     cmd.args(["-pix_fmt", "yuv420p"]).args(BT709_TAGS).args(video_options)
         .args(["-c:a", "aac", "-ac", "2", "-ar", &encoding.audio_rate.to_string(), "-b:a", &format!("{}k", encoding.audio_kbps.clamp(32, 384)),
         "-rw_timeout", "5000000", "-flush_packets", "1", "-f", encoding.muxer, &encoding.url]);
-    state_lock.log(format!("Starting {encoder}, {bitrate} video, AAC stereo at {} Hz and {} kbps",
+    let input_path = if use_nv12 { "GPU NV12" } else { "BGRA" };
+    state_lock.log(format!("Starting {encoder} ({input_path} input), {bitrate} video, AAC stereo at {} Hz and {} kbps",
         encoding.audio_rate, encoding.audio_kbps));
     let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
         .spawn().map_err(|e| format!("Could not start FFmpeg: {e}. Set LIVEMIX_FFMPEG or install FFmpeg."))?;
-    let input = child.stdin.take().unwrap();
-    let progress = child.stdout.take().unwrap();
-    let errors = child.stderr.take().unwrap();
+    let input = child.stdin.take().ok_or("Could not open FFmpeg stdin pipe")?;
+    let progress = child.stdout.take().ok_or("Could not open FFmpeg progress pipe")?;
+    let errors = child.stderr.take().ok_or("Could not open FFmpeg stderr pipe")?;
     let error_state = Arc::clone(state);
     let secrets = encoding.secrets.clone();
     std::thread::spawn(move || {
         for line in BufReader::new(errors).lines().map_while(Result::ok) {
-            error_state.lock().unwrap().log(format!("FFmpeg: {}", redact(&line, &secrets)));
+            lock_unpoisoned(&error_state).log(format!("FFmpeg: {}", redact(&line, &secrets)));
         }
     });
     state_lock.child = Some(child);
@@ -561,7 +620,7 @@ fn run(state: &Arc<Mutex<State>>, queue: &Arc<(Mutex<FrameBuffer>, Condvar)>,
             if let Some(value) = line.strip_prefix("bitrate=") { bitrate = value.to_owned(); }
             if line.starts_with("progress=") && last.elapsed() >= Duration::from_secs(5) {
                 let drops = progress_dropped.load(std::sync::atomic::Ordering::Relaxed);
-                let mut state = progress_state.lock().unwrap();
+                let mut state = lock_unpoisoned(&progress_state);
                 state.log(format!("Published frames {frame} · speed {speed} · bitrate {bitrate} · dropped {drops}"));
                 if live && !state.stop && !state.failed {
                     let slow = speed.trim().trim_end_matches('x').parse::<f64>().is_ok_and(|s| s < 0.95);
@@ -575,7 +634,7 @@ fn run(state: &Arc<Mutex<State>>, queue: &Arc<(Mutex<FrameBuffer>, Condvar)>,
                 last = std::time::Instant::now();
             }
             if !live && line.strip_prefix("frame=").and_then(|n| n.trim().parse::<u64>().ok()).is_some_and(|n| n > 0) {
-                let mut state = progress_state.lock().unwrap();
+                let mut state = lock_unpoisoned(&progress_state);
                 if !state.stop && !state.failed {
                     state.status = format!("Live · {encoder} · stereo AAC");
                 }
@@ -586,7 +645,11 @@ fn run(state: &Arc<Mutex<State>>, queue: &Arc<(Mutex<FrameBuffer>, Condvar)>,
 
     let failure = if srt { "SRT disconnected. Check mode, host, port, passphrase and encoder." }
         else { "FFmpeg exited. Check the server, key and encoder." };
-    let mut input = crate::audio::AvPipe::new(input, w, h, n, d).map_err(|_| failure)?;
+    let mut input = if use_nv12 {
+        crate::audio::AvPipe::new_nv12(input, w, h, n, d)
+    } else {
+        crate::audio::AvPipe::new(input, w, h, n, d)
+    }.map_err(|_| failure)?;
     // Allow multi-frame audio windows emitted after late/repeated frames (e.g. 3200 samples
     // at 30 fps when gap=1) to pass through without 50 ms truncation clicks ("tek tek").
     input.set_audio_limit(crate::audio::RATE as usize / 2);
@@ -597,13 +660,13 @@ fn run(state: &Arc<Mutex<State>>, queue: &Arc<(Mutex<FrameBuffer>, Condvar)>,
     let mut peak = 0.0_f32;
     let mut audio_samples = 0;
     let mut audio_interval = std::time::Instant::now();
-    let (lock, cvar) = &**queue;
     loop {
-        if state.lock().unwrap().stop { return Ok(()); }
+        if lock_unpoisoned(state).stop { return Ok(()); }
         let (next_video, pending_audio, closed) = {
-            let mut buf = lock.lock().unwrap();
+            let mut buf = lock_unpoisoned(lock);
             if buf.video.is_empty() && !buf.closed {
-                let (waited, _) = cvar.wait_timeout(buf, Duration::from_millis(100)).unwrap();
+                let (waited, _) = cvar.wait_timeout(buf, Duration::from_millis(100))
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
                 buf = waited;
             }
             let video = buf.video.pop_front();
@@ -630,7 +693,7 @@ fn run(state: &Arc<Mutex<State>>, queue: &Arc<(Mutex<FrameBuffer>, Condvar)>,
             audio_samples += pkt.len();
         }
         match next_video {
-            Some((frame, at)) if frame.width == w as usize && frame.height == h as usize => {
+            Some((frame, at)) if frame.width == w as usize && frame.height == h as usize && frame.pixels.len() == expected_len => {
                 let origin = *start.get_or_insert(at);
                 let slot = (at.saturating_duration_since(origin).as_secs_f64() * fps).round() as u64;
                 let effective_slot = if slot < next {
@@ -658,7 +721,7 @@ fn run(state: &Arc<Mutex<State>>, queue: &Arc<(Mutex<FrameBuffer>, Condvar)>,
                 }
                 input.frame(&frame.pixels, &[]).map_err(|_| failure)?;
                 if audio_interval.elapsed() >= Duration::from_secs(5) {
-                    state.lock().unwrap().log(format!("Audio input: {audio_samples} stereo samples, peak {:.1} dBFS",
+                    lock_unpoisoned(state).log(format!("Audio input: {audio_samples} stereo samples, peak {:.1} dBFS",
                         20.0 * peak.max(0.000_01).log10()));
                     peak = 0.0;
                     audio_samples = 0;
@@ -671,7 +734,7 @@ fn run(state: &Arc<Mutex<State>>, queue: &Arc<(Mutex<FrameBuffer>, Condvar)>,
             Some(_) => {}
             None if closed => return Ok(()),
             None => {
-                let mut state = state.lock().unwrap();
+                let mut state = lock_unpoisoned(state);
                 if state.child.as_mut().and_then(|child| child.try_wait().ok()).flatten().is_some() {
                     return Err(failure.into());
                 }

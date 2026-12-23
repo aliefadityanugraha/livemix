@@ -595,12 +595,29 @@ pub(crate) fn pcm(bytes: &[u8]) -> impl Iterator<Item = Stereo> + '_ {
     bytes.chunks_exact(4).map(|b| [i16::from_le_bytes([b[0], b[1]]), i16::from_le_bytes([b[2], b[3]])])
 }
 
+#[cfg(windows)]
+const LOOPBACK_PREFIX: &str = "loopback:";
+
 pub fn devices() -> Vec<crate::media::DeviceInfo> {
     use cpal::traits::HostTrait;
-    cpal::default_host().input_devices().into_iter().flatten().filter_map(|device| {
+    let host = cpal::default_host();
+    let mut list: Vec<_> = host.input_devices().into_iter().flatten().filter_map(|device| {
         let (name, id) = audio_device_identity(&device)?;
         Some(crate::media::DeviceInfo { name, link: format!("audio:{id}"), blackmagic: false })
-    }).collect()
+    }).collect();
+    #[cfg(windows)]
+    {
+        for device in host.output_devices().into_iter().flatten() {
+            if let Some((name, id)) = audio_device_identity(&device) {
+                list.push(crate::media::DeviceInfo {
+                    name: format!("Desktop Audio (Loopback) · {name}"),
+                    link: format!("audio:{LOOPBACK_PREFIX}{id}"),
+                    blackmagic: false,
+                });
+            }
+        }
+    }
+    list
 }
 
 fn audio_device_identity(device: &cpal::Device) -> Option<(String, String)> {
@@ -621,14 +638,33 @@ struct InputQueue {
 pub fn capture_device(shared: Arc<crate::media::Shared>, id: &str) {
     use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
     let result = (|| -> Result<(), String> {
-        let device = cpal::default_host().input_devices().map_err(|e| e.to_string())?
-            .find(|device| audio_device_identity(device).is_some_and(|(_, key)| key == id))
-            .ok_or("Audio input disconnected")?;
-        let default = device.default_input_config().map_err(|e| e.to_string())?;
-        let config = device.supported_input_configs().ok().and_then(|ranges| {
-            ranges.filter(|range| range.channels() == default.channels() && range.sample_format() == default.sample_format())
-                .find_map(|range| range.try_with_sample_rate(NATIVE_RATE))
-        }).unwrap_or(default);
+        let host = cpal::default_host();
+        #[cfg(windows)]
+        let loopback = id.strip_prefix(LOOPBACK_PREFIX);
+        #[cfg(not(windows))]
+        let loopback: Option<&str> = None;
+
+        let (device, config) = if let Some(out_id) = loopback {
+            let device = host.output_devices().map_err(|e| e.to_string())?
+                .find(|device| audio_device_identity(device).is_some_and(|(_, key)| key == out_id))
+                .ok_or("Desktop audio output device disconnected")?;
+            let default = device.default_output_config().map_err(|e| e.to_string())?;
+            let config = device.supported_output_configs().ok().and_then(|ranges| {
+                ranges.filter(|range| range.channels() == default.channels() && range.sample_format() == default.sample_format())
+                    .find_map(|range| range.try_with_sample_rate(NATIVE_RATE))
+            }).unwrap_or(default);
+            (device, config)
+        } else {
+            let device = host.input_devices().map_err(|e| e.to_string())?
+                .find(|device| audio_device_identity(device).is_some_and(|(_, key)| key == id))
+                .ok_or("Audio input disconnected")?;
+            let default = device.default_input_config().map_err(|e| e.to_string())?;
+            let config = device.supported_input_configs().ok().and_then(|ranges| {
+                ranges.filter(|range| range.channels() == default.channels() && range.sample_format() == default.sample_format())
+                    .find_map(|range| range.try_with_sample_rate(NATIVE_RATE))
+            }).unwrap_or(default);
+            (device, config)
+        };
         shared.audio_channels.store(u64::from(config.channels()), Relaxed);
         let (ready_tx, ready_rx) = std::sync::mpsc::sync_channel(8);
         let (free_tx, free_rx) = std::sync::mpsc::sync_channel(8);
@@ -779,7 +815,10 @@ impl Monitor {
 pub enum HeadphoneMonitor {
     #[default]
     Off,
+    #[cfg(windows)]
     Starting(std::sync::mpsc::Receiver<Result<Monitor, String>>),
+    #[cfg(not(windows))]
+    Failed(String),
     Active(Monitor),
 }
 
@@ -797,37 +836,65 @@ impl HeadphoneMonitor {
 
     pub fn start(&mut self, name: &str, on_ready: impl FnOnce() + Send + 'static) {
         self.stop();
-        let name = name.to_owned();
-        let (tx, rx) = std::sync::mpsc::sync_channel(1);
-        std::thread::spawn(move || {
-            let result = Monitor::start(&name);
-            let _ = tx.send(result);
+        #[cfg(windows)]
+        {
+            let name = name.to_owned();
+            let (tx, rx) = std::sync::mpsc::sync_channel(1);
+            std::thread::spawn(move || {
+                let result = Monitor::start(&name);
+                let _ = tx.send(result);
+                on_ready();
+            });
+            *self = Self::Starting(rx);
+        }
+        #[cfg(not(windows))]
+        {
+            // CoreAudio streams on macOS are !Send, so open directly on the calling thread.
+            *self = match Monitor::start(name) {
+                Ok(monitor) => Self::Active(monitor),
+                Err(error) => Self::Failed(error),
+            };
             on_ready();
-        });
-        *self = Self::Starting(rx);
+        }
     }
 
     pub fn stop(&mut self) {
         if let Self::Active(monitor) = std::mem::take(self) {
+            #[cfg(windows)]
             std::thread::spawn(move || drop(monitor));
+            #[cfg(not(windows))]
+            drop(monitor);
         }
     }
 
     pub fn poll(&mut self) -> Option<String> {
-        let Self::Starting(rx) = self else { return None };
-        match rx.try_recv() {
-            Ok(Ok(monitor)) => {
-                *self = Self::Active(monitor);
-                None
+        #[cfg(windows)]
+        {
+            let Self::Starting(rx) = self else { return None };
+            match rx.try_recv() {
+                Ok(Ok(monitor)) => {
+                    *self = Self::Active(monitor);
+                    None
+                }
+                Ok(Err(error)) => {
+                    *self = Self::Off;
+                    Some(error)
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => None,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    *self = Self::Off;
+                    Some("Audio monitor failed to start".into())
+                }
             }
-            Ok(Err(error)) => {
-                *self = Self::Off;
-                Some(error)
-            }
-            Err(std::sync::mpsc::TryRecvError::Empty) => None,
-            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                *self = Self::Off;
-                Some("Audio monitor failed to start".into())
+        }
+        #[cfg(not(windows))]
+        {
+            match std::mem::take(self) {
+                Self::Failed(error) => Some(error),
+                other => {
+                    *self = other;
+                    None
+                }
             }
         }
     }
@@ -923,6 +990,7 @@ pub(crate) fn ffprobe_command() -> std::process::Command {
         .or_else(|| std::fs::read_dir(sibling.parent()?).ok()?.flatten()
             .map(|entry| entry.path().join("bin").join(probe_name)).find(|path| path.is_file()))
         .unwrap_or_else(|| probe_name.into());
+    #[cfg_attr(not(windows), allow(unused_mut))]
     let mut command = std::process::Command::new(probe);
     #[cfg(windows)]
     {
@@ -1489,6 +1557,26 @@ mod tests {
 
     #[test]
     #[ignore = "requires FFmpeg"]
+    fn ffmpeg_nv12_pipe_decodes_stereo_and_preserves_picture_orientation() {
+        // 4x2 NV12: top row Y=200, bottom row Y=40, neutral UV=128.
+        let mut nv12 = vec![200u8; 4];
+        nv12.extend(vec![40u8; 4]);
+        nv12.extend(vec![128u8; 4]);
+        let mut container = AvPipe::new_nv12(Vec::new(), 4, 2, 30, 1).unwrap();
+        let audio = [[1800, -3000]; 1600];
+        container.frame(&nv12, &audio).unwrap();
+        let mut child = crate::stream::command()
+            .args(["-v", "error", "-f", "matroska", "-i", "pipe:0", "-vf", "format=gray", "-frames:v", "1", "-f", "rawvideo", "pipe:1"])
+            .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        child.stdin.take().unwrap().write_all(&container.output).unwrap();
+        let result = child.wait_with_output().unwrap();
+        assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+        assert_eq!(result.stdout.len(), 8);
+        assert!(result.stdout[0] > result.stdout[4], "top row should be brighter than bottom row: {:?}", result.stdout);
+    }
+
+    #[test]
+    #[ignore = "requires FFmpeg"]
     fn ffmpeg_pipe_decodes_stereo_and_preserves_picture_orientation() {
         let mut container = AvPipe::new(Vec::new(), 4, 2, 30_000, 1001).unwrap();
         let pixels = [[0, 0, 200, 255].repeat(4), [200, 0, 0, 255].repeat(4)].concat();
@@ -1549,7 +1637,30 @@ impl<W: Write> AvPipe<W> {
         Self::new_with_channels(output, w, h, n, d, 2)
     }
 
-    pub fn new_with_channels(mut output: W, w: u32, h: u32, n: u32, d: u32, channels: usize) -> std::io::Result<Self> {
+    pub fn new_nv12(output: W, w: u32, h: u32, n: u32, d: u32) -> std::io::Result<Self> {
+        // BITMAPINFOHEADER for top-down NV12 (4:2:0 semi-planar Y + interleaved UV).
+        let bitmap = [
+            40,
+            w,
+            h,
+            1 | (12 << 16),
+            u32::from_le_bytes(*b"NV12"),
+            w * h * 3 / 2,
+            0,
+            0,
+            0,
+            0,
+        ];
+        Self::new_inner(output, w, h, n, d, 2, bitmap)
+    }
+
+    pub fn new_with_channels(output: W, w: u32, h: u32, n: u32, d: u32, channels: usize) -> std::io::Result<Self> {
+        // BITMAPINFOHEADER for a top-down, uncompressed 32-bit bitmap.
+        let bitmap = [40, w, (-(h as i32)) as u32, 1 | (32 << 16), 0, w * h * 4, 0, 0, 0, 0];
+        Self::new_inner(output, w, h, n, d, channels, bitmap)
+    }
+
+    fn new_inner(mut output: W, w: u32, h: u32, n: u32, d: u32, channels: usize, bitmap_header: [u32; 10]) -> std::io::Result<Self> {
         let mut header = Vec::new();
         master(&mut header, &[0x1a, 0x45, 0xdf, 0xa3], |ebml| {
             uint(ebml, &[0x42, 0x86], 1); // EBMLVersion
@@ -1573,9 +1684,7 @@ impl<W: Write> AvPipe<W> {
                 uint(video, &[0x83], 1); // TrackType
                 uint(video, &[0x23, 0xe3, 0x83], 1_000_000_000 * u64::from(d) / u64::from(n));
                 element(video, &[0x86], b"V_MS/VFW/FOURCC");
-                // BITMAPINFOHEADER for a top-down, uncompressed 32-bit bitmap.
-                let bitmap: Vec<_> = [40, w, (-(h as i32)) as u32, 1 | (32 << 16), 0, w * h * 4, 0, 0, 0, 0]
-                    .into_iter().flat_map(u32::to_le_bytes).collect();
+                let bitmap: Vec<_> = bitmap_header.into_iter().flat_map(u32::to_le_bytes).collect();
                 element(video, &[0x63, 0xa2], &bitmap);
                 master(video, &[0xe0], |picture| {
                     uint(picture, &[0xb0], u64::from(w));

@@ -504,9 +504,58 @@ pub(crate) fn mixer_panel(ctx: &egui::Context, s: &mut Switcher, master: [f32; 2
             let (line, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 2.0), Sense::hover());
             ui.painter().rect_filled(line, 0.0, Color32::from_rgb(0, 100, 0));
             let height = (ui.available_height() - 10.0).clamp(146.0, 190.0);
-            egui::ScrollArea::horizontal().auto_shrink([false, true]).show(ui, |ui| {
+            let category = if follow { s.filter } else { None };
+            let indices: Vec<usize> = s.inputs.iter().enumerate()
+                .filter(|(_, i)| i.kind.has_audio() && !i.audio_effects.hide_in_mixer
+                    && category.is_none_or(|c| i.category == Some(c)))
+                .map(|(index, _)| index)
+                .collect();
+            let gap = 4.0_f32;
+            let label_w = 22.0_f32;
+            let master_w = 116.0_f32;
+            let strip_w = 102.0_f32;
+            let outputs_id = ui.make_persistent_id("OUTPUTS");
+            let outputs_open = ui.data(|data| data.get_temp::<bool>(outputs_id)).unwrap_or(true);
+            let inputs_id = ui.make_persistent_id("INPUTS");
+            let inputs_open = ui.data(|data| data.get_temp::<bool>(inputs_id)).unwrap_or(true);
+
+            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(gap, 6.0);
+                // Reserve space for a vertical scrollbar when wrapped into multiple rows.
+                let row_w = (ui.available_width() - 8.0).max(master_w + label_w + gap);
+                let out_used = label_w + if outputs_open { gap + master_w } else { 0.0 };
+                let rem_w = (row_w - out_used - gap).max(0.0);
+                let first_row_inputs = if !inputs_open || rem_w < label_w + gap + strip_w {
+                    0
+                } else {
+                    (((rem_w - label_w - gap) + gap) / (strip_w + gap)).floor().max(0.0) as usize
+                };
+                let (first_slice, rest_slice) = if first_row_inputs == 0 {
+                    (&[][..], &indices[..])
+                } else {
+                    let split = first_row_inputs.min(indices.len());
+                    indices.split_at(split)
+                };
+
+                let mut render_input = |ui: &mut egui::Ui, index: usize| -> Option<u32> {
+                    let input = &mut s.inputs[index];
+                    let name = format!("{} {}", index + 1, input.title);
+                    let strip = MixerInputControls {
+                        buses: [&mut input.bus_m, &mut input.bus_a, &mut input.bus_b],
+                        solo: &mut input.solo,
+                        solo_pfl: &mut input.solo_pfl,
+                        auto: &mut input.auto_mix_audio,
+                    };
+                    mixer_strip(ui, &name, &mut input.volume, &mut input.audio_on, input.level,
+                        Some(strip), height, None)
+                        .then_some(input.id)
+                };
+
+                // Row 1: OUTPUTS (+ Master) and as many INPUTS strips as fit in the available width.
+                let mut inputs_header_drawn = false;
+                let mut open_input_id = None;
                 ui.horizontal_top(|ui| {
-                    ui.spacing_mut().item_spacing.x = 4.0;
+                    ui.spacing_mut().item_spacing.x = gap;
                     if mixer_section(ui, "OUTPUTS", height) {
                         let open = mixer_strip(ui, "Master", &mut s.master_volume, &mut s.master_on,
                             master, None, height, Some((&mut *monitor, hp_starting, &mut *controls)));
@@ -514,27 +563,55 @@ pub(crate) fn mixer_panel(ctx: &egui::Context, s: &mut Switcher, master: [f32; 2
                             controls.settings = Some(MixerSettings::Master);
                         }
                     }
-                    if mixer_section(ui, "INPUTS", height) {
-                        let category = if follow { s.filter } else { None };
-                        for (index, input) in s.inputs.iter_mut().enumerate()
-                            .filter(|(_, i)| i.kind.has_audio() && !i.audio_effects.hide_in_mixer
-                                && category.is_none_or(|c| i.category == Some(c)))
-                        {
-                            let name = format!("{} {}", index + 1, input.title);
-                            let strip = MixerInputControls {
-                                buses: [&mut input.bus_m, &mut input.bus_a, &mut input.bus_b],
-                                solo: &mut input.solo,
-                                solo_pfl: &mut input.solo_pfl,
-                                auto: &mut input.auto_mix_audio,
-                            };
-                            if mixer_strip(ui, &name, &mut input.volume, &mut input.audio_on, input.level,
-                                Some(strip), height, None)
-                            {
-                                controls.settings = Some(MixerSettings::Input(input.id));
+                    if !inputs_open || !first_slice.is_empty() {
+                        inputs_header_drawn = true;
+                        if mixer_section(ui, "INPUTS", height) {
+                            for &index in first_slice {
+                                if let Some(id) = render_input(ui, index) {
+                                    open_input_id = Some(id);
+                                }
                             }
                         }
                     }
                 });
+                if let Some(id) = open_input_id {
+                    controls.settings = Some(MixerSettings::Input(id));
+                }
+
+                // Subsequent rows: wrap remaining input strips downward instead of scrolling sideways.
+                if !rest_slice.is_empty() {
+                    let row_cap = ((row_w + gap) / (strip_w + gap)).floor().max(1.0) as usize;
+                    let mut pos = 0;
+                    let mut first_wrap_row = true;
+                    while pos < rest_slice.len() {
+                        let show_header = first_wrap_row && !inputs_header_drawn;
+                        let used_header = if show_header { label_w + gap } else { 0.0 };
+                        let cols = (((row_w - used_header) + gap) / (strip_w + gap))
+                            .floor()
+                            .max(1.0) as usize;
+                        let take = if show_header { cols } else { row_cap }.min(rest_slice.len() - pos);
+                        ui.horizontal_top(|ui| {
+                            ui.spacing_mut().item_spacing.x = gap;
+                            if show_header {
+                                inputs_header_drawn = true;
+                                if !mixer_section(ui, "INPUTS", height) {
+                                    pos = rest_slice.len();
+                                    return;
+                                }
+                            }
+                            for &index in &rest_slice[pos..pos + take] {
+                                if let Some(id) = render_input(ui, index) {
+                                    controls.settings = Some(MixerSettings::Input(id));
+                                }
+                            }
+                        });
+                        if pos >= rest_slice.len() {
+                            break;
+                        }
+                        pos += take;
+                        first_wrap_row = false;
+                    }
+                }
             });
         });
 }
@@ -599,16 +676,29 @@ pub(crate) fn mixer_strip(ui: &mut egui::Ui, name: &str, volume: &mut f32, on: &
             ui.vertical(|ui| {
                 ui.add_space(13.0);
                 settings = ui.add_sized([24.0, 24.0], egui::Button::new("⚙"))
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
                     .on_hover_text("Audio settings").clicked();
                 if let Some((_, _, controls)) = monitor.as_mut() {
                     ui.add_space((meter_height - 90.0).max(0.0));
-                    if ui.add_sized([24.0, 24.0], egui::Button::new("i")).on_hover_text("Audio Engine statistics").clicked() {
+                    if ui.add_sized([24.0, 24.0], egui::Button::new("i"))
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .on_hover_text("Audio Engine statistics").clicked()
+                    {
                         controls.statistics = true;
                     }
                 } else if let Some(input) = input.as_mut() {
                     ui.add_space((meter_height - 113.0).max(0.0));
-                    let solo = ui.add_sized([24.0, 19.0], egui::Button::new("S").selected(*input.solo))
-                        .on_hover_text("Solo in headphones (right-click for PFL)");
+                    let solo_on = *input.solo;
+                    let solo_fill = if solo_on { Color32::from_rgb(0xf5, 0x9e, 0x0b) } else { BTN };
+                    let solo_text = if solo_on { Color32::from_rgb(0x18, 0x18, 0x1b) } else { TEXT };
+                    let solo = ui.add_sized(
+                        [24.0, 19.0],
+                        egui::Button::new(RichText::new("S").strong().color(solo_text))
+                            .fill(solo_fill)
+                            .stroke(if solo_on { Stroke::new(1.0_f32, Color32::from_rgb(0xfb, 0xbf, 0x24)) } else { Stroke::NONE }),
+                    )
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .on_hover_text("Solo in headphones (right-click for PFL)");
                     solo.context_menu(|ui| {
                         if ui.checkbox(input.solo_pfl, "Solo PFL (pre-fader)").changed() {
                             ui.close_menu();
@@ -618,14 +708,27 @@ pub(crate) fn mixer_strip(ui: &mut egui::Ui, name: &str, volume: &mut f32, on: &
                         *input.solo = !*input.solo;
                     }
                     if ui.add_sized([24.0, 19.0], egui::Button::new("↔").selected(*input.auto))
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
                         .on_hover_text("Automatically mix audio with Program transitions").clicked()
                     {
                         *input.auto = !*input.auto;
                     }
                 }
-                if ui.add_sized([24.0, 24.0], egui::Button::new(if *on { "♪" } else { "×" })
-                    .fill(if *on { Color32::from_rgb(0, 100, 0) } else { BTN }))
-                    .on_hover_text(if *on { "Mute audio" } else { "Unmute audio" }).clicked()
+                let muted = !*on;
+                let mute_fill = if muted { ACTIVE_RED } else { Color32::from_rgb(0x16, 0x65, 0x34) };
+                let mute_stroke = if muted {
+                    Stroke::new(1.0_f32, Color32::from_rgb(0xf8, 0x71, 0x71))
+                } else {
+                    Stroke::NONE
+                };
+                if ui.add_sized(
+                    [24.0, 24.0],
+                    egui::Button::new(RichText::new(if muted { "×" } else { "♪" }).strong().color(Color32::WHITE))
+                        .fill(mute_fill)
+                        .stroke(mute_stroke),
+                )
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text(if muted { "Unmute audio (currently muted)" } else { "Mute audio" }).clicked()
                 {
                     *on = !*on;
                 }

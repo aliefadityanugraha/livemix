@@ -145,8 +145,16 @@ pub(crate) fn status_bar(ctx: &egui::Context, s: &Switcher, fps: Option<f64>, st
                     }
                 }
                 if !s.notice.is_empty() {
+                    let is_alert = s.has_alert();
+                    let col = if is_alert {
+                        Color32::from_rgb(0xf8, 0x71, 0x71)
+                    } else {
+                        Color32::from_rgb(0xe8, 0xc0, 0x50)
+                    };
+                    let msg = if is_alert { format!("⚠ {}", s.notice) } else { s.notice.clone() };
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.add(egui::Label::new(RichText::new(&s.notice).size(12.0).color(Color32::from_rgb(0xe8, 0xc0, 0x50))).truncate());
+                        ui.add(egui::Label::new(RichText::new(&msg).size(12.0).color(col)).truncate())
+                            .on_hover_text(&s.notice);
                     });
                 }
             });
@@ -1226,8 +1234,34 @@ pub(crate) fn bottom_bar(ctx: &egui::Context, s: &mut Switcher, t: f64) {
                         ui.ctx().data_mut(|d| d.insert_temp(cd_id, (t, true)));
                     } else if s.cfg.streams.iter().all(|dest| dest.url.trim().is_empty()) {
                         s.stream_setup = true;
+                        s.alert(&tr(ui, "Stream URL and Stream Key are not set yet. Configure them in Stream Settings before going live."));
                     } else {
-                        ui.ctx().data_mut(|d| d.insert_temp(cd_id, (t, false)));
+                        let mut first_err: Option<String> = None;
+                        for (idx, dest) in s.cfg.streams.iter().enumerate() {
+                            let url = dest.url.trim();
+                            if url.is_empty() {
+                                continue;
+                            }
+                            if let Err(err) = stream::publish_url(dest) {
+                                first_err = Some(format!("Stream {}: {err}", idx + 1));
+                                break;
+                            }
+                            if !dest.is_srt() && dest.key.trim().is_empty() {
+                                let after_scheme = url.split_once("://").map(|(_, rest)| rest).unwrap_or("");
+                                let path_segs = after_scheme.split('?').next().unwrap_or("")
+                                    .split('/').skip(1).filter(|seg| !seg.is_empty()).count();
+                                if path_segs <= 1 {
+                                    first_err = Some(format!("Stream {}: Stream Key is empty. Enter your Stream Key in Stream Settings.", idx + 1));
+                                    break;
+                                }
+                            }
+                        }
+                        if let Some(err) = first_err {
+                            s.stream_setup = true;
+                            s.alert(&err);
+                        } else {
+                            ui.ctx().data_mut(|d| d.insert_temp(cd_id, (t, false)));
+                        }
                     }
                 }
                 ui.add_space(14.0);
@@ -1242,7 +1276,13 @@ pub(crate) fn bottom_bar(ctx: &egui::Context, s: &mut Switcher, t: f64) {
                             s.multicorder = None;
                         }
                     } else {
-                        s.multicorder = Some(t);
+                        let has_cam = s.inputs.iter().any(|i| matches!(i.kind, Kind::Device { .. }) && !s.mc_off.contains(&i.id));
+                        if !has_cam && !s.cfg.mc_outputs.contains(&true) {
+                            s.mc_setup = true;
+                            s.alert(&tr(ui, "MultiCorder has no cameras or outputs selected. Open MultiCorder Setup and choose at least one source."));
+                        } else {
+                            s.multicorder = Some(t);
+                        }
                     }
                 }
                 ui.add_space(14.0);
@@ -1250,7 +1290,14 @@ pub(crate) fn bottom_bar(ctx: &egui::Context, s: &mut Switcher, t: f64) {
                     s.playlist_setup = !s.playlist_setup;
                 }
                 if big_btn(ui, "PlayList", s.playlist.is_some(), Some(HOVER)).on_hover_text(tr(ui, "Start or Stop a PlayList of Inputs")).clicked() {
-                    s.playlist = if s.playlist.is_some() { None } else { Some(t) };
+                    if s.playlist.is_some() {
+                        s.playlist = None;
+                    } else if s.inputs.iter().all(|i| s.playlist_off.contains(&i.id)) {
+                        s.playlist_setup = true;
+                        s.alert(&tr(ui, "PlayList has no active inputs. Open PlayList Setup and enable at least one input."));
+                    } else {
+                        s.playlist = Some(t);
+                    }
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 3.0;

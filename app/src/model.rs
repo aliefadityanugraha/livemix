@@ -2696,6 +2696,15 @@ impl Switcher {
         self.notice_until = self.now + 30.0;
     }
 
+    pub fn has_alert(&self) -> bool {
+        !self.notice.is_empty() && self.notice_until - self.now > 4.5
+    }
+
+    pub fn dismiss_notice(&mut self) {
+        self.notice.clear();
+        self.notice_until = 0.0;
+    }
+
     pub fn demo() -> Self {
         let mut s = Self::empty();
         s.add(Input::new(0, "Colour Bars", Kind::Bars));

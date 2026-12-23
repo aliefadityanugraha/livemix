@@ -369,8 +369,16 @@ impl Target {
             gl.unmap_buffer(glow::PIXEL_PACK_BUFFER);
             #[cfg(windows)]
             if frame.nv12 {
-                crate::media::Recorder::push_nv12_group(&frame.destinations.recorders, pixels, frame.size,
-                    frame.captured_at, frame.destinations.audio);
+                if !frame.destinations.recorders.is_empty() {
+                    crate::media::Recorder::push_nv12_group(&frame.destinations.recorders, Arc::clone(&pixels), frame.size,
+                        frame.captured_at, frame.destinations.audio.clone());
+                }
+                if !frame.destinations.streams.is_empty() {
+                    let network_frame = NetworkFrame { pixels, width: w, height: h };
+                    for sink in &frame.destinations.streams {
+                        sink.submit_audio(network_frame.clone(), frame.destinations.audio.clone(), frame.captured_at);
+                    }
+                }
                 continue;
             }
             for (_, sink, audio) in &frame.destinations.decklinks {
@@ -521,8 +529,9 @@ impl Target {
             .is_ok_and(|target| target.pack(gl, self.color, [size[0] / 2, size[1]], size[1]));
         #[cfg(windows)]
         let nv12 = width % 4 == 0 && height % 2 == 0
-            && !destinations.recorders.is_empty() && destinations.recorders.iter().all(|r| r.accepts_nv12(size))
-            && destinations.decklinks.is_empty() && destinations.streams.is_empty() && destinations.ndi.is_empty()
+            && (!destinations.recorders.is_empty() || !destinations.streams.is_empty())
+            && destinations.recorders.iter().all(|r| r.accepts_nv12(size))
+            && destinations.decklinks.is_empty() && destinations.ndi.is_empty()
             && destinations.omt.is_empty() && destinations.scope.is_none()
             && self.nv12_pack.get_or_insert_with(|| NdiPack::new(gl, NV12_FRAGMENT)).as_mut()
                 .is_ok_and(|target| target.pack(gl, self.color, [size[0] / 4, size[1] * 3 / 2], size[1]));
