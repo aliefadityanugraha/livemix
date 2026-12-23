@@ -28,13 +28,15 @@ jobs:
       - name: Package Windows ZIP bundle
         shell: pwsh
         run: |
+          if (Test-Path dist\LiveMix-Windows-x64) { Remove-Item -Recurse -Force dist\LiveMix-Windows-x64 }
+          if (Test-Path dist\LiveMix-Windows-x64.zip) { Remove-Item -Force dist\LiveMix-Windows-x64.zip }
           New-Item -ItemType Directory -Force -Path dist\LiveMix-Windows-x64 | Out-Null
           Copy-Item app\target\release\livemix.exe dist\LiveMix-Windows-x64\livemix.exe
           Copy-Item vcam-win\build\livemix_vcam.dll dist\LiveMix-Windows-x64\livemix_vcam.dll
           Copy-Item README.md dist\LiveMix-Windows-x64\README.md
           Copy-Item CHANGELOG.md dist\LiveMix-Windows-x64\CHANGELOG.md
           Copy-Item docs\THIRD-PARTY-MIT.txt dist\LiveMix-Windows-x64\THIRD-PARTY-MIT.txt
-          Compress-Archive -Path dist\LiveMix-Windows-x64\* -DestinationPath dist\LiveMix-Windows-x64.zip -CompressionLevel Optimal
+          Compress-Archive -Path dist\LiveMix-Windows-x64\* -DestinationPath dist\LiveMix-Windows-x64.zip -CompressionLevel Optimal -Force
       - uses: actions/upload-artifact@v4
         with:
           name: LiveMix-Windows-x64
