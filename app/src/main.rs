@@ -577,6 +577,8 @@ struct App {
     ndi_outputs: [Option<(f64, ndi::Sender)>; OUTPUT_COUNT],
     omt_outputs: [Option<((f64, u8), omt::Sender)>; OUTPUT_COUNT],
     vcam_sender: Option<vcam::Sender>,
+    exit_confirm_open: bool,
+    allow_exit: bool,
     srt_outputs: [Option<(([u32; 2], f64), stream::Output)>; OUTPUT_COUNT],
     stream_outputs: [Option<StreamGroup>; stream::COUNT],
     /// When a stream or SRT output that lost its connection may be started again.
@@ -1220,12 +1222,153 @@ impl eframe::App for App {
         self.probe.mark("levels");
         self.update_recording(t);
         self.probe.mark("recording");
-        if ctx.input(|input| input.viewport().close_requested())
-            && (!self.replay.current.is_empty() || !self.replay.finalizing.is_empty())
-        {
+        if ctx.input(|input| input.viewport().close_requested()) && !self.allow_exit {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            self.replay.close_after_recording = true;
-            self.s.replay_arm = false;
+            self.exit_confirm_open = true;
+        }
+        if self.exit_confirm_open {
+            if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+                self.exit_confirm_open = false;
+            }
+            let unsaved = self.s.preset_changed();
+            let busy = self.s.outputs_busy();
+            let mut active_names = Vec::new();
+            if self.s.rec.is_some() {
+                active_names.push("Recording");
+            }
+            if self.s.stream_active.contains(&true) {
+                active_names.push("Streaming");
+            }
+            if self.s.srt_active.contains(&true) {
+                active_names.push("SRT");
+            }
+            if self.s.external_active() {
+                active_names.push("External / Virtual Cam");
+            }
+            if self.s.multicorder.is_some() {
+                active_names.push("MultiCorder");
+            }
+            if self.s.replay_arm {
+                active_names.push("Replay");
+            }
+            let mut close_now = false;
+            let mut cancel = false;
+            let mut save_and_close = false;
+            egui::Window::new(locale::text(ctx, "Close LiveMix?"))
+                .id(egui::Id::new("exit-confirm-dialog"))
+                .collapsible(false)
+                .resizable(false)
+                .constrain(true)
+                .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+                .default_width(400.0)
+                .show(ctx, |ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
+                    if busy {
+                        egui::Frame::new()
+                            .fill(Color32::from_rgba_unmultiplied(0xef, 0x44, 0x44, 28))
+                            .stroke(Stroke::new(
+                                1.0_f32,
+                                Color32::from_rgba_unmultiplied(0xef, 0x44, 0x44, 110),
+                            ))
+                            .corner_radius(6.0)
+                            .inner_margin(egui::Margin::symmetric(10, 8))
+                            .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                ui.label(
+                                    RichText::new(format!(
+                                        "⚠ Active outputs: {}",
+                                        active_names.join(", ")
+                                    ))
+                                    .strong()
+                                    .color(Color32::from_rgb(0xf8, 0x71, 0x71)),
+                                );
+                                ui.label(
+                                    RichText::new("Closing now will stop all active outputs.")
+                                        .size(11.5)
+                                        .color(TEXT_DIM),
+                                );
+                            });
+                    }
+                    if unsaved {
+                        ui.label(
+                            RichText::new("You have unsaved changes in your workspace.")
+                                .color(Color32::from_rgb(0xfb, 0xbf, 0x24)),
+                        );
+                    } else if !busy {
+                        ui.label("Are you sure you want to close LiveMix?");
+                    }
+                    ui.add_space(4.0);
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let close_label = if busy || unsaved {
+                                "Close Anyway"
+                            } else {
+                                "Close"
+                            };
+                            let close_btn = egui::Button::new(
+                                RichText::new(close_label).strong().color(Color32::WHITE),
+                            )
+                            .fill(if busy || unsaved {
+                                ACTIVE_RED
+                            } else {
+                                BTN
+                            });
+                            if ui
+                                .add(close_btn)
+                                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                .clicked()
+                            {
+                                close_now = true;
+                            }
+                            if unsaved
+                                && ui
+                                    .add(
+                                        egui::Button::new(
+                                            RichText::new("Save & Close")
+                                                .strong()
+                                                .color(Color32::WHITE),
+                                        )
+                                        .fill(Color32::from_rgb(0x25, 0x63, 0xeb)),
+                                    )
+                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                    .clicked()
+                            {
+                                save_and_close = true;
+                            }
+                            if ui
+                                .button(tr(ui, "Cancel"))
+                                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                .clicked()
+                            {
+                                cancel = true;
+                            }
+                        });
+                    });
+                });
+            if cancel {
+                self.exit_confirm_open = false;
+            } else if save_and_close {
+                self.exit_confirm_open = false;
+                if self.s.save_preset() {
+                    self.allow_exit = true;
+                    if !self.replay.current.is_empty() || !self.replay.finalizing.is_empty() {
+                        self.replay.close_after_recording = true;
+                        self.s.replay_arm = false;
+                    } else {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
+                }
+            } else if close_now {
+                self.exit_confirm_open = false;
+                self.allow_exit = true;
+                if !self.replay.current.is_empty() || !self.replay.finalizing.is_empty() {
+                    self.replay.close_after_recording = true;
+                    self.s.replay_arm = false;
+                } else {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            }
         }
         self.update_replay(t);
         self.probe.mark("replay");

@@ -422,6 +422,8 @@ impl App {
             ndi_outputs: Default::default(),
             omt_outputs: Default::default(),
             vcam_sender: None,
+            exit_confirm_open: false,
+            allow_exit: false,
             srt_outputs: Default::default(),
             stream_outputs: Default::default(),
             stream_retry: Default::default(),

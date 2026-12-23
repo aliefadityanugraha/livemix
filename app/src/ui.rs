@@ -1417,10 +1417,26 @@ pub(crate) fn dialogs(
                                 ui.label(tr(ui, "Device"));
                                 let previous = s.add_dialog.device;
                                 let sel = list.get(s.add_dialog.device).map(|d| d.name.clone()).unwrap_or_else(|| "— none found —".into());
-                                egui::ComboBox::from_id_salt("device").width(200.0).selected_text(sel).show_ui(ui, |ui| {
+                                egui::ComboBox::from_id_salt("device").width(220.0).selected_text(sel).show_ui(ui, |ui| {
                                     for (k, d) in list.iter().enumerate() {
-                                        let label = if decklink::device_index(&d.link).is_some() { format!("{}  (DeckLink)", d.name) }
-                                            else { d.name.clone() };
+                                        let dup = (s.add_dialog.kind == AddKind::Camera)
+                                            .then(|| {
+                                                s.inputs.iter().position(|inp| {
+                                                    matches!(&inp.kind, Kind::Device { link, .. } if link == &d.link)
+                                                })
+                                            })
+                                            .flatten();
+                                        let base = if decklink::device_index(&d.link).is_some() {
+                                            format!("{}  (DeckLink)", d.name)
+                                        } else {
+                                            d.name.clone()
+                                        };
+                                        let label = if let Some(idx) = dup {
+                                            RichText::new(format!("{base}  [In use · Input {}]", idx + 1))
+                                                .color(TEXT_DIM)
+                                        } else {
+                                            RichText::new(base)
+                                        };
                                         ui.selectable_value(&mut s.add_dialog.device, k, label);
                                     }
                                 });
@@ -1432,6 +1448,23 @@ pub(crate) fn dialogs(
                                     s.refresh_devices = true;
                                 }
                             });
+                            if s.add_dialog.kind == AddKind::Camera {
+                                if let Some(dev) = list.get(s.add_dialog.device) {
+                                    if let Some((idx, existing)) = s.inputs.iter().enumerate().find(|(_, inp)| {
+                                        matches!(&inp.kind, Kind::Device { link, .. } if link == &dev.link)
+                                    }) {
+                                        ui.label(
+                                            RichText::new(format!(
+                                                "⚠ Already added as Input {} ({}). Reuse that input in Layers, MultiView, or Virtual Layout.",
+                                                idx + 1,
+                                                existing.title
+                                            ))
+                                            .size(11.0)
+                                            .color(Color32::from_rgb(0xf5, 0x9e, 0x0b)),
+                                        );
+                                    }
+                                }
+                            }
                             if let Some(device) = list.get(s.add_dialog.device).and_then(|d| decklink::device_index(&d.link)) {
                                 ui.horizontal(|ui| {
                                     ui.label(tr(ui, "Connector"));

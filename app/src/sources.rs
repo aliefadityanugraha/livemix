@@ -3536,6 +3536,26 @@ pub(crate) fn position_editor(ui: &mut egui::Ui, salt: &str, p: &mut Position) {
 /// The 10 layers of an input plus the Layer Designer: a live preview where the selected layer
 /// can be moved (drag), scaled (corner handle or wheel), cropped (edge handles) and given a
 /// border, like the original's LayerToolbar + LayerDesigner (Position / Cropping / Border).
+fn draw_arrow_icon(p: &egui::Painter, rect: egui::Rect, up: bool, color: Color32) {
+    let c = rect.center();
+    let dx = 4.2_f32;
+    let dy = 2.8_f32;
+    let pts = if up {
+        vec![
+            egui::pos2(c.x, c.y - dy),
+            egui::pos2(c.x - dx, c.y + dy),
+            egui::pos2(c.x + dx, c.y + dy),
+        ]
+    } else {
+        vec![
+            egui::pos2(c.x - dx, c.y - dy),
+            egui::pos2(c.x + dx, c.y - dy),
+            egui::pos2(c.x, c.y + dy),
+        ]
+    };
+    p.add(egui::Shape::convex_polygon(pts, color, Stroke::NONE));
+}
+
 pub(crate) fn layers_editor(
     ui: &mut egui::Ui,
     inp: &mut Input,
@@ -3546,6 +3566,7 @@ pub(crate) fn layers_editor(
     let sel_id = egui::Id::new(("layer-sel", inp.id));
     let mode_id = egui::Id::new(("layer-mode", inp.id));
     let drag_id = egui::Id::new(("layer-drag", inp.id));
+    let reorder_id = egui::Id::new(("layer-reorder-src", inp.id));
     let mut sel: usize = ui.data(|d| d.get_temp(sel_id)).unwrap_or(0).min(LAYERS - 1);
     let mut mode: u8 = ui
         .data(|d| d.get_temp(mode_id))
@@ -3557,338 +3578,677 @@ pub(crate) fn layers_editor(
         .unwrap_or(0)
         .min(2);
 
-    ui.label(
-        RichText::new(
-            "Each layer draws another input on top of this one (layer 1 first, layer 10 on top).",
-        )
-        .size(11.0)
-        .color(TEXT_DIM),
-    );
-    egui::ScrollArea::vertical()
-        .max_height(140.0)
-        .id_salt(("layer-list", inp.id))
-        .show(ui, |ui| {
-            for k in 0..LAYERS {
-                ui.horizontal(|ui| {
-                    if ui
-                        .selectable_label(
-                            sel == k,
-                            RichText::new(format!("Layer {}", k + 1)).strong(),
-                        )
-                        .clicked()
-                    {
-                        sel = k;
+    let vis = ui.visuals().clone();
+    let card_bg = vis.extreme_bg_color.gamma_multiply(0.85);
+    let hover_bg = vis.widgets.hovered.bg_fill;
+    let border = vis.widgets.noninteractive.bg_stroke.color;
+    let accent = vis.selection.stroke.color;
+    let accent_fill = vis.selection.bg_fill;
+    let cr = vis.widgets.inactive.corner_radius;
+    let green = Color32::from_rgb(0x10, 0xb9, 0x81);
+    let amber = Color32::from_rgb(0xf5, 0x9e, 0x0b);
+
+    // 1. TOP: Live Preview (left) + Position / Crop / Border inspector (right)
+    let has_sel = inp.layers[sel].input.is_some() && inp.layers[sel].on;
+    let total_w = ui.available_width();
+    let inspector_w = 270.0_f32;
+    let gap = 10.0_f32;
+    let preview_w = (total_w - inspector_w - gap).clamp(240.0, 460.0);
+    let preview_h = preview_w * 9.0 / 16.0;
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = gap;
+        let (rect, resp) = ui.allocate_exact_size(
+            Vec2::new(preview_w, preview_h),
+            if has_sel {
+                Sense::click_and_drag()
+            } else {
+                Sense::hover()
+            },
+        );
+        let p = ui.painter_at(rect);
+        render::checker(&p, rect);
+        render::draw_source(&p.with_clip_rect(rect), rect, inp, 1.0, t, all);
+        p.rect_stroke(
+            rect,
+            0.0,
+            Stroke::new(1.0_f32, Color32::from_gray(70)),
+            egui::StrokeKind::Inside,
+        );
+        if has_sel {
+            let l = inp.layers[sel];
+            let lr = render::place_rect(rect, &l.place);
+            let cr_rect = render::crop_rect(lr, &l.place);
+            let sel_accent = Color32::from_rgb(0x50, 0x9a, 0xe0);
+            p.rect_stroke(
+                cr_rect,
+                0.0,
+                Stroke::new(1.5_f32, sel_accent),
+                egui::StrokeKind::Outside,
+            );
+            if mode == 1 {
+                for (x, y) in [
+                    (cr_rect.left(), cr_rect.top()),
+                    (cr_rect.right(), cr_rect.top()),
+                    (cr_rect.left(), cr_rect.bottom()),
+                    (cr_rect.right(), cr_rect.bottom()),
+                ] {
+                    p.circle_filled(egui::pos2(x, y), 3.5, sel_accent);
+                }
+            } else {
+                let h = egui::Rect::from_center_size(cr_rect.right_bottom(), Vec2::splat(9.0));
+                p.rect_filled(h, 1.0, sel_accent);
+            }
+            let mut drag: u8 = ui.data(|d| d.get_temp(drag_id)).unwrap_or(0);
+            if resp.drag_started() {
+                drag = 0;
+                if let Some(pos) = resp.interact_pointer_pos() {
+                    if mode == 1 {
+                        let x1 = lr.left() + l.place.crop[0] * lr.width();
+                        let x2 = lr.left() + l.place.crop[2] * lr.width();
+                        let y1 = lr.top() + l.place.crop[1] * lr.height();
+                        let y2 = lr.top() + l.place.crop[3] * lr.height();
+                        let near = |a: f32, b: f32| (a - b).abs() < 12.0;
+                        drag = if near(pos.x, x1) {
+                            1
+                        } else if near(pos.x, x2) {
+                            2
+                        } else if near(pos.y, y1) {
+                            3
+                        } else if near(pos.y, y2) {
+                            4
+                        } else {
+                            0
+                        };
+                    } else if (pos - cr_rect.right_bottom()).length() < 16.0 {
+                        drag = 5;
                     }
-                    let l = &mut inp.layers[k];
-                    setting_toggle(ui, &mut l.on, "On");
-                    let cur = l
-                        .input
-                        .and_then(|id| others.iter().find(|o| o.1 == id))
-                        .map(|o| format!("{} {}", o.0, o.2))
-                        .unwrap_or_else(|| "None".into());
-                    egui::ComboBox::from_id_salt(("layer-in", inp.id, k))
-                        .width(210.0)
-                        .selected_text(cur)
-                        .show_ui(ui, |ui| {
-                            if ui.selectable_label(l.input.is_none(), "None").clicked() {
-                                l.input = None;
-                                l.on = false;
+                }
+                ui.data_mut(|d| d.insert_temp(drag_id, drag));
+            }
+            if resp.dragged() {
+                let pointer = resp.interact_pointer_pos();
+                let delta = resp.drag_delta();
+                let l = &mut inp.layers[sel];
+                if mode == 1 {
+                    if let Some(pos) = pointer {
+                        let nx = ((pos.x - lr.left()) / lr.width().max(1.0)).clamp(0.0, 1.0);
+                        let ny = ((pos.y - lr.top()) / lr.height().max(1.0)).clamp(0.0, 1.0);
+                        match drag {
+                            1 => l.place.crop[0] = nx.min(l.place.crop[2]),
+                            2 => l.place.crop[2] = nx.max(l.place.crop[0]),
+                            3 => l.place.crop[1] = ny.min(l.place.crop[3]),
+                            4 => l.place.crop[3] = ny.max(l.place.crop[1]),
+                            _ => {}
+                        }
+                    }
+                } else if drag == 5 {
+                    if let Some(pos) = pointer {
+                        let old = render::place_rect(rect, &l.place);
+                        let dx = (pos.x - old.center().x).abs() * 2.0 / rect.width().max(1.0);
+                        let dy = (pos.y - old.center().y).abs() * 2.0 / rect.height().max(1.0);
+                        let zoom = dx.max(dy).clamp(0.05, 4.0);
+                        let size = rect.size() * zoom;
+                        let center = old.min + size / 2.0;
+                        l.place.zoom = zoom;
+                        l.place.pan_x = 2.0 * (center.x - rect.center().x) / rect.width().max(1.0);
+                        l.place.pan_y =
+                            -2.0 * (center.y - rect.center().y) / rect.height().max(1.0);
+                    }
+                } else {
+                    l.place.pan_x =
+                        (l.place.pan_x + 2.0 * delta.x / rect.width().max(1.0)).clamp(-4.0, 4.0);
+                    l.place.pan_y =
+                        (l.place.pan_y - 2.0 * delta.y / rect.height().max(1.0)).clamp(-4.0, 4.0);
+                }
+            }
+            if resp.hovered() && mode != 1 {
+                let scroll = ui.input_mut(|i| {
+                    let scroll = i.smooth_scroll_delta.y;
+                    i.smooth_scroll_delta.y = 0.0;
+                    scroll
+                });
+                if scroll.abs() > 0.1 {
+                    let l = &mut inp.layers[sel];
+                    l.place.zoom = (l.place.zoom * (1.0 + scroll * 0.002)).clamp(0.05, 4.0);
+                }
+            }
+        }
+        ui.allocate_ui_with_layout(
+            Vec2::new(inspector_w, preview_h),
+            egui::Layout::top_down(egui::Align::Min),
+            |ui| {
+                egui::Frame::new()
+                    .fill(card_bg)
+                    .stroke(Stroke::new(1.0_f32, border))
+                    .corner_radius(cr)
+                    .inner_margin(egui::Margin::same(10))
+                    .show(ui, |ui| {
+                        ui.set_width((inspector_w - 22.0).max(200.0));
+                        ui.set_height((preview_h - 22.0).max(120.0));
+                        ui.vertical(|ui| {
+                            ui.horizontal(|ui| {
+                                ui.label(RichText::new(format!("Layer {}", sel + 1)).strong());
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        ui.spacing_mut().item_spacing.x = 3.0;
+                                        ui.selectable_value(&mut mode, 2, "Border");
+                                        ui.selectable_value(&mut mode, 1, "Crop");
+                                        ui.selectable_value(&mut mode, 0, tr(ui, "Position"));
+                                    },
+                                );
+                            });
+                            ui.separator();
+                            if !has_sel {
+                                ui.add_space(6.0);
+                                ui.label(
+                                    RichText::new(
+                                        "Select an active layer below to edit Position, Crop, or Border.",
+                                    )
+                                    .size(11.0)
+                                    .color(TEXT_DIM),
+                                );
+                                return;
                             }
-                            for (n, oid, title) in others {
-                                if ui
-                                    .selectable_label(l.input == Some(*oid), format!("{n} {title}"))
-                                    .clicked()
-                                {
-                                    l.input = Some(*oid);
-                                    l.on = true;
+                            let l = &mut inp.layers[sel];
+                            match mode {
+                                1 => {
+                                    egui::Grid::new(("layer-crop", inp.id, sel))
+                                        .num_columns(2)
+                                        .spacing([8.0, 5.0])
+                                        .show(ui, |ui| {
+                                            for (label, index) in [
+                                                ("Left", 0usize),
+                                                ("Top", 1),
+                                                ("Right", 2),
+                                                ("Bottom", 3),
+                                            ] {
+                                                ui.label(label);
+                                                let mut percent = l.place.crop[index] * 100.0;
+                                                if ui
+                                                    .add(
+                                                        egui::DragValue::new(&mut percent)
+                                                            .range(0.0..=100.0)
+                                                            .speed(0.2)
+                                                            .suffix(" %"),
+                                                    )
+                                                    .changed()
+                                                {
+                                                    l.place.crop[index] =
+                                                        (percent / 100.0).clamp(0.0, 1.0);
+                                                }
+                                                ui.end_row();
+                                            }
+                                        });
+                                    ui.add_space(4.0);
+                                    if ui.button("Reset crop").clicked() {
+                                        l.place.crop = [0.0, 0.0, 1.0, 1.0];
+                                    }
+                                }
+                                2 => {
+                                    setting_toggle(ui, &mut l.border, "Enable Border");
+                                    ui.add_space(4.0);
+                                    ui.horizontal(|ui| {
+                                        ui.label(tr(ui, "Colour"));
+                                        ui.color_edit_button_srgb(&mut l.border_colour);
+                                    });
+                                    ui.label("Width");
+                                    let mut percent = l.border_width * 100.0;
+                                    if ui
+                                        .add(
+                                            egui::Slider::new(&mut percent, 0.0..=15.0)
+                                                .suffix(" %"),
+                                        )
+                                        .changed()
+                                    {
+                                        l.border_width = percent / 100.0;
+                                    }
+                                }
+                                _ => {
+                                    let mut x = (0.5 + l.place.pan_x / 2.0) * 1920.0;
+                                    let mut y = (0.5 - l.place.pan_y / 2.0) * 1080.0;
+                                    let mut w = l.place.zoom * 1920.0;
+                                    let mut h = l.place.zoom * 1080.0;
+                                    egui::Grid::new(("layer-pos", inp.id, sel))
+                                        .num_columns(4)
+                                        .spacing([6.0, 5.0])
+                                        .show(ui, |ui| {
+                                            ui.label("X");
+                                            if ui
+                                                .add(
+                                                    egui::DragValue::new(&mut x)
+                                                        .range(-1920.0..=3840.0)
+                                                        .speed(1.0)
+                                                        .suffix(" px"),
+                                                )
+                                                .changed()
+                                            {
+                                                l.place.pan_x = 2.0 * x / 1920.0 - 1.0;
+                                            }
+                                            ui.label("Y");
+                                            if ui
+                                                .add(
+                                                    egui::DragValue::new(&mut y)
+                                                        .range(-1080.0..=2160.0)
+                                                        .speed(1.0)
+                                                        .suffix(" px"),
+                                                )
+                                                .changed()
+                                            {
+                                                l.place.pan_y = 1.0 - 2.0 * y / 1080.0;
+                                            }
+                                            ui.end_row();
+                                            ui.label("W");
+                                            if ui
+                                                .add(
+                                                    egui::DragValue::new(&mut w)
+                                                        .range(1.0..=7680.0)
+                                                        .speed(1.0)
+                                                        .suffix(" px"),
+                                                )
+                                                .changed()
+                                            {
+                                                l.place.zoom = (w / 1920.0).clamp(0.05, 4.0);
+                                            }
+                                            ui.label("H");
+                                            if ui
+                                                .add(
+                                                    egui::DragValue::new(&mut h)
+                                                        .range(1.0..=4320.0)
+                                                        .speed(1.0)
+                                                        .suffix(" px"),
+                                                )
+                                                .changed()
+                                            {
+                                                l.place.zoom = (h / 1920.0).clamp(0.05, 4.0);
+                                            }
+                                            ui.end_row();
+                                        });
+                                    ui.add_space(4.0);
+                                    ui.label(RichText::new("Align").size(10.0).color(TEXT_DIM));
+                                    ui.horizontal_wrapped(|ui| {
+                                        ui.spacing_mut().item_spacing = Vec2::splat(3.0);
+                                        for (name, px, py) in [
+                                            ("TL", -1.0f32, 1.0f32),
+                                            ("T", 0.0, 1.0),
+                                            ("TR", 1.0, 1.0),
+                                            ("L", -1.0, 0.0),
+                                            ("C", 0.0, 0.0),
+                                            ("R", 1.0, 0.0),
+                                            ("BL", -1.0, -1.0),
+                                            ("B", 0.0, -1.0),
+                                            ("BR", 1.0, -1.0),
+                                        ] {
+                                            if ui.small_button(name).clicked() {
+                                                l.place.pan_x = px * (1.0 - l.place.zoom);
+                                                l.place.pan_y = py * (1.0 - l.place.zoom);
+                                            }
+                                        }
+                                        if ui.small_button("Full").clicked() {
+                                            l.place = Position::default();
+                                        }
+                                    });
                                 }
                             }
                         });
-                });
-            }
-        });
-    ui.data_mut(|d| d.insert_temp(sel_id, sel));
-    ui.separator();
-
-    let has = inp.layers[sel].input.is_some() && inp.layers[sel].on;
-    ui.horizontal(|ui| {
-        ui.label(RichText::new(format!("Layer {}", sel + 1)).strong());
-        ui.selectable_value(&mut mode, 0, tr(ui, "Position"));
-        ui.selectable_value(&mut mode, 1, "Cropping");
-        ui.selectable_value(&mut mode, 2, "Border");
+                    });
+            },
+        );
     });
     ui.data_mut(|d| d.insert_temp(mode_id, mode));
-    if !has {
-        ui.label(
-            RichText::new("Choose another input for this layer to edit it here.")
-                .size(11.0)
-                .color(TEXT_DIM),
-        );
-        return;
-    }
-
-    // Live preview: the input itself with its layers, then the selection outlines.
-    let width = ui.available_width().clamp(280.0, 520.0);
-    let (rect, resp) = ui.allocate_exact_size(
-        Vec2::new(width, width * 9.0 / 16.0),
-        Sense::click_and_drag(),
-    );
-    let p = ui.painter_at(rect);
-    render::checker(&p, rect);
-    render::draw_source(&p.with_clip_rect(rect), rect, inp, 1.0, t, all);
-    p.rect_stroke(
-        rect,
-        0.0,
-        Stroke::new(1.0_f32, Color32::from_gray(70)),
-        egui::StrokeKind::Inside,
-    );
-
-    let l = inp.layers[sel];
-    let lr = render::place_rect(rect, &l.place);
-    let cr = render::crop_rect(lr, &l.place);
-    let accent = Color32::from_rgb(0x50, 0x9a, 0xe0);
-    p.rect_stroke(
-        cr,
-        0.0,
-        Stroke::new(1.5_f32, accent),
-        egui::StrokeKind::Outside,
-    );
-    if mode == 1 {
-        for (x, y) in [
-            (cr.left(), cr.top()),
-            (cr.right(), cr.top()),
-            (cr.left(), cr.bottom()),
-            (cr.right(), cr.bottom()),
-        ] {
-            p.circle_filled(egui::pos2(x, y), 3.5, accent);
-        }
-    } else {
-        let h = egui::Rect::from_center_size(cr.right_bottom(), Vec2::splat(9.0));
-        p.rect_filled(h, 1.0, accent);
-    }
-
-    // Which part of the layer the drag started on: 0 = move, 1..4 = crop edges, 5 = resize.
-    let mut drag: u8 = ui.data(|d| d.get_temp(drag_id)).unwrap_or(0);
-    if resp.drag_started() {
-        drag = 0;
-        if let Some(pos) = resp.interact_pointer_pos() {
-            if mode == 1 {
-                let x1 = lr.left() + l.place.crop[0] * lr.width();
-                let x2 = lr.left() + l.place.crop[2] * lr.width();
-                let y1 = lr.top() + l.place.crop[1] * lr.height();
-                let y2 = lr.top() + l.place.crop[3] * lr.height();
-                let near = |a: f32, b: f32| (a - b).abs() < 12.0;
-                drag = if near(pos.x, x1) {
-                    1
-                } else if near(pos.x, x2) {
-                    2
-                } else if near(pos.y, y1) {
-                    3
-                } else if near(pos.y, y2) {
-                    4
-                } else {
-                    0
-                };
-            } else if (pos - cr.right_bottom()).length() < 16.0 {
-                drag = 5;
-            }
-        }
-        ui.data_mut(|d| d.insert_temp(drag_id, drag));
-    }
-    if resp.dragged() {
-        let pointer = resp.interact_pointer_pos();
-        let delta = resp.drag_delta();
-        let l = &mut inp.layers[sel];
-        if mode == 1 {
-            if let Some(pos) = pointer {
-                let nx = ((pos.x - lr.left()) / lr.width().max(1.0)).clamp(0.0, 1.0);
-                let ny = ((pos.y - lr.top()) / lr.height().max(1.0)).clamp(0.0, 1.0);
-                match drag {
-                    1 => l.place.crop[0] = nx.min(l.place.crop[2]),
-                    2 => l.place.crop[2] = nx.max(l.place.crop[0]),
-                    3 => l.place.crop[1] = ny.min(l.place.crop[3]),
-                    4 => l.place.crop[3] = ny.max(l.place.crop[1]),
-                    _ => {}
-                }
-            }
-        } else if drag == 5 {
-            if let Some(pos) = pointer {
-                let old = render::place_rect(rect, &l.place);
-                let dx = (pos.x - old.center().x).abs() * 2.0 / rect.width().max(1.0);
-                let dy = (pos.y - old.center().y).abs() * 2.0 / rect.height().max(1.0);
-                let zoom = dx.max(dy).clamp(0.05, 4.0);
-                let size = rect.size() * zoom;
-                let center = old.min + size / 2.0;
-                l.place.zoom = zoom;
-                l.place.pan_x = 2.0 * (center.x - rect.center().x) / rect.width().max(1.0);
-                l.place.pan_y = -2.0 * (center.y - rect.center().y) / rect.height().max(1.0);
-            }
-        } else {
-            l.place.pan_x =
-                (l.place.pan_x + 2.0 * delta.x / rect.width().max(1.0)).clamp(-4.0, 4.0);
-            l.place.pan_y =
-                (l.place.pan_y - 2.0 * delta.y / rect.height().max(1.0)).clamp(-4.0, 4.0);
-        }
-    }
-    if resp.hovered() && mode != 1 {
-        let scroll = ui.input_mut(|i| {
-            let scroll = i.smooth_scroll_delta.y;
-            i.smooth_scroll_delta.y = 0.0;
-            scroll
-        });
-        if scroll.abs() > 0.1 {
-            let l = &mut inp.layers[sel];
-            l.place.zoom = (l.place.zoom * (1.0 + scroll * 0.002)).clamp(0.05, 4.0);
-        }
-    }
-
-    let l = &mut inp.layers[sel];
+    ui.add_space(6.0);
+    ui.separator();
     ui.add_space(4.0);
-    match mode {
-        1 => {
-            ui.label(
-                RichText::new("Drag the crop handles in the preview, or set the edges.")
-                    .size(10.0)
-                    .color(TEXT_DIM),
-            );
-            egui::Grid::new(("layer-crop", inp.id, sel))
-                .num_columns(4)
-                .spacing([8.0, 3.0])
-                .show(ui, |ui| {
-                    for (label, index) in
-                        [("Left", 0usize), ("Top", 1), ("Right", 2), ("Bottom", 3)]
-                    {
-                        ui.label(label);
-                        let mut percent = l.place.crop[index] * 100.0;
-                        if ui
-                            .add(
-                                egui::DragValue::new(&mut percent)
-                                    .range(0.0..=100.0)
-                                    .speed(0.2)
-                                    .suffix(" %"),
-                            )
-                            .changed()
-                        {
-                            l.place.crop[index] = (percent / 100.0).clamp(0.0, 1.0);
-                        }
-                        if index % 2 == 1 {
-                            ui.end_row();
-                        }
+
+    let active_count = inp
+        .layers
+        .iter()
+        .filter(|l| l.input.is_some() && l.on)
+        .count();
+    let assigned_count = inp.layers.iter().filter(|l| l.input.is_some()).count();
+
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("LAYERS").strong().size(11.0).color(TEXT_DIM));
+        ui.label(
+            RichText::new(format!(
+                "{active_count} active · {assigned_count}/{LAYERS} used"
+            ))
+            .size(11.0)
+            .color(TEXT_DIM),
+        );
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if let Some(empty_idx) = inp.layers.iter().position(|l| l.input.is_none()) {
+                if ui
+                    .add(
+                        egui::Button::new(
+                            RichText::new("+ Add")
+                                .strong()
+                                .size(11.0)
+                                .color(Color32::WHITE),
+                        )
+                        .fill(accent_fill)
+                        .stroke(Stroke::new(1.0_f32, accent))
+                        .corner_radius(cr),
+                    )
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .on_hover_text("Select the next empty layer slot")
+                    .clicked()
+                {
+                    sel = empty_idx;
+                }
+            }
+        });
+    });
+    ui.label(
+        RichText::new(
+            "Top row renders in front (L10 front, L1 back). Drag the left grip or use the Up/Down arrows.",
+        )
+        .size(10.5)
+        .color(TEXT_DIM),
+    );
+    ui.add_space(4.0);
+
+    let mut dragging_src: Option<usize> = ui.data(|d| d.get_temp(reorder_id));
+    let mut drop_target: Option<usize> = None;
+    let mut swap_req: Option<(usize, usize)> = None;
+    let pointer_y = ui.input(|i| i.pointer.interact_pos()).map(|p| p.y);
+    let pointer_released = ui.input(|i| i.pointer.any_released());
+
+    egui::ScrollArea::vertical()
+        .max_height(210.0)
+        .id_salt(("layer-list", inp.id))
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 4.0;
+            // Render front-to-back (Layer 10 at top, Layer 1 at bottom).
+            for k in (0..LAYERS).rev() {
+                let is_sel = sel == k;
+                let has_src = inp.layers[k].input.is_some();
+                let is_on = has_src && inp.layers[k].on;
+                let is_dragged = dragging_src == Some(k);
+                let row_fill = if is_dragged {
+                    hover_bg
+                } else if is_sel {
+                    accent_fill
+                } else {
+                    card_bg
+                };
+                let row_stroke = if is_sel || is_dragged {
+                    Stroke::new(1.2_f32, accent)
+                } else {
+                    Stroke::new(1.0_f32, border)
+                };
+                let mut clear_clicked = false;
+                let frame_resp = egui::Frame::new()
+                    .fill(row_fill)
+                    .stroke(row_stroke)
+                    .corner_radius(cr)
+                    .inner_margin(egui::Margin::symmetric(6, 4))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 5.0;
+                            // Drag handle
+                            let (handle_r, handle_resp) = ui.allocate_exact_size(
+                                Vec2::new(16.0, 22.0),
+                                Sense::click_and_drag(),
+                            );
+                            let h_col = if handle_resp.hovered() || is_dragged {
+                                Color32::WHITE
+                            } else {
+                                TEXT_DIM
+                            };
+                            for ry in [-5.0_f32, 0.0, 5.0] {
+                                for rx in [-2.5_f32, 2.5] {
+                                    ui.painter().circle_filled(
+                                        handle_r.center() + Vec2::new(rx, ry),
+                                        1.3,
+                                        h_col,
+                                    );
+                                }
+                            }
+                            let handle_resp = handle_resp
+                                .on_hover_cursor(if is_dragged {
+                                    egui::CursorIcon::Grabbing
+                                } else {
+                                    egui::CursorIcon::Grab
+                                })
+                                .on_hover_text("Drag to reorder layer");
+                            if handle_resp.drag_started() {
+                                dragging_src = Some(k);
+                                sel = k;
+                            }
+
+                            // Status dot
+                            let (dot_r, _) =
+                                ui.allocate_exact_size(Vec2::new(8.0, 22.0), Sense::hover());
+                            let dot_col = if is_on {
+                                green
+                            } else if has_src {
+                                amber
+                            } else {
+                                Color32::from_gray(85)
+                            };
+                            ui.painter().circle_filled(dot_r.center(), 3.2, dot_col);
+
+                            // Layer number select button
+                            if ui
+                                .selectable_label(
+                                    is_sel,
+                                    RichText::new(format!("L{}", k + 1)).strong().size(11.5),
+                                )
+                                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                .on_hover_text(format!("Edit Layer {}", k + 1))
+                                .clicked()
+                            {
+                                sel = k;
+                            }
+
+                            // Source picker
+                            let l = &mut inp.layers[k];
+                            let cur = l
+                                .input
+                                .and_then(|id| others.iter().find(|o| o.1 == id))
+                                .map(|o| format!("{} {}", o.0, o.2))
+                                .unwrap_or_else(|| "Empty".into());
+                            let combo_w = (ui.available_width() - 122.0).clamp(90.0, 220.0);
+                            egui::ComboBox::from_id_salt(("layer-in", inp.id, k))
+                                .width(combo_w)
+                                .selected_text(cur)
+                                .show_ui(ui, |ui| {
+                                    if ui.selectable_label(l.input.is_none(), "Empty").clicked() {
+                                        l.input = None;
+                                        l.on = false;
+                                    }
+                                    for (n, oid, title) in others {
+                                        if ui
+                                            .selectable_label(
+                                                l.input == Some(*oid),
+                                                format!("{n} {title}"),
+                                            )
+                                            .clicked()
+                                        {
+                                            l.input = Some(*oid);
+                                            l.on = true;
+                                            sel = k;
+                                        }
+                                    }
+                                });
+
+                            // Right-aligned action controls: On/Off, Up, Down, Clear
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    ui.spacing_mut().item_spacing.x = 3.0;
+                                    if has_src
+                                        && ui
+                                            .add_sized(
+                                                [20.0, 20.0],
+                                                egui::Button::new(RichText::new("×").size(12.0))
+                                                    .fill(Color32::TRANSPARENT)
+                                                    .stroke(Stroke::NONE),
+                                            )
+                                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                            .on_hover_text("Clear layer")
+                                            .clicked()
+                                    {
+                                        clear_clicked = true;
+                                    }
+                                    let can_down = k > 0;
+                                    let down_resp = ui
+                                        .add_enabled(
+                                            can_down,
+                                            egui::Button::new("")
+                                                .min_size(Vec2::new(22.0, 20.0))
+                                                .corner_radius(cr),
+                                        )
+                                        .on_hover_text("Move down (send backward)");
+                                    draw_arrow_icon(
+                                        ui.painter(),
+                                        down_resp.rect,
+                                        false,
+                                        if can_down {
+                                            Color32::WHITE
+                                        } else {
+                                            Color32::from_gray(95)
+                                        },
+                                    );
+                                    if can_down
+                                        && down_resp
+                                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                            .clicked()
+                                    {
+                                        swap_req = Some((k, k - 1));
+                                    }
+                                    let can_up = k + 1 < LAYERS;
+                                    let up_resp = ui
+                                        .add_enabled(
+                                            can_up,
+                                            egui::Button::new("")
+                                                .min_size(Vec2::new(22.0, 20.0))
+                                                .corner_radius(cr),
+                                        )
+                                        .on_hover_text("Move up (bring forward)");
+                                    draw_arrow_icon(
+                                        ui.painter(),
+                                        up_resp.rect,
+                                        true,
+                                        if can_up {
+                                            Color32::WHITE
+                                        } else {
+                                            Color32::from_gray(95)
+                                        },
+                                    );
+                                    if can_up
+                                        && up_resp
+                                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                            .clicked()
+                                    {
+                                        swap_req = Some((k, k + 1));
+                                    }
+                                    let toggle_btn = ui
+                                        .add_enabled(
+                                            has_src,
+                                            egui::Button::new(
+                                                RichText::new(if !has_src {
+                                                    "-"
+                                                } else if is_on {
+                                                    "On"
+                                                } else {
+                                                    "Off"
+                                                })
+                                                .strong()
+                                                .size(10.0)
+                                                .color(if is_on {
+                                                    Color32::WHITE
+                                                } else {
+                                                    TEXT_DIM
+                                                }),
+                                            )
+                                            .fill(if is_on {
+                                                Color32::from_rgb(0x16, 0xa3, 0x4a)
+                                            } else {
+                                                Color32::TRANSPARENT
+                                            })
+                                            .stroke(Stroke::new(
+                                                1.0_f32,
+                                                if is_on {
+                                                    Color32::from_rgb(0x4a, 0xde, 0x80)
+                                                } else {
+                                                    border
+                                                },
+                                            ))
+                                            .min_size(Vec2::new(32.0, 20.0))
+                                            .corner_radius(cr),
+                                        )
+                                        .on_hover_text(if has_src {
+                                            "Toggle layer visibility"
+                                        } else {
+                                            "Assign a source first"
+                                        });
+                                    if has_src
+                                        && toggle_btn
+                                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                            .clicked()
+                                    {
+                                        l.on = !l.on;
+                                    }
+                                },
+                            );
+                        });
+                    })
+                    .response;
+
+                if clear_clicked {
+                    inp.layers[k].input = None;
+                    inp.layers[k].on = false;
+                }
+
+                if let (Some(src), Some(py)) = (dragging_src, pointer_y) {
+                    if py >= frame_resp.rect.top() && py <= frame_resp.rect.bottom() && src != k {
+                        drop_target = Some(k);
+                        let line_y = if k > src {
+                            frame_resp.rect.top() - 2.0
+                        } else {
+                            frame_resp.rect.bottom() + 2.0
+                        };
+                        ui.painter().line_segment(
+                            [
+                                egui::pos2(frame_resp.rect.left(), line_y),
+                                egui::pos2(frame_resp.rect.right(), line_y),
+                            ],
+                            Stroke::new(2.5_f32, accent),
+                        );
                     }
-                });
-            if ui.button("Reset crop").clicked() {
-                l.place.crop = [0.0, 0.0, 1.0, 1.0];
+                }
+            }
+        });
+
+    if let Some((from, to)) = swap_req {
+        inp.layers.swap(from, to);
+        sel = to;
+    }
+    if pointer_released {
+        if let (Some(src), Some(dst)) = (dragging_src.take(), drop_target) {
+            if src != dst && src < LAYERS && dst < LAYERS {
+                let mut order: Vec<_> = inp.layers.to_vec();
+                let item = order.remove(src);
+                order.insert(dst, item);
+                for (slot, val) in inp.layers.iter_mut().zip(order) {
+                    *slot = val;
+                }
+                sel = dst;
             }
         }
-        2 => {
-            setting_toggle(ui, &mut l.border, "Border");
-            ui.horizontal(|ui| {
-                ui.label(tr(ui, "Colour"));
-                ui.color_edit_button_srgb(&mut l.border_colour);
-                ui.label("Width");
-                let mut percent = l.border_width * 100.0;
-                if ui
-                    .add(egui::Slider::new(&mut percent, 0.0..=15.0).suffix(" %"))
-                    .changed()
-                {
-                    l.border_width = percent / 100.0;
-                }
-            });
-            ui.label(
-                RichText::new("The border follows the layer's cropped rectangle.")
-                    .size(10.0)
-                    .color(TEXT_DIM),
-            );
-        }
-        _ => {
-            let mut x = (0.5 + l.place.pan_x / 2.0) * 1920.0;
-            let mut y = (0.5 - l.place.pan_y / 2.0) * 1080.0;
-            let mut w = l.place.zoom * 1920.0;
-            let mut h = l.place.zoom * 1080.0;
-            egui::Grid::new(("layer-pos", inp.id, sel))
-                .num_columns(4)
-                .spacing([8.0, 3.0])
-                .show(ui, |ui| {
-                    ui.label("X");
-                    if ui
-                        .add(
-                            egui::DragValue::new(&mut x)
-                                .range(-1920.0..=3840.0)
-                                .speed(1.0)
-                                .suffix(" px"),
-                        )
-                        .changed()
-                    {
-                        l.place.pan_x = 2.0 * x / 1920.0 - 1.0;
-                    }
-                    ui.label("Y");
-                    if ui
-                        .add(
-                            egui::DragValue::new(&mut y)
-                                .range(-1080.0..=2160.0)
-                                .speed(1.0)
-                                .suffix(" px"),
-                        )
-                        .changed()
-                    {
-                        l.place.pan_y = 1.0 - 2.0 * y / 1080.0;
-                    }
-                    ui.end_row();
-                    ui.label("W");
-                    if ui
-                        .add(
-                            egui::DragValue::new(&mut w)
-                                .range(1.0..=7680.0)
-                                .speed(1.0)
-                                .suffix(" px"),
-                        )
-                        .changed()
-                    {
-                        l.place.zoom = (w / 1920.0).clamp(0.05, 4.0);
-                    }
-                    ui.label("H");
-                    if ui
-                        .add(
-                            egui::DragValue::new(&mut h)
-                                .range(1.0..=4320.0)
-                                .speed(1.0)
-                                .suffix(" px"),
-                        )
-                        .changed()
-                    {
-                        l.place.zoom = (h / 1080.0).clamp(0.05, 4.0);
-                    }
-                    ui.end_row();
-                });
-            ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new("Align").size(10.0).color(TEXT_DIM));
-                for (name, px, py) in [
-                    ("TL", -1.0f32, 1.0f32),
-                    ("T", 0.0, 1.0),
-                    ("TR", 1.0, 1.0),
-                    ("L", -1.0, 0.0),
-                    ("C", 0.0, 0.0),
-                    ("R", 1.0, 0.0),
-                    ("BL", -1.0, -1.0),
-                    ("B", 0.0, -1.0),
-                    ("BR", 1.0, -1.0),
-                ] {
-                    if ui.small_button(name).clicked() {
-                        l.place.pan_x = px * (1.0 - l.place.zoom);
-                        l.place.pan_y = py * (1.0 - l.place.zoom);
-                    }
-                }
-                if ui.small_button("Full").clicked() {
-                    l.place = Position::default();
-                }
-            });
-        }
+        dragging_src = None;
     }
-    ui.label(
-        RichText::new("Drag to move, scroll to zoom, corner handle to scale.")
-            .size(10.0)
-            .color(TEXT_DIM),
-    );
+    ui.data_mut(|d| {
+        if let Some(src) = dragging_src {
+            d.insert_temp(reorder_id, src);
+        } else {
+            d.remove::<usize>(reorder_id);
+        }
+        d.insert_temp(sel_id, sel);
+    });
 }
 
 pub(crate) fn file_decoder(settings: &Settings, path: &str) -> (media::Source, String) {

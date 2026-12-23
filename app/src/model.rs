@@ -4645,6 +4645,20 @@ impl Switcher {
                         "No camera or capture device found. Connect one and press Refresh.".into()
                     });
                 };
+                if d.kind == AddKind::Camera {
+                    if let Some((idx, existing)) =
+                        self.inputs.iter().enumerate().find(|(_, inp)| {
+                            matches!(&inp.kind, Kind::Device { link, .. } if link == &dev.link)
+                        })
+                    {
+                        return Err(format!(
+                            "\"{}\" is already added as Input {} ({}). Reuse that input in Layers, MultiView, or Virtual Layout instead of adding it twice.",
+                            dev.name,
+                            idx + 1,
+                            existing.title
+                        ));
+                    }
+                }
                 (
                     Kind::Device {
                         link: dev.link.clone(),
