@@ -15,24 +15,30 @@ permissions:
 jobs:
   windows:
     runs-on: windows-latest
-    defaults:
-      run:
-        working-directory: app
     steps:
       - uses: actions/checkout@v6
       - name: Select Rust toolchain
         run: rustup default stable-x86_64-pc-windows-msvc
+      - name: Build Virtual Camera DLL
+        shell: pwsh
+        run: .\vcam-win\build.ps1
       - name: Build release executable
+        working-directory: app
         run: cargo build --locked --release
-      - name: Package Windows executable
+      - name: Package Windows ZIP bundle
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Copy-Item target/release/livemix.exe dist/LiveMix-Windows-x64.exe
+          New-Item -ItemType Directory -Force -Path dist\LiveMix-Windows-x64 | Out-Null
+          Copy-Item app\target\release\livemix.exe dist\LiveMix-Windows-x64\livemix.exe
+          Copy-Item vcam-win\build\livemix_vcam.dll dist\LiveMix-Windows-x64\livemix_vcam.dll
+          Copy-Item README.md dist\LiveMix-Windows-x64\README.md
+          Copy-Item CHANGELOG.md dist\LiveMix-Windows-x64\CHANGELOG.md
+          Copy-Item docs\THIRD-PARTY-MIT.txt dist\LiveMix-Windows-x64\THIRD-PARTY-MIT.txt
+          Compress-Archive -Path dist\LiveMix-Windows-x64\* -DestinationPath dist\LiveMix-Windows-x64.zip -CompressionLevel Optimal
       - uses: actions/upload-artifact@v4
         with:
           name: LiveMix-Windows-x64
-          path: app/dist/LiveMix-Windows-x64.exe
+          path: dist/LiveMix-Windows-x64.zip
 
   release:
     needs: [windows]
@@ -46,12 +52,12 @@ jobs:
           path: release-assets
       - name: Generate SHA-256 checksums
         working-directory: release-assets
-        run: sha256sum LiveMix-Windows-x64.exe > SHA256SUMS.txt
+        run: sha256sum LiveMix-Windows-x64.zip > SHA256SUMS.txt
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
           prerelease: ${{ contains(github.ref_name, '-') }}
           files: |
-            release-assets/LiveMix-Windows-x64.exe
+            release-assets/LiveMix-Windows-x64.zip
             release-assets/SHA256SUMS.txt

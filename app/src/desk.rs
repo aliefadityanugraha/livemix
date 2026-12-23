@@ -751,7 +751,21 @@ pub(crate) fn center_column(ui: &mut egui::Ui, s: &mut Switcher, w: f32, h: f32)
                         .on_hover_text(
                             tr.stinger
                                 .and_then(|id| s.input(id))
-                                .map(|input| input.title.clone())
+                                .map(|input| {
+                                    if input.kind.is_media_stinger() {
+                                        let cut = if tr.stinger_cut_ms > 0 {
+                                            tr.stinger_cut_ms
+                                        } else {
+                                            tr.ms / 2
+                                        };
+                                        format!(
+                                            "Media Stinger: {} — {} ms (cut @ {} ms)",
+                                            input.title, tr.ms, cut
+                                        )
+                                    } else {
+                                        format!("GT Stinger: {}", input.title)
+                                    }
+                                })
                                 .unwrap_or_else(|| format!("{} — {} ms", tr.effect.name(), tr.ms)),
                         )
                         .clicked()
@@ -782,23 +796,49 @@ pub(crate) fn center_column(ui: &mut egui::Ui, s: &mut Switcher, w: f32, h: f32)
                         &resp,
                         egui::PopupCloseBehavior::CloseOnClickOutside,
                         |ui| {
-                            ui.set_min_width(170.0);
+                            let selected_is_gt = tr
+                                .stinger
+                                .and_then(|id| s.input(id))
+                                .is_some_and(|i| i.kind.is_gt_stinger());
+                            let selected_is_media = tr
+                                .stinger
+                                .and_then(|id| s.input(id))
+                                .is_some_and(|i| i.kind.is_media_stinger());
+                            ui.set_min_width(210.0);
                             ui.horizontal(|ui| {
                                 ui.label("Duration");
-                                if tr.stinger.is_some() {
+                                if selected_is_gt {
                                     ui.label("From GT storyboard");
                                 } else {
                                     ui.add(
                                         egui::DragValue::new(&mut s.transitions[k].ms)
-                                            .range(1..=9999)
+                                            .range(50..=30000)
                                             .speed(10.0)
                                             .suffix(" ms"),
                                     );
                                 }
                             });
+                            if selected_is_media {
+                                let max_cut = s.transitions[k].ms.saturating_sub(1).max(1);
+                                if s.transitions[k].stinger_cut_ms == 0 {
+                                    s.transitions[k].stinger_cut_ms =
+                                        (s.transitions[k].ms / 2).max(1);
+                                }
+                                ui.horizontal(|ui| {
+                                    ui.label("Cut Point");
+                                    ui.add(
+                                        egui::DragValue::new(&mut s.transitions[k].stinger_cut_ms)
+                                            .range(1..=max_cut)
+                                            .speed(10.0)
+                                            .suffix(" ms"),
+                                    );
+                                })
+                                .response
+                                .on_hover_text("When Output switches behind the stinger graphic");
+                            }
                             ui.separator();
                             egui::ScrollArea::vertical()
-                                .max_height(260.0)
+                                .max_height(300.0)
                                 .show(ui, |ui| {
                                     for e in ALL_EFFECTS {
                                         if ui
@@ -809,20 +849,79 @@ pub(crate) fn center_column(ui: &mut egui::Ui, s: &mut Switcher, w: f32, h: f32)
                                             .clicked()
                                         {
                                             s.transitions[k].stinger = None;
+                                            s.transitions[k].stinger_cut_ms = 0;
                                             s.transitions[k].effect = e;
                                         }
                                     }
                                     ui.separator();
-                                    ui.label("GT Stinger");
-                                    for input in s.inputs.iter().filter(|input| {
-                                        input.kind.gt_seconds(false).is_some()
-                                            && input.kind.gt_seconds(true).is_some()
-                                    }) {
-                                        ui.selectable_value(
-                                            &mut s.transitions[k].stinger,
-                                            Some(input.id),
-                                            &input.title,
+                                    ui.label(RichText::new("Media Stinger (Video / Seq)").strong());
+                                    let media_stingers: Vec<(u32, String, f32)> = s
+                                        .inputs
+                                        .iter()
+                                        .filter(|i| i.kind.is_media_stinger())
+                                        .map(|i| (i.id, i.title.clone(), i.duration))
+                                        .collect();
+                                    if media_stingers.is_empty() {
+                                        ui.label(
+                                            RichText::new(
+                                                "Add a Video or Image Sequence input first.",
+                                            )
+                                            .small()
+                                            .color(ui.visuals().weak_text_color()),
                                         );
+                                    } else {
+                                        for (id, name, dur) in media_stingers {
+                                            if ui
+                                                .selectable_label(
+                                                    s.transitions[k].stinger == Some(id),
+                                                    &name,
+                                                )
+                                                .clicked()
+                                            {
+                                                s.transitions[k].stinger = Some(id);
+                                                if dur > 0.05 {
+                                                    let ms =
+                                                        (dur * 1000.0).round().clamp(50.0, 30000.0)
+                                                            as u32;
+                                                    s.transitions[k].ms = ms;
+                                                    s.transitions[k].stinger_cut_ms =
+                                                        (ms / 2).max(1);
+                                                } else if s.transitions[k].stinger_cut_ms == 0 {
+                                                    s.transitions[k].stinger_cut_ms =
+                                                        (s.transitions[k].ms / 2).max(1);
+                                                }
+                                            }
+                                        }
+                                    }
+                                    ui.separator();
+                                    ui.label(RichText::new("GT Stinger").strong());
+                                    let gt_stingers: Vec<(u32, String)> = s
+                                        .inputs
+                                        .iter()
+                                        .filter(|i| i.kind.is_gt_stinger())
+                                        .map(|i| (i.id, i.title.clone()))
+                                        .collect();
+                                    if gt_stingers.is_empty() {
+                                        ui.label(
+                                            RichText::new(
+                                                "No GT Title with In & Out animations yet.",
+                                            )
+                                            .small()
+                                            .color(ui.visuals().weak_text_color()),
+                                        );
+                                    } else {
+                                        for (id, name) in gt_stingers {
+                                            if ui
+                                                .selectable_label(
+                                                    s.transitions[k].stinger == Some(id),
+                                                    &name,
+                                                )
+                                                .clicked()
+                                            {
+                                                s.transitions[k].stinger = Some(id);
+                                                s.transitions[k].stinger_cut_ms = 0;
+                                            }
+                                        }
                                     }
                                 });
                         },
@@ -1132,14 +1231,18 @@ pub(crate) fn draw_output_opts(
     if let Some(tr) = &s.trans {
         if let Some(stinger) = &tr.stinger {
             if let Some(input) = s.input(stinger.input) {
-                let cue = if tr.progress < stinger.cut {
-                    gt::Cue::In((tr.progress / stinger.cut).clamp(0.0, 1.0))
+                if stinger.media {
+                    draw_source(painter, rect, input, 1.0, t, &s.inputs);
                 } else {
-                    gt::Cue::Out(
-                        ((tr.progress - stinger.cut) / (FULL - stinger.cut)).clamp(0.0, 1.0),
-                    )
-                };
-                draw_gt_stinger(painter, rect, input, t, &s.inputs, cue);
+                    let cue = if tr.progress < stinger.cut {
+                        gt::Cue::In((tr.progress / stinger.cut).clamp(0.0, 1.0))
+                    } else {
+                        gt::Cue::Out(
+                            ((tr.progress - stinger.cut) / (FULL - stinger.cut)).clamp(0.0, 1.0),
+                        )
+                    };
+                    draw_gt_stinger(painter, rect, input, t, &s.inputs, cue);
+                }
             }
         }
     }

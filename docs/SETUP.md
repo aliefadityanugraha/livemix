@@ -20,7 +20,7 @@ cd app
 cargo run --locked --release
 ```
 
-Successful CI runs offer development artifacts, and tagged releases (`v*`) currently publish `LiveMix-Windows-x64.exe` and `SHA256SUMS.txt` via `.github/workflows/release.yml` (macOS CI/release jobs are temporarily disabled while GitHub-hosted arm64 runners are congested). Developer ID signing and notarization are open work. [Workflow runs](https://github.com/aliefadityanugraha/livemix/actions/workflows/rust.yml)
+Successful CI runs offer development artifacts, and tagged releases (`v*`) currently publish `LiveMix-Windows-x64.zip` (containing `livemix.exe` and `livemix_vcam.dll`) and `SHA256SUMS.txt` via `.github/workflows/release.yml` (macOS CI/release jobs are temporarily disabled while GitHub-hosted arm64 runners are congested). Developer ID signing and notarization are open work. [Workflow runs](https://github.com/aliefadityanugraha/livemix/actions/workflows/rust.yml)
 
 ## Install only what you use
 

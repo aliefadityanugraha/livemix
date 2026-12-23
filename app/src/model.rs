@@ -445,6 +445,14 @@ impl Kind {
             _ => None,
         }
     }
+
+    pub fn is_gt_stinger(&self) -> bool {
+        self.gt_seconds(false).is_some() && self.gt_seconds(true).is_some()
+    }
+
+    pub fn is_media_stinger(&self) -> bool {
+        matches!(self, Self::ImageSequence { .. } | Self::VideoFile { .. })
+    }
     /// Inputs whose picture comes from a media thread (camera, files, desktop…).
     pub fn streamed(&self) -> bool {
         match self {
@@ -999,6 +1007,8 @@ pub struct TransBtn {
     pub effect: Effect,
     pub ms: u32,
     pub stinger: Option<u32>,
+    /// Cut point in ms for Video/Image Sequence stingers (0 = midpoint `ms / 2`).
+    pub stinger_cut_ms: u32,
 }
 
 /// A running transition. `progress` is on the original's 0–255 scale (hm::r @0x8b760).
@@ -1017,6 +1027,7 @@ pub struct Trans {
 pub struct Stinger {
     pub input: u32,
     pub cut: f32,
+    pub media: bool,
     switched: bool,
 }
 
@@ -3124,21 +3135,25 @@ const DEFAULT_TRANSITIONS: [TransBtn; 4] = [
         effect: Effect::Fade,
         ms: 500,
         stinger: None,
+        stinger_cut_ms: 0,
     },
     TransBtn {
         effect: Effect::Merge,
         ms: 1000,
         stinger: None,
+        stinger_cut_ms: 0,
     },
     TransBtn {
         effect: Effect::Wipe,
         ms: 1000,
         stinger: None,
+        stinger_cut_ms: 0,
     },
     TransBtn {
         effect: Effect::CubeZoom,
         ms: 1000,
         stinger: None,
+        stinger_cut_ms: 0,
     },
 ];
 const DEFAULT_TRANSITION_MS: u32 = 500; // ii::e fallback for an unknown button
@@ -3591,33 +3606,73 @@ impl Switcher {
             return;
         }
         if source == to || self.output == Some(source) {
-            self.notify("Select another input as Preview/Output to use this GT Stinger.");
+            self.notify("Select another input as Preview/Output to use this Stinger.");
             return;
         }
-        let durations = self
-            .input(source)
-            .and_then(|input| Some((input.kind.gt_seconds(false)?, input.kind.gt_seconds(true)?)));
-        let Some((enter, exit)) = durations else {
-            self.notify("A GT Stinger requires both Transition In and Transition Out.");
+        let Some(input_kind) = self.input(source).map(|input| input.kind.clone()) else {
             return;
         };
-        let frames = |seconds: f32| (seconds * output_fps()).round().max(1.0);
-        let (enter, exit) = (frames(enter), frames(exit));
-        let step = FULL / (enter + exit);
-        self.trans = Some(Trans {
-            from: self.output,
-            to,
-            effect: Effect::Cut,
-            progress: 0.0,
-            step,
-            manual: false,
-            direct: false,
-            stinger: Some(Stinger {
-                input: source,
-                cut: enter * step,
-                switched: false,
-            }),
-        });
+        if input_kind.is_gt_stinger() {
+            let Some((enter, exit)) = input_kind
+                .gt_seconds(false)
+                .zip(input_kind.gt_seconds(true))
+            else {
+                return;
+            };
+            let frames = |seconds: f32| (seconds * output_fps()).round().max(1.0);
+            let (enter, exit) = (frames(enter), frames(exit));
+            let step = FULL / (enter + exit);
+            self.trans = Some(Trans {
+                from: self.output,
+                to,
+                effect: Effect::Cut,
+                progress: 0.0,
+                step,
+                manual: false,
+                direct: false,
+                stinger: Some(Stinger {
+                    input: source,
+                    cut: enter * step,
+                    media: false,
+                    switched: false,
+                }),
+            });
+            return;
+        }
+        if input_kind.is_media_stinger() {
+            let total_ms = sanitize_ms(button.ms).max(50);
+            let cut_ms = if button.stinger_cut_ms > 0 {
+                button
+                    .stinger_cut_ms
+                    .clamp(1, total_ms.saturating_sub(1).max(1))
+            } else {
+                (total_ms / 2).max(1)
+            };
+            let step = step_for(total_ms);
+            let cut = FULL * (cut_ms as f32 / total_ms as f32);
+            if let Some(inp) = self.input_mut(source) {
+                inp.pos = 0.0;
+                inp.seek_ms = Some(0);
+                inp.playing = true;
+            }
+            self.trans = Some(Trans {
+                from: self.output,
+                to,
+                effect: Effect::Cut,
+                progress: 0.0,
+                step,
+                manual: false,
+                direct: false,
+                stinger: Some(Stinger {
+                    input: source,
+                    cut,
+                    media: true,
+                    switched: false,
+                }),
+            });
+            return;
+        }
+        self.notify("Select a GT Title (with In & Out animations), Video, or Image Sequence for this Stinger.");
     }
 
     /// Per-input Quick Play: that input goes to Output with the Quick Play effect; Preview kept.
@@ -4401,7 +4456,7 @@ impl Switcher {
     fn output_frame(&mut self) {
         let mut done = None;
         let mut stinger_cut = None;
-        let mut stinger_done = false;
+        let mut stinger_done = None;
         if let Some(tr) = &mut self.trans {
             if !tr.manual {
                 tr.progress += tr.step;
@@ -4410,7 +4465,9 @@ impl Switcher {
                         stinger.switched = true;
                         stinger_cut = Some(tr.to);
                     }
-                    stinger_done = tr.progress + 0.001 >= FULL;
+                    if tr.progress + 0.001 >= FULL {
+                        stinger_done = Some(stinger.media.then_some(stinger.input));
+                    }
                 } else if tr.progress >= FULL {
                     done = Some((tr.to, tr.direct));
                 }
@@ -4422,7 +4479,12 @@ impl Switcher {
             self.finish_transition(to, false);
             self.trans = current;
         }
-        if stinger_done {
+        if let Some(media_input) = stinger_done {
+            if let Some(id) = media_input {
+                if let Some(inp) = self.input_mut(id) {
+                    inp.playing = false;
+                }
+            }
             self.trans = None;
         }
         if let Some((to, direct)) = done {
@@ -5405,11 +5467,12 @@ impl Switcher {
         }
         for (k, tb) in self.transitions.iter().enumerate() {
             out.push_str(&format!(
-                "transition\t{}\t{}\t{}\t{}\n",
+                "transition\t{}\t{}\t{}\t{}\t{}\n",
                 k,
                 tb.effect.code(),
                 tb.ms,
-                num(tb.stinger)
+                num(tb.stinger),
+                tb.stinger_cut_ms
             ));
         }
         for (channel, overlay) in self.overlays.iter().enumerate() {
@@ -5933,10 +5996,13 @@ impl Switcher {
                                 .and_then(|n| n.checked_sub(1))
                                 .and_then(|n| ids.get(n))
                                 .copied();
+                            let stinger_cut_ms =
+                                f.get(5).and_then(|n| n.parse::<u32>().ok()).unwrap_or(0);
                             s.transitions[k] = TransBtn {
                                 effect: Effect::from_code(f[2].parse().unwrap_or(0)),
                                 ms: f[3].parse().unwrap_or(DEFAULT_TRANSITION_MS),
                                 stinger,
+                                stinger_cut_ms,
                             };
                         }
                     }

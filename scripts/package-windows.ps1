@@ -29,6 +29,19 @@ try {
     Copy-Item (Join-Path $root "CHANGELOG.md") -Destination (Join-Path $stage "CHANGELOG.md")
     Copy-Item (Join-Path $root "docs\THIRD-PARTY-MIT.txt") -Destination (Join-Path $stage "THIRD-PARTY-MIT.txt")
 
+    $vcamFound = $false
+    $vcamCandidates = @(
+        (Join-Path $releaseDir "livemix_vcam.dll"),
+        (Join-Path $root "vcam-win\build\livemix_vcam.dll")
+    )
+    foreach ($vc in $vcamCandidates) {
+        if (Test-Path $vc) {
+            Copy-Item $vc -Destination (Join-Path $stage "livemix_vcam.dll")
+            $vcamFound = $true
+            break
+        }
+    }
+
     $omtFound = $false
     $omtDirs = @(
         $env:LIVEMIX_OMT_DIR,
@@ -53,6 +66,7 @@ try {
 
     Write-Host "Packaged folder : $stage"
     Write-Host "Packaged archive: $zip ($([math]::Round((Get-Item $zip).Length / 1MB, 2)) MB)"
+    Write-Host "VCam DLL bundled: $vcamFound"
     Write-Host "OMT DLLs bundled: $omtFound"
     Get-ChildItem $stage | Select-Object Name, Length | Format-Table -AutoSize
 }

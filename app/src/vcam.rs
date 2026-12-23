@@ -5,6 +5,7 @@
 //! `vcam-win/`) reads those frames so Zoom, Google Meet, Microsoft Teams, Discord, and OBS see
 //! "LiveMix Virtual Camera" as a regular webcam. On macOS, use NDI Output with NDI Virtual Input.
 
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
@@ -38,6 +39,13 @@ pub struct VcamHeader {
 
 const _: () = assert!(std::mem::size_of::<VcamHeader>() == VCAM_HEADER_BYTES);
 
+/// Returns the path to `livemix_vcam.dll` next to the running executable, if present.
+pub fn dll_path() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let candidate = exe.parent()?.join("livemix_vcam.dll");
+    candidate.is_file().then_some(candidate)
+}
+
 /// Checks whether the LiveMix DirectShow Virtual Camera COM filter is registered on Windows.
 pub fn dll_registered() -> bool {
     #[cfg(windows)]
@@ -47,6 +55,34 @@ pub fn dll_registered() -> bool {
     #[cfg(not(windows))]
     {
         false
+    }
+}
+
+/// Prompts for Windows UAC elevation and registers `livemix_vcam.dll` via `regsvr32.exe`.
+pub fn register_dll() -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        let dll = dll_path()
+            .ok_or_else(|| "livemix_vcam.dll was not found next to livemix.exe.".to_string())?;
+        win::run_regsvr32(&dll, false)
+    }
+    #[cfg(not(windows))]
+    {
+        Err("Virtual Camera DLL registration is only supported on Windows.".into())
+    }
+}
+
+/// Prompts for Windows UAC elevation and unregisters `livemix_vcam.dll` via `regsvr32.exe`.
+pub fn unregister_dll() -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        let dll = dll_path()
+            .ok_or_else(|| "livemix_vcam.dll was not found next to livemix.exe.".to_string())?;
+        win::run_regsvr32(&dll, true)
+    }
+    #[cfg(not(windows))]
+    {
+        Err("Virtual Camera DLL registration is only supported on Windows.".into())
     }
 }
 
@@ -183,6 +219,46 @@ mod win {
             result: *mut *mut c_void,
         ) -> i32;
         fn RegCloseKey(key: *mut c_void) -> i32;
+    }
+
+    #[link(name = "shell32")]
+    extern "system" {
+        fn ShellExecuteW(
+            hwnd: *mut c_void,
+            operation: *const u16,
+            file: *const u16,
+            parameters: *const u16,
+            directory: *const u16,
+            show_cmd: i32,
+        ) -> isize;
+    }
+
+    pub fn run_regsvr32(dll: &std::path::Path, unregister: bool) -> Result<(), String> {
+        let op = wide_nul("runas");
+        let file = wide_nul("regsvr32.exe");
+        let params = if unregister {
+            format!("/u /s \"{}\"", dll.display())
+        } else {
+            format!("/s \"{}\"", dll.display())
+        };
+        let params_w = wide_nul(&params);
+        let rc = unsafe {
+            ShellExecuteW(
+                std::ptr::null_mut(),
+                op.as_ptr(),
+                file.as_ptr(),
+                params_w.as_ptr(),
+                std::ptr::null(),
+                0,
+            )
+        };
+        if rc > 32 {
+            Ok(())
+        } else {
+            Err(format!(
+                "Could not launch elevated regsvr32.exe (code {rc})."
+            ))
+        }
     }
 
     fn wide_nul(s: &str) -> Vec<u16> {

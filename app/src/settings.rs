@@ -687,19 +687,71 @@ pub(crate) fn external_output_settings(ui: &mut egui::Ui, s: &mut Switcher) {
                     ui.label(format!("{src} (follows Output 1)"));
                     ui.end_row();
                     ui.label(tr(ui, "Driver"));
-                    if registered {
-                        ui.label(
-                            RichText::new("DLL Registered · Ready for Zoom / Meet / Teams / OBS")
-                                .color(Color32::from_rgb(0x10, 0xb9, 0x81)),
-                        );
-                    } else {
-                        ui.label(
-                            RichText::new(
-                                "DLL Not Registered — run PowerShell as Admin: regsvr32 livemix_vcam.dll",
-                            )
-                            .color(Color32::from_rgb(0xf5, 0x9e, 0x0b)),
-                        );
-                    }
+                    let has_dll = crate::vcam::dll_path().is_some();
+                    ui.vertical(|ui| {
+                        if registered {
+                            ui.label(
+                                RichText::new("DLL Registered · Ready for Zoom / Meet / Teams / OBS")
+                                    .color(Color32::from_rgb(0x10, 0xb9, 0x81)),
+                            );
+                        } else if has_dll {
+                            ui.label(
+                                RichText::new("DLL found, not registered yet.")
+                                    .color(Color32::from_rgb(0xf5, 0x9e, 0x0b)),
+                            );
+                        } else {
+                            ui.label(
+                                RichText::new(
+                                    "livemix_vcam.dll not found next to livemix.exe.",
+                                )
+                                .color(Color32::from_rgb(0xef, 0x44, 0x44)),
+                            );
+                        }
+                        if has_dll {
+                            ui.add_space(2.0);
+                            ui.horizontal(|ui| {
+                                if registered {
+                                    if ui
+                                        .button("Unregister Virtual Camera")
+                                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                        .on_hover_text(
+                                            "Opens a Windows Admin prompt (UAC) to remove the DirectShow Virtual Camera filter",
+                                        )
+                                        .clicked()
+                                    {
+                                        match crate::vcam::unregister_dll() {
+                                            Ok(()) => {
+                                                s.vcam_status =
+                                                    "UAC prompt opened to unregister Virtual Camera."
+                                                        .into();
+                                            }
+                                            Err(err) => s.vcam_status = err,
+                                        }
+                                    }
+                                } else if ui
+                                    .button(
+                                        RichText::new("Register Virtual Camera")
+                                            .strong()
+                                            .color(Color32::from_rgb(0x10, 0xb9, 0x81)),
+                                    )
+                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                    .on_hover_text(
+                                        "Opens a Windows Admin prompt (UAC) to register livemix_vcam.dll",
+                                    )
+                                    .clicked()
+                                {
+                                    match crate::vcam::register_dll() {
+                                        Ok(()) => {
+                                            s.vcam_status =
+                                                "UAC prompt opened — accept to finish registration."
+                                                    .into();
+                                        }
+                                        Err(err) => s.vcam_status = err,
+                                    }
+                                }
+                            });
+                        }
+                    });
                     ui.end_row();
                     if !s.vcam_status.is_empty() {
                         ui.label(tr(ui, "Details"));

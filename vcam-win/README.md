@@ -32,7 +32,9 @@ To build and register in one step (PowerShell as **Administrator**):
 
 ## Register / Unregister
 
-Run PowerShell as **Administrator** (required once, or after moving the DLL):
+In LiveMix, open **Settings → External Output → Virtual Cam** and click **Register Virtual Camera** (or **Unregister Virtual Camera**) — Windows will show an Admin (UAC) prompt automatically when `livemix_vcam.dll` is next to `livemix.exe`.
+
+Manual alternative (PowerShell as **Administrator**):
 
 ```powershell
 # Register
