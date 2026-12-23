@@ -24,10 +24,10 @@ use clap_sys::id::clap_id;
 use clap_sys::plugin::*;
 use clap_sys::process::*;
 use clap_sys::stream::*;
-use clap_sys::version::{CLAP_VERSION, clap_version_is_compatible};
+use clap_sys::version::{clap_version_is_compatible, CLAP_VERSION};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::ffi::{CStr, CString, c_char, c_void};
+use std::ffi::{c_char, c_void, CStr, CString};
 use std::path::{Path, PathBuf};
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -73,11 +73,19 @@ pub struct PluginSlot {
 }
 
 fn text(p: *const c_char) -> String {
-    if p.is_null() { String::new() } else { unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned() }
+    if p.is_null() {
+        String::new()
+    } else {
+        unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned()
+    }
 }
 
 fn fixed_text(chars: &[c_char]) -> String {
-    let bytes: Vec<u8> = chars.iter().take_while(|c| **c != 0).map(|c| *c as u8).collect();
+    let bytes: Vec<u8> = chars
+        .iter()
+        .take_while(|c| **c != 0)
+        .map(|c| *c as u8)
+        .collect();
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
@@ -127,13 +135,18 @@ impl Library {
     }
 
     pub fn plugins(&self, path: &Path) -> Vec<PluginInfo> {
-        let Some(factory) = self.factory() else { return Vec::new() };
-        let (Some(count), Some(get)) = (factory.get_plugin_count, factory.get_plugin_descriptor) else {
+        let Some(factory) = self.factory() else {
+            return Vec::new();
+        };
+        let (Some(count), Some(get)) = (factory.get_plugin_count, factory.get_plugin_descriptor)
+        else {
             return Vec::new();
         };
         let mut found = Vec::new();
         for n in 0..unsafe { count(factory) } {
-            let Some(descriptor) = (unsafe { get(factory, n).as_ref() }) else { continue };
+            let Some(descriptor) = (unsafe { get(factory, n).as_ref() }) else {
+                continue;
+            };
             let mut features = Vec::new();
             let mut feature = descriptor.features;
             while !feature.is_null() && !unsafe { *feature }.is_null() {
@@ -185,7 +198,12 @@ pub fn describe_apart(file: &Path) -> Result<Vec<PluginInfo>, String> {
     use std::process::{Command, Stdio};
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let mut command = Command::new(exe);
-    command.arg("--scan-clap").arg(file).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+    command
+        .arg("--scan-clap")
+        .arg(file)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -202,17 +220,29 @@ pub fn describe_apart(file: &Path) -> Result<Vec<PluginInfo>, String> {
     loop {
         match child.try_wait() {
             Ok(Some(status)) if status.success() => break,
-            Ok(Some(status)) => return Err(format!("The plug-in ended the scan abnormally ({status})")),
-            Ok(None) if std::time::Instant::now() < deadline => std::thread::sleep(std::time::Duration::from_millis(20)),
-            Ok(None) => { let _ = child.kill(); return Err("The plug-in took too long to answer".into()); }
+            Ok(Some(status)) => {
+                return Err(format!("The plug-in ended the scan abnormally ({status})"))
+            }
+            Ok(None) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(std::time::Duration::from_millis(20))
+            }
+            Ok(None) => {
+                let _ = child.kill();
+                return Err("The plug-in took too long to answer".into());
+            }
             Err(error) => return Err(error.to_string()),
         }
     }
     let out = reader.join().unwrap_or_default();
-    let value: serde_json::Value = serde_json::from_str(out.trim()).map_err(|e| format!("Unreadable scan answer: {e}"))?;
+    let value: serde_json::Value =
+        serde_json::from_str(out.trim()).map_err(|e| format!("Unreadable scan answer: {e}"))?;
     match value.get("Ok") {
         Some(list) => serde_json::from_value(list.clone()).map_err(|e| e.to_string()),
-        None => Err(value.get("Err").and_then(|e| e.as_str()).unwrap_or("Unknown error").to_owned()),
+        None => Err(value
+            .get("Err")
+            .and_then(|e| e.as_str())
+            .unwrap_or("Unknown error")
+            .to_owned()),
     }
 }
 
@@ -224,13 +254,24 @@ pub fn folders() -> Vec<PathBuf> {
     }
     #[cfg(windows)]
     {
-        if let Some(common) = std::env::var_os("CommonProgramFiles") { folders.push(PathBuf::from(common).join("CLAP")); }
-        if let Some(local) = std::env::var_os("LOCALAPPDATA") { folders.push(PathBuf::from(local).join("Programs").join("Common").join("CLAP")); }
+        if let Some(common) = std::env::var_os("CommonProgramFiles") {
+            folders.push(PathBuf::from(common).join("CLAP"));
+        }
+        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+            folders.push(
+                PathBuf::from(local)
+                    .join("Programs")
+                    .join("Common")
+                    .join("CLAP"),
+            );
+        }
     }
     #[cfg(target_os = "macos")]
     {
         folders.push(PathBuf::from("/Library/Audio/Plug-Ins/CLAP"));
-        if let Some(home) = std::env::var_os("HOME") { folders.push(PathBuf::from(home).join("Library/Audio/Plug-Ins/CLAP")); }
+        if let Some(home) = std::env::var_os("HOME") {
+            folders.push(PathBuf::from(home).join("Library/Audio/Plug-Ins/CLAP"));
+        }
     }
     folders
 }
@@ -238,10 +279,15 @@ pub fn folders() -> Vec<PathBuf> {
 /// Every `.clap` file below `folders`, two levels deep.
 pub fn files(folders: &[PathBuf]) -> Vec<PathBuf> {
     fn walk(folder: &Path, depth: usize, out: &mut Vec<PathBuf>) {
-        let Ok(entries) = std::fs::read_dir(folder) else { return };
+        let Ok(entries) = std::fs::read_dir(folder) else {
+            return;
+        };
         for entry in entries.flatten() {
             let path = entry.path();
-            if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("clap")) {
+            if path
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("clap"))
+            {
                 out.push(path);
             } else if depth > 0 && path.is_dir() {
                 walk(&path, depth - 1, out);
@@ -249,7 +295,9 @@ pub fn files(folders: &[PathBuf]) -> Vec<PathBuf> {
         }
     }
     let mut out = Vec::new();
-    for folder in folders { walk(folder, 2, &mut out); }
+    for folder in folders {
+        walk(folder, 2, &mut out);
+    }
     out.sort();
     out.dedup();
     out
@@ -277,44 +325,87 @@ unsafe fn requests<'a>(host: *const clap_host) -> &'a Requests {
 
 unsafe extern "C" fn host_extension(_: *const clap_host, id: *const c_char) -> *const c_void {
     let id = unsafe { CStr::from_ptr(id) };
-    if id == CLAP_EXT_LOG { &HOST_LOG as *const _ as *const c_void }
-    else if id == CLAP_EXT_PARAMS { &HOST_PARAMS as *const _ as *const c_void }
-    else if id == CLAP_EXT_STATE { &HOST_STATE as *const _ as *const c_void }
-    else if id == CLAP_EXT_LATENCY { &HOST_LATENCY as *const _ as *const c_void }
-    else if id == CLAP_EXT_AUDIO_PORTS { &HOST_PORTS as *const _ as *const c_void }
-    else { null() }
+    if id == CLAP_EXT_LOG {
+        &HOST_LOG as *const _ as *const c_void
+    } else if id == CLAP_EXT_PARAMS {
+        &HOST_PARAMS as *const _ as *const c_void
+    } else if id == CLAP_EXT_STATE {
+        &HOST_STATE as *const _ as *const c_void
+    } else if id == CLAP_EXT_LATENCY {
+        &HOST_LATENCY as *const _ as *const c_void
+    } else if id == CLAP_EXT_AUDIO_PORTS {
+        &HOST_PORTS as *const _ as *const c_void
+    } else {
+        null()
+    }
 }
 
-unsafe extern "C" fn host_restart(host: *const clap_host) { unsafe { requests(host) }.rescan.store(true, Ordering::Relaxed); }
+unsafe extern "C" fn host_restart(host: *const clap_host) {
+    unsafe { requests(host) }
+        .rescan
+        .store(true, Ordering::Relaxed);
+}
 /// The sound thread already calls every plug-in on every block.
 unsafe extern "C" fn host_process(_: *const clap_host) {}
 unsafe extern "C" fn host_callback(_: *const clap_host) {}
 
-static HOST_LOG: clap_host_log = clap_host_log { log: Some(host_log) };
+static HOST_LOG: clap_host_log = clap_host_log {
+    log: Some(host_log),
+};
 
-unsafe extern "C" fn host_log(_: *const clap_host, severity: clap_log_severity, msg: *const c_char) {
-    if severity >= CLAP_LOG_WARNING { eprintln!("CLAP plug-in: {}", text(msg)); }
+unsafe extern "C" fn host_log(
+    _: *const clap_host,
+    severity: clap_log_severity,
+    msg: *const c_char,
+) {
+    if severity >= CLAP_LOG_WARNING {
+        eprintln!("CLAP plug-in: {}", text(msg));
+    }
 }
 
 static HOST_PARAMS: clap_host_params = clap_host_params {
-    rescan: Some(params_rescan), clear: Some(params_clear), request_flush: Some(params_flush),
+    rescan: Some(params_rescan),
+    clear: Some(params_clear),
+    request_flush: Some(params_flush),
 };
 unsafe extern "C" fn params_rescan(host: *const clap_host, _: clap_param_rescan_flags) {
-    unsafe { requests(host) }.rescan.store(true, Ordering::Relaxed);
+    unsafe { requests(host) }
+        .rescan
+        .store(true, Ordering::Relaxed);
 }
 unsafe extern "C" fn params_clear(_: *const clap_host, _: clap_id, _: clap_param_clear_flags) {}
 unsafe extern "C" fn params_flush(_: *const clap_host) {}
 
-static HOST_STATE: clap_host_state = clap_host_state { mark_dirty: Some(mark_dirty) };
-unsafe extern "C" fn mark_dirty(host: *const clap_host) { unsafe { requests(host) }.dirty.store(true, Ordering::Relaxed); }
+static HOST_STATE: clap_host_state = clap_host_state {
+    mark_dirty: Some(mark_dirty),
+};
+unsafe extern "C" fn mark_dirty(host: *const clap_host) {
+    unsafe { requests(host) }
+        .dirty
+        .store(true, Ordering::Relaxed);
+}
 
-static HOST_LATENCY: clap_host_latency = clap_host_latency { changed: Some(latency_changed) };
-unsafe extern "C" fn latency_changed(host: *const clap_host) { unsafe { requests(host) }.rescan.store(true, Ordering::Relaxed); }
+static HOST_LATENCY: clap_host_latency = clap_host_latency {
+    changed: Some(latency_changed),
+};
+unsafe extern "C" fn latency_changed(host: *const clap_host) {
+    unsafe { requests(host) }
+        .rescan
+        .store(true, Ordering::Relaxed);
+}
 
-static HOST_PORTS: clap_host_audio_ports =
-    clap_host_audio_ports { is_rescan_flag_supported: Some(no_port_flag), rescan: Some(ports_rescan) };
-unsafe extern "C" fn no_port_flag(_: *const clap_host, _: u32) -> bool { false }
-unsafe extern "C" fn ports_rescan(host: *const clap_host, _: u32) { unsafe { requests(host) }.rescan.store(true, Ordering::Relaxed); }
+static HOST_PORTS: clap_host_audio_ports = clap_host_audio_ports {
+    is_rescan_flag_supported: Some(no_port_flag),
+    rescan: Some(ports_rescan),
+};
+unsafe extern "C" fn no_port_flag(_: *const clap_host, _: u32) -> bool {
+    false
+}
+unsafe extern "C" fn ports_rescan(host: *const clap_host, _: u32) {
+    unsafe { requests(host) }
+        .rescan
+        .store(true, Ordering::Relaxed);
+}
 
 const HOST_NAME: &CStr = c"LiveMix";
 const HOST_VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "\0");
@@ -381,10 +472,14 @@ impl Plugin {
         shell.host.host_data = Arc::as_ptr(&shell.requests) as *mut c_void;
         let c_id = CString::new(id).map_err(|e| e.to_string())?;
         let raw = unsafe { create(factory, &shell.host, c_id.as_ptr()) };
-        if raw.is_null() { return Err(format!("{id} is not in this file")); }
+        if raw.is_null() {
+            return Err(format!("{id} is not in this file"));
+        }
         let init = unsafe { (*raw).init };
         if !init.is_some_and(|f| unsafe { f(raw) }) {
-            if let Some(destroy) = unsafe { (*raw).destroy } { unsafe { destroy(raw) }; }
+            if let Some(destroy) = unsafe { (*raw).destroy } {
+                unsafe { destroy(raw) };
+            }
             return Err("The plug-in could not initialise".into());
         }
         let extension = |name: &CStr| match unsafe { (*raw).get_extension } {
@@ -401,26 +496,41 @@ impl Plugin {
             _lib: lib,
             active: false,
         };
-        plugin.ports = plugin.read_ports(extension(CLAP_EXT_AUDIO_PORTS) as *const clap_plugin_audio_ports);
+        plugin.ports =
+            plugin.read_ports(extension(CLAP_EXT_AUDIO_PORTS) as *const clap_plugin_audio_ports);
         Ok(plugin)
     }
 
     fn read_ports(&self, extension: *const clap_plugin_audio_ports) -> Ports {
-        let Some(extension) = (unsafe { extension.as_ref() }) else { return Ports::default() };
-        let (Some(count), Some(get)) = (extension.count, extension.get) else { return Ports::default() };
+        let Some(extension) = (unsafe { extension.as_ref() }) else {
+            return Ports::default();
+        };
+        let (Some(count), Some(get)) = (extension.count, extension.get) else {
+            return Ports::default();
+        };
         let mut ports = Ports::default();
         for input in [true, false] {
             let mut list = Vec::new();
             let mut main = None;
             for n in 0..unsafe { count(self.raw, input) } {
                 let mut info: clap_audio_port_info = unsafe { std::mem::zeroed() };
-                if !unsafe { get(self.raw, n, input, &mut info) } { continue; }
-                if info.flags & CLAP_AUDIO_PORT_IS_MAIN != 0 && main.is_none() { main = Some(list.len()); }
+                if !unsafe { get(self.raw, n, input, &mut info) } {
+                    continue;
+                }
+                if info.flags & CLAP_AUDIO_PORT_IS_MAIN != 0 && main.is_none() {
+                    main = Some(list.len());
+                }
                 list.push(info.channel_count);
             }
             // Without a port marked main, the first one is.
             let main = main.or((!list.is_empty()).then_some(0));
-            if input { ports.inputs = list; ports.main_in = main; } else { ports.outputs = list; ports.main_out = main; }
+            if input {
+                ports.inputs = list;
+                ports.main_in = main;
+            } else {
+                ports.outputs = list;
+                ports.main_out = main;
+            }
         }
         ports
     }
@@ -435,10 +545,17 @@ impl Plugin {
     }
 
     pub fn load_state(&self, bytes: &[u8]) -> bool {
-        let Some(extension) = (unsafe { self.state.as_ref() }) else { return false };
-        let Some(load) = extension.load else { return false };
+        let Some(extension) = (unsafe { self.state.as_ref() }) else {
+            return false;
+        };
+        let Some(load) = extension.load else {
+            return false;
+        };
         let mut reader = Reader { bytes, at: 0 };
-        let stream = clap_istream { ctx: &mut reader as *mut Reader as *mut c_void, read: Some(read_bytes) };
+        let stream = clap_istream {
+            ctx: &mut reader as *mut Reader as *mut c_void,
+            read: Some(read_bytes),
+        };
         unsafe { load(self.raw, &stream) }
     }
 
@@ -446,7 +563,10 @@ impl Plugin {
         let extension = unsafe { self.state.as_ref() }?;
         let save = extension.save?;
         let mut out: Vec<u8> = Vec::new();
-        let stream = clap_ostream { ctx: &mut out as *mut Vec<u8> as *mut c_void, write: Some(write_bytes) };
+        let stream = clap_ostream {
+            ctx: &mut out as *mut Vec<u8> as *mut c_void,
+            write: Some(write_bytes),
+        };
         unsafe { save(self.raw, &stream) }.then_some(out)
     }
 
@@ -459,17 +579,31 @@ impl Plugin {
     }
 
     pub fn params(&self) -> Vec<Param> {
-        let Some(extension) = (unsafe { self.params.as_ref() }) else { return Vec::new() };
-        let (Some(count), Some(get_info)) = (extension.count, extension.get_info) else { return Vec::new() };
+        let Some(extension) = (unsafe { self.params.as_ref() }) else {
+            return Vec::new();
+        };
+        let (Some(count), Some(get_info)) = (extension.count, extension.get_info) else {
+            return Vec::new();
+        };
         let mut out = Vec::new();
         for n in 0..unsafe { count(self.raw) } {
             let mut info: clap_param_info = unsafe { std::mem::zeroed() };
-            if !unsafe { get_info(self.raw, n, &mut info) } || info.flags & CLAP_PARAM_IS_HIDDEN != 0 { continue; }
+            if !unsafe { get_info(self.raw, n, &mut info) }
+                || info.flags & CLAP_PARAM_IS_HIDDEN != 0
+            {
+                continue;
+            }
             let mut value = info.default_value;
-            if let Some(get) = extension.get_value { unsafe { get(self.raw, info.id, &mut value) }; }
+            if let Some(get) = extension.get_value {
+                unsafe { get(self.raw, info.id, &mut value) };
+            }
             out.push(Param {
-                id: info.id, name: fixed_text(&info.name), min: info.min_value, max: info.max_value,
-                value, text: self.value_text(info.id, value),
+                id: info.id,
+                name: fixed_text(&info.name),
+                min: info.min_value,
+                max: info.max_value,
+                value,
+                text: self.value_text(info.id, value),
                 stepped: info.flags & CLAP_PARAM_IS_STEPPED != 0,
                 read_only: info.flags & CLAP_PARAM_IS_READONLY != 0,
             });
@@ -481,43 +615,78 @@ impl Plugin {
         let to_text = unsafe { self.params.as_ref() }.and_then(|p| p.value_to_text);
         let mut buffer = [0 as c_char; 128];
         match to_text {
-            Some(f) if unsafe { f(self.raw, id, value, buffer.as_mut_ptr(), buffer.len() as u32) } => fixed_text(&buffer),
+            Some(f)
+                if unsafe {
+                    f(
+                        self.raw,
+                        id,
+                        value,
+                        buffer.as_mut_ptr(),
+                        buffer.len() as u32,
+                    )
+                } =>
+            {
+                fixed_text(&buffer)
+            }
             _ => format!("{value:.2}"),
         }
     }
 
     /// Calls the plug-in's main-thread hook; the plug-in is ours to call on the interface thread.
     pub fn on_main_thread(&self) {
-        if let Some(f) = unsafe { (*self.raw).on_main_thread } { unsafe { f(self.raw) }; }
+        if let Some(f) = unsafe { (*self.raw).on_main_thread } {
+            unsafe { f(self.raw) };
+        }
     }
 
-    fn processor(&self) -> Processor { Processor::new(self) }
+    fn processor(&self) -> Processor {
+        Processor::new(self)
+    }
 }
 
 impl Drop for Plugin {
     fn drop(&mut self) {
         unsafe {
             if self.active {
-                if let Some(f) = (*self.raw).deactivate { f(self.raw); }
+                if let Some(f) = (*self.raw).deactivate {
+                    f(self.raw);
+                }
             }
-            if let Some(f) = (*self.raw).destroy { f(self.raw); }
+            if let Some(f) = (*self.raw).destroy {
+                f(self.raw);
+            }
         }
     }
 }
 
-struct Reader<'a> { bytes: &'a [u8], at: usize }
+struct Reader<'a> {
+    bytes: &'a [u8],
+    at: usize,
+}
 
-unsafe extern "C" fn read_bytes(stream: *const clap_istream, buffer: *mut c_void, size: u64) -> i64 {
+unsafe extern "C" fn read_bytes(
+    stream: *const clap_istream,
+    buffer: *mut c_void,
+    size: u64,
+) -> i64 {
     let reader = unsafe { &mut *((*stream).ctx as *mut Reader) };
     let n = (size as usize).min(reader.bytes.len() - reader.at);
-    unsafe { std::ptr::copy_nonoverlapping(reader.bytes[reader.at..].as_ptr(), buffer as *mut u8, n) };
+    unsafe {
+        std::ptr::copy_nonoverlapping(reader.bytes[reader.at..].as_ptr(), buffer as *mut u8, n)
+    };
     reader.at += n;
     n as i64
 }
 
-unsafe extern "C" fn write_bytes(stream: *const clap_ostream, buffer: *const c_void, size: u64) -> i64 {
+unsafe extern "C" fn write_bytes(
+    stream: *const clap_ostream,
+    buffer: *const c_void,
+    size: u64,
+) -> i64 {
     let out = unsafe { &mut *((*stream).ctx as *mut Vec<u8>) };
-    out.extend_from_slice(unsafe { std::slice::from_raw_parts(buffer as *const u8, size as usize) });
+    out.extend_from_slice(unsafe {
+        std::slice::from_raw_parts(buffer as *const u8, size as usize)
+    });
     size as i64
 }
 
@@ -532,12 +701,20 @@ unsafe extern "C" fn events_size(list: *const clap_input_events) -> u32 {
     unsafe { &*((*list).ctx as *const InEvents) }.events.len() as u32
 }
 
-unsafe extern "C" fn events_get(list: *const clap_input_events, index: u32) -> *const clap_event_header {
+unsafe extern "C" fn events_get(
+    list: *const clap_input_events,
+    index: u32,
+) -> *const clap_event_header {
     let events = &unsafe { &*((*list).ctx as *const InEvents) }.events;
-    events.get(index as usize).map_or(null(), |e| &e.header as *const _)
+    events
+        .get(index as usize)
+        .map_or(null(), |e| &e.header as *const _)
 }
 
-unsafe extern "C" fn events_push(list: *const clap_output_events, event: *const clap_event_header) -> bool {
+unsafe extern "C" fn events_push(
+    list: *const clap_output_events,
+    event: *const clap_event_header,
+) -> bool {
     let requests = unsafe { &*((*list).ctx as *const Requests) };
     let header = unsafe { &*event };
     // A parameter the plug-in changed itself: the project must learn it.
@@ -575,32 +752,55 @@ impl Processor {
         let mut channels = Vec::new();
         let mut pointers = Vec::new();
         let mut buffers = |list: &[u32]| -> Vec<clap_audio_buffer> {
-            list.iter().map(|count| {
-                let mut ptrs = Vec::new();
-                for _ in 0..*count {
-                    let mut channel = vec![0f32; MAX_FRAMES];
-                    ptrs.push(channel.as_mut_ptr());
-                    channels.push(channel);
-                }
-                let buffer = clap_audio_buffer {
-                    data32: ptrs.as_mut_ptr(), data64: null_mut(), channel_count: *count, latency: 0, constant_mask: 0,
-                };
-                pointers.push(ptrs);
-                buffer
-            }).collect()
+            list.iter()
+                .map(|count| {
+                    let mut ptrs = Vec::new();
+                    for _ in 0..*count {
+                        let mut channel = vec![0f32; MAX_FRAMES];
+                        ptrs.push(channel.as_mut_ptr());
+                        channels.push(channel);
+                    }
+                    let buffer = clap_audio_buffer {
+                        data32: ptrs.as_mut_ptr(),
+                        data64: null_mut(),
+                        channel_count: *count,
+                        latency: 0,
+                        constant_mask: 0,
+                    };
+                    pointers.push(ptrs);
+                    buffer
+                })
+                .collect()
         };
         let inputs = buffers(&ports.inputs);
         let outputs = buffers(&ports.outputs);
         let mut in_events = Box::new(InEvents {
-            list: clap_input_events { ctx: null_mut(), size: Some(events_size), get: Some(events_get) },
+            list: clap_input_events {
+                ctx: null_mut(),
+                size: Some(events_size),
+                get: Some(events_get),
+            },
             events: Vec::with_capacity(256),
         });
         in_events.list.ctx = &mut *in_events as *mut InEvents as *mut c_void;
         let requests = plugin.shell.requests.clone();
-        let out_events = Box::new(clap_output_events { ctx: Arc::as_ptr(&requests) as *mut c_void, try_push: Some(events_push) });
+        let out_events = Box::new(clap_output_events {
+            ctx: Arc::as_ptr(&requests) as *mut c_void,
+            try_push: Some(events_push),
+        });
         Processor {
-            raw: plugin.raw, params: plugin.params, started: false, steady: 0, ports,
-            _channels: channels, _pointers: pointers, inputs, outputs, in_events, out_events, _requests: requests,
+            raw: plugin.raw,
+            params: plugin.params,
+            started: false,
+            steady: 0,
+            ports,
+            _channels: channels,
+            _pointers: pointers,
+            inputs,
+            outputs,
+            in_events,
+            out_events,
+            _requests: requests,
         }
     }
 
@@ -609,10 +809,19 @@ impl Processor {
         for (id, value) in changes.iter().take(self.in_events.events.capacity()) {
             self.in_events.events.push(clap_event_param_value {
                 header: clap_event_header {
-                    size: size_of::<clap_event_param_value>() as u32, time: 0,
-                    space_id: CLAP_CORE_EVENT_SPACE_ID, type_: CLAP_EVENT_PARAM_VALUE, flags: 0,
+                    size: size_of::<clap_event_param_value>() as u32,
+                    time: 0,
+                    space_id: CLAP_CORE_EVENT_SPACE_ID,
+                    type_: CLAP_EVENT_PARAM_VALUE,
+                    flags: 0,
                 },
-                param_id: *id, cookie: null_mut(), note_id: -1, port_index: -1, channel: -1, key: -1, value: *value,
+                param_id: *id,
+                cookie: null_mut(),
+                note_id: -1,
+                port_index: -1,
+                channel: -1,
+                key: -1,
+                value: *value,
             });
         }
     }
@@ -636,40 +845,70 @@ impl Processor {
         if !self.started {
             let start = unsafe { (*self.raw).start_processing };
             self.started = start.is_none_or(|f| unsafe { f(self.raw) });
-            if !self.started { return; }
+            if !self.started {
+                return;
+            }
         }
-        let Some(process) = (unsafe { (*self.raw).process }) else { return };
+        let Some(process) = (unsafe { (*self.raw).process }) else {
+            return;
+        };
         let input = &self.inputs[main_in];
         unsafe {
             let channel = |n: usize| std::slice::from_raw_parts_mut(*input.data32.add(n), frames);
             match input.channel_count {
                 0 => {}
-                1 => for (d, p) in channel(0).iter_mut().zip(block.as_chunks::<2>().0) { *d = (p[0] + p[1]) * 0.5; },
+                1 => {
+                    for (d, p) in channel(0).iter_mut().zip(block.as_chunks::<2>().0) {
+                        *d = (p[0] + p[1]) * 0.5;
+                    }
+                }
                 _ => {
                     let (left, right) = (channel(0), channel(1));
-                    for (n, p) in block.as_chunks::<2>().0.iter().take(frames).enumerate() { left[n] = p[0]; right[n] = p[1]; }
+                    for (n, p) in block.as_chunks::<2>().0.iter().take(frames).enumerate() {
+                        left[n] = p[0];
+                        right[n] = p[1];
+                    }
                 }
             }
         }
         self.queue(changes);
         let data = clap_process {
-            steady_time: self.steady, frames_count: frames as u32, transport: null(),
-            audio_inputs: self.inputs.as_ptr(), audio_outputs: self.outputs.as_mut_ptr(),
-            audio_inputs_count: self.inputs.len() as u32, audio_outputs_count: self.outputs.len() as u32,
-            in_events: &self.in_events.list, out_events: &*self.out_events,
+            steady_time: self.steady,
+            frames_count: frames as u32,
+            transport: null(),
+            audio_inputs: self.inputs.as_ptr(),
+            audio_outputs: self.outputs.as_mut_ptr(),
+            audio_inputs_count: self.inputs.len() as u32,
+            audio_outputs_count: self.outputs.len() as u32,
+            in_events: &self.in_events.list,
+            out_events: &*self.out_events,
         };
         let status = unsafe { process(self.raw, &data) };
         self.steady += frames as i64;
-        if status == CLAP_PROCESS_ERROR { return; }
+        if status == CLAP_PROCESS_ERROR {
+            return;
+        }
         let output = &self.outputs[main_out];
         unsafe {
             let channel = |n: usize| std::slice::from_raw_parts(*output.data32.add(n), frames);
             match output.channel_count {
                 0 => {}
-                1 => for (p, v) in block.as_chunks_mut::<2>().0.iter_mut().zip(channel(0)) { *p = [*v, *v]; },
+                1 => {
+                    for (p, v) in block.as_chunks_mut::<2>().0.iter_mut().zip(channel(0)) {
+                        *p = [*v, *v];
+                    }
+                }
                 _ => {
                     let (left, right) = (channel(0), channel(1));
-                    for (n, p) in block.as_chunks_mut::<2>().0.iter_mut().take(frames).enumerate() { *p = [left[n], right[n]]; }
+                    for (n, p) in block
+                        .as_chunks_mut::<2>()
+                        .0
+                        .iter_mut()
+                        .take(frames)
+                        .enumerate()
+                    {
+                        *p = [left[n], right[n]];
+                    }
                 }
             }
         }
@@ -677,21 +916,27 @@ impl Processor {
 
     /// Hands parameter changes over while no sound goes through.
     pub fn flush(&mut self, changes: &[(u32, f64)]) {
-        let Some(flush) = (unsafe { self.params.as_ref() }).and_then(|p| p.flush) else { return };
+        let Some(flush) = (unsafe { self.params.as_ref() }).and_then(|p| p.flush) else {
+            return;
+        };
         self.queue(changes);
         unsafe { flush(self.raw, &self.in_events.list, &*self.out_events) };
     }
 
     pub fn stop(&mut self) {
         if self.started {
-            if let Some(f) = unsafe { (*self.raw).stop_processing } { unsafe { f(self.raw) }; }
+            if let Some(f) = unsafe { (*self.raw).stop_processing } {
+                unsafe { f(self.raw) };
+            }
             self.started = false;
         }
     }
 }
 
 impl Drop for Processor {
-    fn drop(&mut self) { self.stop(); }
+    fn drop(&mut self) {
+        self.stop();
+    }
 }
 
 // ------------------------------------------------------------ on an input
@@ -715,9 +960,17 @@ pub struct PluginRun {
 impl PluginRun {
     /// Treats a block of interleaved stereo in place.
     pub fn run(&self, block: &mut [f32]) {
-        if !self.enabled.load(Ordering::Relaxed) { return; }
-        let Ok(mut processor) = self.processor.try_lock() else { return };
-        let changes = self.changes.try_lock().map(|mut list| std::mem::take(&mut *list)).unwrap_or_default();
+        if !self.enabled.load(Ordering::Relaxed) {
+            return;
+        }
+        let Ok(mut processor) = self.processor.try_lock() else {
+            return;
+        };
+        let changes = self
+            .changes
+            .try_lock()
+            .map(|mut list| std::mem::take(&mut *list))
+            .unwrap_or_default();
         processor.run(block, &changes);
     }
 }
@@ -742,18 +995,32 @@ impl Hosted {
         plugin.activate(f64::from(crate::audio::RATE))?;
         if !slot.state.is_empty() {
             use base64::Engine;
-            if let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(&slot.state) { plugin.load_state(&bytes); }
+            if let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(&slot.state) {
+                plugin.load_state(&bytes);
+            }
         }
         let latency = plugin.latency();
         let params = plugin.params();
         let mut processor = plugin.processor();
-        if slot.state.is_empty() && !slot.params.is_empty() { processor.flush(&slot.params); }
-        let owner = Arc::new(Owner { plugin: Mutex::new(plugin) });
-        let run = Arc::new(PluginRun {
-            processor: Mutex::new(processor), enabled: AtomicBool::new(slot.enabled),
-            changes: Mutex::new(Vec::new()), _owner: owner.clone(),
+        if slot.state.is_empty() && !slot.params.is_empty() {
+            processor.flush(&slot.params);
+        }
+        let owner = Arc::new(Owner {
+            plugin: Mutex::new(plugin),
         });
-        Ok(Hosted { owner, run, requests, latency, params })
+        let run = Arc::new(PluginRun {
+            processor: Mutex::new(processor),
+            enabled: AtomicBool::new(slot.enabled),
+            changes: Mutex::new(Vec::new()),
+            _owner: owner.clone(),
+        });
+        Ok(Hosted {
+            owner,
+            run,
+            requests,
+            latency,
+            params,
+        })
     }
 
     /// Reads the parameters again, after the plug-in asked for it or a value was set.
@@ -783,7 +1050,9 @@ impl Hosted {
 
 /// Runs every enabled plug-in of an input over a block of interleaved stereo.
 pub fn run_chain(chain: &[Arc<PluginRun>], block: &mut [f32]) {
-    for plugin in chain { plugin.run(block); }
+    for plugin in chain {
+        plugin.run(block);
+    }
 }
 
 /// The plug-ins of every input, by input and slot.
@@ -804,7 +1073,9 @@ pub struct Registry {
 impl Registry {
     /// Looks for plug-ins in the background, one separate process per file.
     pub fn start_scan(&mut self) {
-        if self.scan.is_some() { return; }
+        if self.scan.is_some() {
+            return;
+        }
         let (sender, receiver) = std::sync::mpsc::channel();
         self.scan = Some(receiver);
         std::thread::spawn(move || {
@@ -831,7 +1102,9 @@ impl Registry {
 }
 
 /// Plug-in latency in milliseconds, for display.
-pub fn latency_ms(samples: u32) -> f32 { samples as f32 * 1000.0 / crate::audio::RATE as f32 }
+pub fn latency_ms(samples: u32) -> f32 {
+    samples as f32 * 1000.0 / crate::audio::RATE as f32
+}
 
 #[allow(dead_code)]
 fn _assert_stereo(_: Stereo) {}
@@ -847,17 +1120,35 @@ mod tests {
         let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
         let status = std::process::Command::new(cargo)
             .args(["build", "--quiet", "--manifest-path"])
-            .arg(root.join("fixtures").join("clap-test-gain").join("Cargo.toml"))
-            .arg("--target-dir").arg(&target)
-            .status().expect("cargo");
+            .arg(
+                root.join("fixtures")
+                    .join("clap-test-gain")
+                    .join("Cargo.toml"),
+            )
+            .arg("--target-dir")
+            .arg(&target)
+            .status()
+            .expect("cargo");
         assert!(status.success(), "the test plug-in did not build");
-        let file = if cfg!(windows) { "clap_test_gain.dll" } else if cfg!(target_os = "macos") { "libclap_test_gain.dylib" } else { "libclap_test_gain.so" };
+        let file = if cfg!(windows) {
+            "clap_test_gain.dll"
+        } else if cfg!(target_os = "macos") {
+            "libclap_test_gain.dylib"
+        } else {
+            "libclap_test_gain.so"
+        };
         target.join("debug").join(file)
     }
 
     fn slot(path: &Path) -> PluginSlot {
-        PluginSlot { uid: 1, path: path.to_string_lossy().into_owned(), id: "org.livemix.test-gain".into(),
-            name: "Test Gain".into(), enabled: true, ..Default::default() }
+        PluginSlot {
+            uid: 1,
+            path: path.to_string_lossy().into_owned(),
+            id: "org.livemix.test-gain".into(),
+            name: "Test Gain".into(),
+            enabled: true,
+            ..Default::default()
+        }
     }
 
     #[test]
@@ -867,7 +1158,10 @@ mod tests {
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].id, "org.livemix.test-gain");
         assert!(found[0].treats_sound());
-        assert!(describe(Path::new("Cargo.toml")).is_err(), "a file that is no plug-in must be an error");
+        assert!(
+            describe(Path::new("Cargo.toml")).is_err(),
+            "a file that is no plug-in must be an error"
+        );
     }
 
     #[test]
@@ -875,7 +1169,12 @@ mod tests {
         let file = test_plugin();
         let mut hosted = Hosted::open(&slot(&file)).expect("open");
         assert!(hosted.latency > 0, "the test plug-in reports a latency");
-        let gain = hosted.params.iter().find(|p| p.name.to_lowercase().contains("gain")).expect("gain parameter").clone();
+        let gain = hosted
+            .params
+            .iter()
+            .find(|p| p.name.to_lowercase().contains("gain"))
+            .expect("gain parameter")
+            .clone();
         // -6 dB halves the level once the plug-in's own latency has passed.
         hosted.set_param(gain.id, -6.0);
         let mut block = vec![0.5f32; 2 * 1024];
@@ -883,7 +1182,10 @@ mod tests {
         block.fill(0.5);
         hosted.run.run(&mut block);
         let tail = block[block.len() - 2];
-        assert!((tail - 0.25).abs() < 0.02, "expected about 0.25, got {tail}");
+        assert!(
+            (tail - 0.25).abs() < 0.02,
+            "expected about 0.25, got {tail}"
+        );
         hosted.requests.dirty.store(false, Ordering::Relaxed);
         hosted.refresh();
         let state = hosted.save().expect("state");
@@ -896,7 +1198,12 @@ mod tests {
         block.fill(0.5);
         second.run.run(&mut block);
         second.refresh();
-        let restored = second.params.iter().find(|p| p.id == gain.id).unwrap().value;
+        let restored = second
+            .params
+            .iter()
+            .find(|p| p.id == gain.id)
+            .unwrap()
+            .value;
         assert!((restored + 6.0).abs() < 0.01, "restored gain {restored}");
         assert!((block[block.len() - 2] - 0.25).abs() < 0.02);
     }
@@ -913,7 +1220,10 @@ mod tests {
         buffer.capture(&block);
         buffer.capture(&block);
         let newest = buffer.newest().expect("sound");
-        assert!((i32::from(newest[0]) - 8192).abs() < 400, "expected about 8192, got {newest:?}");
+        assert!(
+            (i32::from(newest[0]) - 8192).abs() < 400,
+            "expected about 8192, got {newest:?}"
+        );
         // Taking the chain away restores the plain sound.
         buffer.set_plugins(Vec::new());
         buffer.capture(&block);
@@ -939,7 +1249,9 @@ mod tests {
         let copy = std::env::temp_dir().join(format!("livemix-clap-scan-{}", std::process::id()));
         std::fs::create_dir_all(&copy).unwrap();
         std::fs::copy(&file, copy.join("gain.clap")).unwrap();
-        assert!(files(&[folder]).iter().all(|f| f.extension().is_some_and(|e| e == "clap")));
+        assert!(files(&[folder])
+            .iter()
+            .all(|f| f.extension().is_some_and(|e| e == "clap")));
         assert_eq!(files(std::slice::from_ref(&copy)).len(), 1);
         let _ = std::fs::remove_dir_all(copy);
     }

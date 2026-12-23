@@ -16,7 +16,9 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use windows::core::{implement, interface, Interface, IUnknown, IUnknown_Vtbl, BSTR, GUID, HRESULT, HSTRING};
+use windows::core::{
+    implement, interface, IUnknown, IUnknown_Vtbl, Interface, BSTR, GUID, HRESULT, HSTRING,
+};
 use windows::Win32::Foundation::S_OK;
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, IClassFactory, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED,
@@ -62,7 +64,11 @@ pub const CONNECTIONS: [(&str, u32); 7] = [
 ];
 
 pub fn connection_name(value: u32) -> &'static str {
-    CONNECTIONS.iter().find(|(_, v)| *v == value).map(|(n, _)| *n).unwrap_or("Auto")
+    CONNECTIONS
+        .iter()
+        .find(|(_, v)| *v == value)
+        .map(|(n, _)| *n)
+        .unwrap_or("Auto")
 }
 
 pub fn device_index(link: &str) -> Option<usize> {
@@ -98,7 +104,11 @@ unsafe trait IDeckLinkInput: IUnknown {
         actual_mode: *mut u32,
         supported: *mut i32,
     ) -> HRESULT;
-    unsafe fn GetDisplayMode(&self, display_mode: u32, result_display_mode: *mut *mut c_void) -> HRESULT;
+    unsafe fn GetDisplayMode(
+        &self,
+        display_mode: u32,
+        result_display_mode: *mut *mut c_void,
+    ) -> HRESULT;
     unsafe fn GetDisplayModeIterator(&self, iterator: *mut *mut c_void) -> HRESULT;
     unsafe fn SetScreenPreviewCallback(&self, preview_callback: *mut c_void) -> HRESULT;
     unsafe fn EnableVideoInput(&self, display_mode: u32, pixel_format: u32, flags: u32) -> HRESULT;
@@ -111,9 +121,17 @@ unsafe trait IDeckLinkInput: IUnknown {
     ) -> HRESULT;
     unsafe fn DisableVideoInput(&self) -> HRESULT;
     unsafe fn GetAvailableVideoFrameCount(&self, available_frame_count: *mut u32) -> HRESULT;
-    unsafe fn EnableAudioInput(&self, sample_rate: u32, sample_type: u32, channel_count: u32) -> HRESULT;
+    unsafe fn EnableAudioInput(
+        &self,
+        sample_rate: u32,
+        sample_type: u32,
+        channel_count: u32,
+    ) -> HRESULT;
     unsafe fn DisableAudioInput(&self) -> HRESULT;
-    unsafe fn GetAvailableAudioSampleFrameCount(&self, available_sample_frame_count: *mut u32) -> HRESULT;
+    unsafe fn GetAvailableAudioSampleFrameCount(
+        &self,
+        available_sample_frame_count: *mut u32,
+    ) -> HRESULT;
     unsafe fn StartStreams(&self) -> HRESULT;
     unsafe fn StopStreams(&self) -> HRESULT;
     unsafe fn PauseStreams(&self) -> HRESULT;
@@ -154,7 +172,11 @@ unsafe trait IDeckLinkOutput: IUnknown {
         actual_mode: *mut u32,
         supported: *mut i32,
     ) -> HRESULT;
-    unsafe fn GetDisplayMode(&self, display_mode: u32, result_display_mode: *mut *mut c_void) -> HRESULT;
+    unsafe fn GetDisplayMode(
+        &self,
+        display_mode: u32,
+        result_display_mode: *mut *mut c_void,
+    ) -> HRESULT;
     unsafe fn GetDisplayModeIterator(&self, iterator: *mut *mut c_void) -> HRESULT;
     unsafe fn SetScreenPreviewCallback(&self, preview_callback: *mut c_void) -> HRESULT;
     unsafe fn EnableVideoOutput(&self, display_mode: u32, flags: u32) -> HRESULT;
@@ -178,8 +200,17 @@ unsafe trait IDeckLinkOutput: IUnknown {
         buffer: *mut c_void,
         out_frame: *mut *mut c_void,
     ) -> HRESULT;
-    unsafe fn RowBytesForPixelFormat(&self, pixel_format: u32, width: i32, row_bytes: *mut i32) -> HRESULT;
-    unsafe fn CreateAncillaryData(&self, pixel_format: u32, out_buffer: *mut *mut c_void) -> HRESULT;
+    unsafe fn RowBytesForPixelFormat(
+        &self,
+        pixel_format: u32,
+        width: i32,
+        row_bytes: *mut i32,
+    ) -> HRESULT;
+    unsafe fn CreateAncillaryData(
+        &self,
+        pixel_format: u32,
+        out_buffer: *mut *mut c_void,
+    ) -> HRESULT;
     unsafe fn DisplayVideoFrameSync(&self, the_frame: *mut c_void) -> HRESULT;
     unsafe fn ScheduleVideoFrame(
         &self,
@@ -190,9 +221,20 @@ unsafe trait IDeckLinkOutput: IUnknown {
     ) -> HRESULT;
     unsafe fn SetScheduledFrameCompletionCallback(&self, the_callback: *mut c_void) -> HRESULT;
     unsafe fn GetBufferedVideoFrameCount(&self, buffered_frame_count: *mut u32) -> HRESULT;
-    unsafe fn EnableAudioOutput(&self, sample_rate: u32, sample_type: u32, channel_count: u32, stream_type: u32) -> HRESULT;
+    unsafe fn EnableAudioOutput(
+        &self,
+        sample_rate: u32,
+        sample_type: u32,
+        channel_count: u32,
+        stream_type: u32,
+    ) -> HRESULT;
     unsafe fn DisableAudioOutput(&self) -> HRESULT;
-    unsafe fn WriteAudioSamplesSync(&self, buffer: *mut c_void, sample_frame_count: u32, sample_frames_written: *mut u32) -> HRESULT;
+    unsafe fn WriteAudioSamplesSync(
+        &self,
+        buffer: *mut c_void,
+        sample_frame_count: u32,
+        sample_frames_written: *mut u32,
+    ) -> HRESULT;
     unsafe fn BeginAudioPreroll(&self) -> HRESULT;
     unsafe fn EndAudioPreroll(&self) -> HRESULT;
     unsafe fn ScheduleAudioSamples(
@@ -203,13 +245,31 @@ unsafe trait IDeckLinkOutput: IUnknown {
         time_scale: i64,
         sample_frames_written: *mut u32,
     ) -> HRESULT;
-    unsafe fn GetBufferedAudioSampleFrameCount(&self, buffered_sample_frame_count: *mut u32) -> HRESULT;
+    unsafe fn GetBufferedAudioSampleFrameCount(
+        &self,
+        buffered_sample_frame_count: *mut u32,
+    ) -> HRESULT;
     unsafe fn FlushBufferedAudioSamples(&self) -> HRESULT;
     unsafe fn SetAudioCallback(&self, the_callback: *mut c_void) -> HRESULT;
-    unsafe fn StartScheduledPlayback(&self, playback_start_time: i64, time_scale: i64, playback_speed: f64) -> HRESULT;
-    unsafe fn StopScheduledPlayback(&self, stop_playback_at_time: i64, actual_stop_time: *mut i64, time_scale: i64) -> HRESULT;
+    unsafe fn StartScheduledPlayback(
+        &self,
+        playback_start_time: i64,
+        time_scale: i64,
+        playback_speed: f64,
+    ) -> HRESULT;
+    unsafe fn StopScheduledPlayback(
+        &self,
+        stop_playback_at_time: i64,
+        actual_stop_time: *mut i64,
+        time_scale: i64,
+    ) -> HRESULT;
     unsafe fn IsScheduledPlaybackRunning(&self, active: *mut i32) -> HRESULT;
-    unsafe fn GetScheduledStreamTime(&self, desired_time_scale: i64, stream_time: *mut i64, playback_speed: *mut f64) -> HRESULT;
+    unsafe fn GetScheduledStreamTime(
+        &self,
+        desired_time_scale: i64,
+        stream_time: *mut i64,
+        playback_speed: *mut f64,
+    ) -> HRESULT;
     unsafe fn GetReferenceStatus(&self, reference_status: *mut u32) -> HRESULT;
     unsafe fn GetHardwareReferenceClock(
         &self,
@@ -270,7 +330,11 @@ unsafe trait IDeckLinkInputCallback: IUnknown {
         new_display_mode: *mut c_void,
         detected_signal_flags: u32,
     ) -> HRESULT;
-    unsafe fn VideoInputFrameArrived(&self, video_frame: *mut c_void, audio_packet: *mut c_void) -> HRESULT;
+    unsafe fn VideoInputFrameArrived(
+        &self,
+        video_frame: *mut c_void,
+        audio_packet: *mut c_void,
+    ) -> HRESULT;
 }
 
 #[interface("3EB2C1AB-0A3D-4523-A3AD-F40D7FB14E78")]
@@ -343,8 +407,11 @@ unsafe fn class_factory() -> Result<IClassFactory, String> {
     let module = module.ok_or_else(|| "DeckLinkAPI64.dll not found".to_string())?;
     let proc = GetProcAddress(module, windows::core::s!("DllGetClassObject"))
         .ok_or_else(|| "DeckLinkAPI64.dll has no DllGetClassObject".to_string())?;
-    let get_class_object: unsafe extern "system" fn(*const GUID, *const GUID, *mut *mut c_void) -> HRESULT =
-        std::mem::transmute(proc);
+    let get_class_object: unsafe extern "system" fn(
+        *const GUID,
+        *const GUID,
+        *mut *mut c_void,
+    ) -> HRESULT = std::mem::transmute(proc);
     let mut raw: *mut c_void = std::ptr::null_mut();
     let result = get_class_object(
         &CLSID_DECKLINK_ITERATOR,
@@ -358,23 +425,36 @@ unsafe fn class_factory() -> Result<IClassFactory, String> {
 }
 
 unsafe fn create_iterator() -> Result<IDeckLinkIterator, String> {
-    if let Ok(iterator) = CoCreateInstance(&CLSID_DECKLINK_ITERATOR, None::<&IUnknown>, CLSCTX_INPROC_SERVER) {
+    if let Ok(iterator) = CoCreateInstance(
+        &CLSID_DECKLINK_ITERATOR,
+        None::<&IUnknown>,
+        CLSCTX_INPROC_SERVER,
+    ) {
         return Ok(iterator);
     }
     let factory = class_factory()?;
-    factory.CreateInstance(None::<&IUnknown>)
+    factory
+        .CreateInstance(None::<&IUnknown>)
         .map_err(|e| format!("Could not create the DeckLink iterator: {e}"))
 }
 
 fn take_string(call: impl FnOnce(*mut BSTR) -> HRESULT) -> String {
     let mut value = BSTR::new();
-    if call(&mut value).is_ok() { value.to_string() } else { String::new() }
+    if call(&mut value).is_ok() {
+        value.to_string()
+    } else {
+        String::new()
+    }
 }
 
 unsafe fn device_name(device: &IDeckLink) -> (String, String) {
     let display = take_string(|p| device.GetDisplayName(p));
     let model = take_string(|p| device.GetModelName(p));
-    let name = if display.is_empty() { model.clone() } else { display };
+    let name = if display.is_empty() {
+        model.clone()
+    } else {
+        display
+    };
     (name, model)
 }
 
@@ -383,7 +463,9 @@ fn device_list() -> Vec<Device> {
         if !com_init() {
             return Vec::new();
         }
-        let Ok(iterator) = create_iterator() else { return Vec::new() };
+        let Ok(iterator) = create_iterator() else {
+            return Vec::new();
+        };
         let mut devices = Vec::new();
         loop {
             let mut raw: *mut c_void = std::ptr::null_mut();
@@ -394,7 +476,13 @@ fn device_list() -> Vec<Device> {
             let (name, model) = device_name(&deck_link);
             let capture = deck_link.cast::<IDeckLinkInput>().is_ok();
             let playback = deck_link.cast::<IDeckLinkOutput>().is_ok();
-            devices.push(Device { index: devices.len(), name, model, capture, playback });
+            devices.push(Device {
+                index: devices.len(),
+                name,
+                model,
+                capture,
+                playback,
+            });
         }
         devices
     })
@@ -455,7 +543,13 @@ impl Mode {
         } else {
             format!("{fps:.2}")
         };
-        format!("{}x{}{} {}", self.w, self.h, if self.interlaced { "i" } else { "p" }, rate)
+        format!(
+            "{}x{}{} {}",
+            self.w,
+            self.h,
+            if self.interlaced { "i" } else { "p" },
+            rate
+        )
     }
 
     pub fn cam_mode(&self) -> CamMode {
@@ -473,9 +567,13 @@ impl Mode {
 unsafe fn read_modes(device: &IDeckLink, playback: bool) -> Vec<Mode> {
     let mut raw_iterator: *mut c_void = std::ptr::null_mut();
     let available = if playback {
-        device.cast::<IDeckLinkOutput>().is_ok_and(|output| output.GetDisplayModeIterator(&mut raw_iterator).is_ok())
+        device
+            .cast::<IDeckLinkOutput>()
+            .is_ok_and(|output| output.GetDisplayModeIterator(&mut raw_iterator).is_ok())
     } else {
-        device.cast::<IDeckLinkInput>().is_ok_and(|input| input.GetDisplayModeIterator(&mut raw_iterator).is_ok())
+        device
+            .cast::<IDeckLinkInput>()
+            .is_ok_and(|input| input.GetDisplayModeIterator(&mut raw_iterator).is_ok())
     };
     if !available || raw_iterator.is_null() {
         return Vec::new();
@@ -507,7 +605,9 @@ unsafe fn read_modes(device: &IDeckLink, playback: bool) -> Vec<Mode> {
             interlaced,
         });
     }
-    modes.sort_by(|a, b| (a.w * a.h, a.interlaced, a.fps_n).cmp(&(b.w * b.h, b.interlaced, b.fps_n)));
+    modes.sort_by(|a, b| {
+        (a.w * a.h, a.interlaced, a.fps_n).cmp(&(b.w * b.h, b.interlaced, b.fps_n))
+    });
     modes
 }
 
@@ -517,16 +617,27 @@ pub fn display_modes(device_index: usize, playback: bool) -> Vec<Mode> {
         if !com_init() {
             return Vec::new();
         }
-        let Ok(device) = device_at(device_index) else { return Vec::new() };
+        let Ok(device) = device_at(device_index) else {
+            return Vec::new();
+        };
         read_modes(&device, playback)
     })
     .join()
     .unwrap_or_default()
 }
 
-fn pick_mode(modes: &[Mode], wanted: u32, size: (u32, u32), fps: f32, interlaced: bool) -> Option<Mode> {
+fn pick_mode(
+    modes: &[Mode],
+    wanted: u32,
+    size: (u32, u32),
+    fps: f32,
+    interlaced: bool,
+) -> Option<Mode> {
     if wanted != 0 {
-        return modes.iter().find(|m| m.mode == wanted && m.fps_n > 0).cloned();
+        return modes
+            .iter()
+            .find(|m| m.mode == wanted && m.fps_n > 0)
+            .cloned();
     }
     let score = |m: &Mode| -> f64 {
         let mut value = 0.0;
@@ -541,7 +652,11 @@ fn pick_mode(modes: &[Mode], wanted: u32, size: (u32, u32), fps: f32, interlaced
     modes
         .iter()
         .filter(|m| m.w > 0 && m.h > 0 && m.fps_n > 0)
-        .max_by(|a, b| score(a).partial_cmp(&score(b)).unwrap_or(std::cmp::Ordering::Equal))
+        .max_by(|a, b| {
+            score(a)
+                .partial_cmp(&score(b))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        })
         .cloned()
 }
 
@@ -596,9 +711,11 @@ impl IDeckLinkInputCallback_Impl for CaptureCallback_Impl {
         _detected_signal_flags: u32,
     ) -> HRESULT {
         if !new_display_mode.is_null() {
-            let display_mode = std::mem::ManuallyDrop::new(IDeckLinkDisplayMode::from_raw(new_display_mode));
+            let display_mode =
+                std::mem::ManuallyDrop::new(IDeckLinkDisplayMode::from_raw(new_display_mode));
             self.note_mode(&display_mode);
-            self.detected_mode.store(display_mode.GetDisplayMode() as u64, Ordering::Relaxed);
+            self.detected_mode
+                .store(display_mode.GetDisplayMode() as u64, Ordering::Relaxed);
         }
         S_OK
     }
@@ -616,17 +733,23 @@ impl IDeckLinkInputCallback_Impl for CaptureCallback_Impl {
             let count = (vtable.frame_count)(audio_packet) as usize;
             let mut bytes = std::ptr::null_mut();
             if (1..=crate::audio::RATE as usize).contains(&count)
-                && (vtable.bytes)(audio_packet, &mut bytes).is_ok() && !bytes.is_null()
+                && (vtable.bytes)(audio_packet, &mut bytes).is_ok()
+                && !bytes.is_null()
             {
                 let channels = self.shared.audio_channels.load(Ordering::Relaxed) as usize;
                 if matches!(channels, 2 | 8 | 16) {
                     let samples = std::slice::from_raw_parts(bytes.cast::<i16>(), count * channels);
-                    self.shared.audio.lock().unwrap().capture_interleaved(samples, channels,
-                        self.shared.direct_audio.load(Ordering::Relaxed));
+                    self.shared.audio.lock().unwrap().capture_interleaved(
+                        samples,
+                        channels,
+                        self.shared.direct_audio.load(Ordering::Relaxed),
+                    );
                 }
             }
         }
-        if video_frame.is_null() { return S_OK; }
+        if video_frame.is_null() {
+            return S_OK;
+        }
         // The frame is only lent to us for the duration of the callback.
         let frame = std::mem::ManuallyDrop::new(IDeckLinkVideoFrame::from_raw(video_frame));
         let width = frame.GetWidth().max(0) as usize;
@@ -638,7 +761,11 @@ impl IDeckLinkInputCallback_Impl for CaptureCallback_Impl {
             *self.shared.status.lock().unwrap() = "DeckLink: no input signal".into();
             return S_OK;
         }
-        let min_row = if pixel_format == PIXEL_BGRA { width * 4 } else { width * 2 };
+        let min_row = if pixel_format == PIXEL_BGRA {
+            width * 4
+        } else {
+            width * 2
+        };
         if width == 0 || height == 0 || width > 8192 || height > 4320 || row_bytes < min_row {
             return S_OK;
         }
@@ -672,13 +799,22 @@ impl IDeckLinkInputCallback_Impl for CaptureCallback_Impl {
             }
             PIXEL_YUV => {
                 // '2vuy': Cb Y0 Cr Y1, 4 bytes per two pixels.
-                let (rv, gu, gv, bu) = if width >= 1280 { (459, 55, 136, 541) } else { (409, 100, 208, 516) };
+                let (rv, gu, gv, bu) = if width >= 1280 {
+                    (459, 55, 136, 541)
+                } else {
+                    (409, 100, 208, 516)
+                };
                 for y in 0..height {
                     let line = if flags & 1 != 0 { height - 1 - y } else { y };
                     let row = source.add(line * row_bytes);
                     for pair in 0..width / 2 {
                         let s = row.add(pair * 4);
-                        let (cb, y0, cr, y1) = (*s as i32, *s.add(1) as i32, *s.add(2) as i32, *s.add(3) as i32);
+                        let (cb, y0, cr, y1) = (
+                            *s as i32,
+                            *s.add(1) as i32,
+                            *s.add(2) as i32,
+                            *s.add(3) as i32,
+                        );
                         let d = cb - 128;
                         let e = cr - 128;
                         let mut put = |px: usize, luma: i32| {
@@ -701,7 +837,8 @@ impl IDeckLinkInputCallback_Impl for CaptureCallback_Impl {
                 if accessed {
                     let _ = buffer.EndAccess(1);
                 }
-                *self.shared.status.lock().unwrap() = format!("DeckLink: unsupported pixel format 0x{pixel_format:08X}");
+                *self.shared.status.lock().unwrap() =
+                    format!("DeckLink: unsupported pixel format 0x{pixel_format:08X}");
                 return S_OK;
             }
         }
@@ -709,7 +846,11 @@ impl IDeckLinkInputCallback_Impl for CaptureCallback_Impl {
             let _ = buffer.EndAccess(1);
         }
         *self.shared.size.lock().unwrap() = (width, height);
-        let frame = Frame { w: width, h: height, rgba };
+        let frame = Frame {
+            w: width,
+            h: height,
+            rgba,
+        };
         self.shared.tap_frame(&frame);
         *self.shared.frame.lock().unwrap() = Some(frame);
         self.shared.seq.fetch_add(1, Ordering::Relaxed);
@@ -729,7 +870,9 @@ pub fn run_capture(shared: Arc<Shared>, config: CaptureConfig) {
             let device = device_at(config.device)?;
             if let Ok(device_config) = device.cast::<IDeckLinkConfiguration>() {
                 if config.port != 0 {
-                    device_config.SetInt(CONFIG_VIDEO_INPUT_CONNECTION, config.port as i64).ok()
+                    device_config
+                        .SetInt(CONFIG_VIDEO_INPUT_CONNECTION, config.port as i64)
+                        .ok()
                         .map_err(|e| format!("Input connector: {e}"))?;
                 }
             }
@@ -738,43 +881,73 @@ pub fn run_capture(shared: Arc<Shared>, config: CaptureConfig) {
                 .map_err(|e| format!("This DeckLink device has no capture input: {e}"))?;
             let modes = read_modes(&device, false);
             let mut mode = pick_mode(&modes, config.mode, (1920, 1080), 29.97, true)
-                .ok_or("No DeckLink capture modes are available")?.mode;
+                .ok_or("No DeckLink capture modes are available")?
+                .mode;
             let detected_mode = Arc::new(AtomicU64::new(0));
-            let callback: IDeckLinkInputCallback = CaptureCallback { shared: shared.clone(), detected_mode: detected_mode.clone() }.into();
+            let callback: IDeckLinkInputCallback = CaptureCallback {
+                shared: shared.clone(),
+                detected_mode: detected_mode.clone(),
+            }
+            .into();
             input
                 .SetCallback(callback.as_raw())
                 .ok()
                 .map_err(|e| format!("DeckLink SetCallback: {e}"))?;
             let run = (|| -> Result<(), String> {
-                let mut flags = if config.mode == 0 { VIDEO_INPUT_ENABLE_FORMAT_DETECTION } else { 0 };
+                let mut flags = if config.mode == 0 {
+                    VIDEO_INPUT_ENABLE_FORMAT_DETECTION
+                } else {
+                    0
+                };
                 if input.EnableVideoInput(mode, PIXEL_YUV, flags).is_err() {
                     flags = 0;
-                    input.EnableVideoInput(mode, PIXEL_YUV, flags).ok()
+                    input
+                        .EnableVideoInput(mode, PIXEL_YUV, flags)
+                        .ok()
                         .map_err(|e| format!("EnableVideoInput: {e}"))?;
                 }
                 if let Some(mode) = modes.iter().find(|m| m.mode == mode) {
                     *shared.mode.lock().unwrap() = Some(mode.cam_mode());
                 }
-                for channels in [16, 8, AUDIO_CHANNELS].into_iter().filter(|&channels| channels <= u32::from(config.audio_channels.max(2))) {
-                    if input.EnableAudioInput(crate::audio::RATE, AUDIO_DEPTH, channels).is_ok() {
-                        shared.audio_channels.store(u64::from(channels), Ordering::Relaxed);
+                for channels in [16, 8, AUDIO_CHANNELS]
+                    .into_iter()
+                    .filter(|&channels| channels <= u32::from(config.audio_channels.max(2)))
+                {
+                    if input
+                        .EnableAudioInput(crate::audio::RATE, AUDIO_DEPTH, channels)
+                        .is_ok()
+                    {
+                        shared
+                            .audio_channels
+                            .store(u64::from(channels), Ordering::Relaxed);
                         break;
                     }
                 }
-                input.StartStreams().ok().map_err(|e| format!("StartStreams: {e}"))?;
+                input
+                    .StartStreams()
+                    .ok()
+                    .map_err(|e| format!("StartStreams: {e}"))?;
                 *shared.status.lock().unwrap() = "DeckLink: waiting for signal".into();
                 while !shared.stop.load(Ordering::Relaxed) {
-                        let detected = detected_mode.swap(0, Ordering::Relaxed) as u32;
-                        if detected != 0 && detected != mode {
-                            input.StopStreams().ok().map_err(|e| format!("StopStreams: {e}"))?;
-                            let _ = input.FlushStreams();
-                            let _ = input.DisableVideoInput();
-                            input.EnableVideoInput(detected, PIXEL_YUV, flags).ok()
-                                .map_err(|e| format!("Could not switch input mode: {e}"))?;
-                            input.StartStreams().ok().map_err(|e| format!("StartStreams: {e}"))?;
-                            mode = detected;
-                        }
-                        std::thread::sleep(Duration::from_millis(20));
+                    let detected = detected_mode.swap(0, Ordering::Relaxed) as u32;
+                    if detected != 0 && detected != mode {
+                        input
+                            .StopStreams()
+                            .ok()
+                            .map_err(|e| format!("StopStreams: {e}"))?;
+                        let _ = input.FlushStreams();
+                        let _ = input.DisableVideoInput();
+                        input
+                            .EnableVideoInput(detected, PIXEL_YUV, flags)
+                            .ok()
+                            .map_err(|e| format!("Could not switch input mode: {e}"))?;
+                        input
+                            .StartStreams()
+                            .ok()
+                            .map_err(|e| format!("StartStreams: {e}"))?;
+                        mode = detected;
+                    }
+                    std::thread::sleep(Duration::from_millis(20));
                 }
                 Ok(())
             })();
@@ -842,7 +1015,9 @@ impl OutputSink {
             error: Mutex::new(String::new()),
             frames: AtomicU64::new(0),
         });
-        let sink = OutputSink { shared: shared.clone() };
+        let sink = OutputSink {
+            shared: shared.clone(),
+        };
         std::thread::spawn(move || {
             output_thread(Arc::clone(&shared), config);
             shared.finished.store(true, Ordering::Release);
@@ -858,10 +1033,17 @@ impl OutputSink {
         let mut latest = self.shared.latest.lock().unwrap();
         // A picture replaced before it was scheduled hands its audio on to the next one.
         let audio = match latest.take() {
-            Some(previous) if !previous.audio.is_empty() => previous.audio.iter().chain(audio.iter()).copied().collect(),
+            Some(previous) if !previous.audio.is_empty() => {
+                previous.audio.iter().chain(audio.iter()).copied().collect()
+            }
             _ => audio,
         };
-        *latest = Some(Latest { pixels, w, h, audio });
+        *latest = Some(Latest {
+            pixels,
+            w,
+            h,
+            audio,
+        });
     }
 
     pub fn stop(&self) {
@@ -891,7 +1073,9 @@ fn output_thread(shared: Arc<OutputShared>, config: OutputConfig) {
             let device = device_at(config.device)?;
             if let Ok(device_config) = device.cast::<IDeckLinkConfiguration>() {
                 if config.port != 0 {
-                    device_config.SetInt(CONFIG_VIDEO_OUTPUT_CONNECTION, config.port as i64).ok()
+                    device_config
+                        .SetInt(CONFIG_VIDEO_OUTPUT_CONNECTION, config.port as i64)
+                        .ok()
                         .map_err(|e| format!("Output connector: {e}"))?;
                 }
             }
@@ -899,36 +1083,91 @@ fn output_thread(shared: Arc<OutputShared>, config: OutputConfig) {
                 .cast()
                 .map_err(|e| format!("This DeckLink device has no playback output: {e}"))?;
             let modes = read_modes(&device, true);
-            let mode = pick_mode(&modes, config.mode, config.target_size, config.target_fps, config.interlaced)
-                .ok_or_else(|| "The selected DeckLink output mode is unavailable".to_string())?;
+            let mode = pick_mode(
+                &modes,
+                config.mode,
+                config.target_size,
+                config.target_fps,
+                config.interlaced,
+            )
+            .ok_or_else(|| "The selected DeckLink output mode is unavailable".to_string())?;
             let (width, height) = (mode.w as i32, mode.h as i32);
             if width <= 0 || height <= 0 {
                 return Err("Invalid DeckLink output mode".into());
             }
-            let pixel = if config.ten_bit { u32::from_be_bytes(*b"v210") } else { PIXEL_BGRA };
-            let row_bytes = if config.ten_bit { (width + 47) / 48 * 128 } else { width * 4 };
+            let pixel = if config.ten_bit {
+                u32::from_be_bytes(*b"v210")
+            } else {
+                PIXEL_BGRA
+            };
+            let row_bytes = if config.ten_bit {
+                (width + 47) / 48 * 128
+            } else {
+                width * 4
+            };
             if config.ten_bit {
                 let (mut actual, mut supported) = (0, 0);
-                output.DoesSupportVideoMode(config.port, mode.mode, pixel, 0, 0, &mut actual, &mut supported)
-                    .ok().map_err(|error| format!("DeckLink 10-bit mode check: {error}"))?;
-                if supported == 0 { return Err(format!("{} does not support DeckLink 10-bit YUV", mode.label())); }
+                output
+                    .DoesSupportVideoMode(
+                        config.port,
+                        mode.mode,
+                        pixel,
+                        0,
+                        0,
+                        &mut actual,
+                        &mut supported,
+                    )
+                    .ok()
+                    .map_err(|error| format!("DeckLink 10-bit mode check: {error}"))?;
+                if supported == 0 {
+                    return Err(format!(
+                        "{} does not support DeckLink 10-bit YUV",
+                        mode.label()
+                    ));
+                }
             }
             let keyer = if config.key_fill {
-                let attributes = device.cast::<IDeckLinkProfileAttributes>()
+                let attributes = device
+                    .cast::<IDeckLinkProfileAttributes>()
                     .map_err(|_| "Could not query the DeckLink profile for Key + Fill")?;
                 let mut enabled = 0;
-                if attributes.GetFlag(u32::from_be_bytes(*b"keye"), &mut enabled).is_err() || enabled == 0 {
-                    return Err("External keying is unavailable in the selected DeckLink profile".into());
+                if attributes
+                    .GetFlag(u32::from_be_bytes(*b"keye"), &mut enabled)
+                    .is_err()
+                    || enabled == 0
+                {
+                    return Err(
+                        "External keying is unavailable in the selected DeckLink profile".into(),
+                    );
                 }
                 let mut supported = 0;
                 let mut actual = 0;
-                if output.DoesSupportVideoMode(config.port, mode.mode, PIXEL_BGRA, 0, 1,
-                    &mut actual, &mut supported).is_err() || supported == 0
+                if output
+                    .DoesSupportVideoMode(
+                        config.port,
+                        mode.mode,
+                        PIXEL_BGRA,
+                        0,
+                        1,
+                        &mut actual,
+                        &mut supported,
+                    )
+                    .is_err()
+                    || supported == 0
                 {
-                    return Err(format!("{} does not support BGRA external keying on this DeckLink output", mode.label()));
+                    return Err(format!(
+                        "{} does not support BGRA external keying on this DeckLink output",
+                        mode.label()
+                    ));
                 }
-                Some(device.cast::<IDeckLinkKeyer>().map_err(|_| "DeckLink keyer is unavailable")?)
-            } else { None };
+                Some(
+                    device
+                        .cast::<IDeckLinkKeyer>()
+                        .map_err(|_| "DeckLink keyer is unavailable")?,
+                )
+            } else {
+                None
+            };
             output
                 .EnableVideoOutput(mode.mode, 0)
                 .ok()
@@ -943,13 +1182,24 @@ fn output_thread(shared: Arc<OutputShared>, config: OutputConfig) {
             let time_scale = mode.fps_n.max(1) as i64;
             let time_value = mode.fps_d.max(1) as i64;
             let channels = usize::from(config.audio_channels);
-            let audio_result = if config.key_fill { Ok(()) } else {
-                output.EnableAudioOutput(crate::audio::RATE, AUDIO_DEPTH, channels as u32, AUDIO_TIMESTAMPED).ok()
+            let audio_result = if config.key_fill {
+                Ok(())
+            } else {
+                output
+                    .EnableAudioOutput(
+                        crate::audio::RATE,
+                        AUDIO_DEPTH,
+                        channels as u32,
+                        AUDIO_TIMESTAMPED,
+                    )
+                    .ok()
             };
             if let Err(error) = &audio_result {
                 if channels > 2 {
                     let _ = output.DisableVideoOutput();
-                    return Err(format!("DeckLink does not accept {channels} audio channels: {error}"));
+                    return Err(format!(
+                        "DeckLink does not accept {channels} audio channels: {error}"
+                    ));
                 }
             }
             let audio_enabled = !config.key_fill && audio_result.is_ok();
@@ -963,100 +1213,153 @@ fn output_thread(shared: Arc<OutputShared>, config: OutputConfig) {
                 let mut audio = Vec::new();
                 let mut resized = Vec::new();
                 while !shared.stop.load(Ordering::Relaxed) {
-                if let Some(frame) = shared.latest.lock().unwrap().take() {
-                    latest = Some(frame);
-                }
-                let Some(frame) = latest.as_mut() else {
-                    std::thread::sleep(Duration::from_millis(5));
-                    continue;
-                };
-                if started {
-                    let mut buffered = 0;
-                    output.GetBufferedVideoFrameCount(&mut buffered).ok()
-                        .map_err(|e| format!("GetBufferedVideoFrameCount: {e}"))?;
-                    if buffered >= 3 {
-                        std::thread::sleep(Duration::from_millis(2));
+                    if let Some(frame) = shared.latest.lock().unwrap().take() {
+                        latest = Some(frame);
+                    }
+                    let Some(frame) = latest.as_mut() else {
+                        std::thread::sleep(Duration::from_millis(5));
                         continue;
+                    };
+                    if started {
+                        let mut buffered = 0;
+                        output
+                            .GetBufferedVideoFrameCount(&mut buffered)
+                            .ok()
+                            .map_err(|e| format!("GetBufferedVideoFrameCount: {e}"))?;
+                        if buffered >= 3 {
+                            std::thread::sleep(Duration::from_millis(2));
+                            continue;
+                        }
                     }
-                }
-                let mut raw_frame: *mut c_void = std::ptr::null_mut();
-                let created = output.CreateVideoFrame(
-                    width,
-                    height,
-                    row_bytes,
-                    pixel,
-                    0,
-                    &mut raw_frame as *mut *mut c_void,
-                );
-                if created.is_err() || raw_frame.is_null() {
-                    return Err(hr("DeckLink CreateVideoFrame", created));
-                }
-                let video_frame = IDeckLinkMutableVideoFrame::from_raw(raw_frame);
-                let buffer: IDeckLinkVideoBuffer = video_frame
-                    .cast()
-                    .map_err(|e| format!("DeckLink frame has no video buffer: {e}"))?;
-                let mut bytes: *mut c_void = std::ptr::null_mut();
-                buffer
-                    .StartAccess(2 /* bmdBufferAccessWrite */)
-                    .ok()
-                    .map_err(|e| format!("DeckLink frame write access: {e}"))?;
-                let bytes_result = buffer.GetBytes(&mut bytes).ok();
-                if bytes_result.is_ok() && !bytes.is_null() {
-                    let (w, h) = (width as usize, height as usize);
-                    let target = std::slice::from_raw_parts_mut(bytes.cast::<u8>(), row_bytes as usize * h);
-                    if config.ten_bit {
-                        let source = if (frame.w, frame.h) == (w, h) { frame.pixels.as_slice() } else {
-                            resized.resize(w * h * 4, 0);
-                            crate::decklink_pixels::blit(&mut resized, w, h, &frame.pixels, frame.w, frame.h, false);
-                            &resized
-                        };
-                        crate::decklink_pixels::pack_v210(target, row_bytes as usize, source, w, h);
-                    } else {
-                        crate::decklink_pixels::blit(target, w, h, &frame.pixels, frame.w, frame.h, config.key_fill);
+                    let mut raw_frame: *mut c_void = std::ptr::null_mut();
+                    let created = output.CreateVideoFrame(
+                        width,
+                        height,
+                        row_bytes,
+                        pixel,
+                        0,
+                        &mut raw_frame as *mut *mut c_void,
+                    );
+                    if created.is_err() || raw_frame.is_null() {
+                        return Err(hr("DeckLink CreateVideoFrame", created));
                     }
-                }
-                let _ = buffer.EndAccess(2);
-                bytes_result.map_err(|e| format!("DeckLink frame bytes: {e}"))?;
-                if bytes.is_null() {
-                    return Err("DeckLink returned an empty output frame".into());
-                }
-                drop(buffer);
-                let scheduled = output.ScheduleVideoFrame(video_frame.as_raw(), display_time, time_value, time_scale);
-                drop(video_frame);
-                scheduled
-                    .ok()
-                    .map_err(|e| format!("DeckLink ScheduleVideoFrame: {e}"))?;
-                if audio_enabled {
-                    let slot = (display_time / time_value) as u64;
-                    let count = crate::audio::frames_for_slot(slot, time_scale as u32, time_value as u32);
-                    queue.extend(std::mem::take(&mut frame.audio).iter().copied());
-                    let excess = queue.len().saturating_sub(crate::audio::RATE as usize * channels);
-                    queue.drain(..excess);
-                    audio.clear();
-                    let samples = count * channels;
-                    audio.extend(queue.drain(..queue.len().min(samples)));
-                    audio.resize(samples, 0);
-                    let mut written = 0;
-                    output.ScheduleAudioSamples(audio.as_mut_ptr().cast(), count as u32, audio_time,
-                        i64::from(crate::audio::RATE), &mut written).ok()
-                        .map_err(|e| format!("DeckLink ScheduleAudioSamples: {e}"))?;
-                    audio_time += count as i64;
-                }
-                display_time = display_time.wrapping_add(time_value);
-                if !started && display_time >= 3 * time_value {
-                    output.StartScheduledPlayback(0, time_scale, 1.0).ok()
-                        .map_err(|e| format!("StartScheduledPlayback: {e}"))?;
-                    started = true;
-                }
-                if started {
-                    shared.frames.fetch_add(1, Ordering::Relaxed);
-                }
+                    let video_frame = IDeckLinkMutableVideoFrame::from_raw(raw_frame);
+                    let buffer: IDeckLinkVideoBuffer = video_frame
+                        .cast()
+                        .map_err(|e| format!("DeckLink frame has no video buffer: {e}"))?;
+                    let mut bytes: *mut c_void = std::ptr::null_mut();
+                    buffer
+                        .StartAccess(2 /* bmdBufferAccessWrite */)
+                        .ok()
+                        .map_err(|e| format!("DeckLink frame write access: {e}"))?;
+                    let bytes_result = buffer.GetBytes(&mut bytes).ok();
+                    if bytes_result.is_ok() && !bytes.is_null() {
+                        let (w, h) = (width as usize, height as usize);
+                        let target = std::slice::from_raw_parts_mut(
+                            bytes.cast::<u8>(),
+                            row_bytes as usize * h,
+                        );
+                        if config.ten_bit {
+                            let source = if (frame.w, frame.h) == (w, h) {
+                                frame.pixels.as_slice()
+                            } else {
+                                resized.resize(w * h * 4, 0);
+                                crate::decklink_pixels::blit(
+                                    &mut resized,
+                                    w,
+                                    h,
+                                    &frame.pixels,
+                                    frame.w,
+                                    frame.h,
+                                    false,
+                                );
+                                &resized
+                            };
+                            crate::decklink_pixels::pack_v210(
+                                target,
+                                row_bytes as usize,
+                                source,
+                                w,
+                                h,
+                            );
+                        } else {
+                            crate::decklink_pixels::blit(
+                                target,
+                                w,
+                                h,
+                                &frame.pixels,
+                                frame.w,
+                                frame.h,
+                                config.key_fill,
+                            );
+                        }
+                    }
+                    let _ = buffer.EndAccess(2);
+                    bytes_result.map_err(|e| format!("DeckLink frame bytes: {e}"))?;
+                    if bytes.is_null() {
+                        return Err("DeckLink returned an empty output frame".into());
+                    }
+                    drop(buffer);
+                    let scheduled = output.ScheduleVideoFrame(
+                        video_frame.as_raw(),
+                        display_time,
+                        time_value,
+                        time_scale,
+                    );
+                    drop(video_frame);
+                    scheduled
+                        .ok()
+                        .map_err(|e| format!("DeckLink ScheduleVideoFrame: {e}"))?;
+                    if audio_enabled {
+                        let slot = (display_time / time_value) as u64;
+                        let count = crate::audio::frames_for_slot(
+                            slot,
+                            time_scale as u32,
+                            time_value as u32,
+                        );
+                        queue.extend(std::mem::take(&mut frame.audio).iter().copied());
+                        let excess = queue
+                            .len()
+                            .saturating_sub(crate::audio::RATE as usize * channels);
+                        queue.drain(..excess);
+                        audio.clear();
+                        let samples = count * channels;
+                        audio.extend(queue.drain(..queue.len().min(samples)));
+                        audio.resize(samples, 0);
+                        let mut written = 0;
+                        output
+                            .ScheduleAudioSamples(
+                                audio.as_mut_ptr().cast(),
+                                count as u32,
+                                audio_time,
+                                i64::from(crate::audio::RATE),
+                                &mut written,
+                            )
+                            .ok()
+                            .map_err(|e| format!("DeckLink ScheduleAudioSamples: {e}"))?;
+                        audio_time += count as i64;
+                    }
+                    display_time = display_time.wrapping_add(time_value);
+                    if !started && display_time >= 3 * time_value {
+                        output
+                            .StartScheduledPlayback(0, time_scale, 1.0)
+                            .ok()
+                            .map_err(|e| format!("StartScheduledPlayback: {e}"))?;
+                        started = true;
+                    }
+                    if started {
+                        shared.frames.fetch_add(1, Ordering::Relaxed);
+                    }
                 }
                 Ok(())
             })();
             let _ = output.StopScheduledPlayback(0, std::ptr::null_mut(), time_scale);
-            if audio_enabled { let _ = output.DisableAudioOutput(); }
-            if let Some(keyer) = &keyer { let _ = keyer.Disable(); }
+            if audio_enabled {
+                let _ = output.DisableAudioOutput();
+            }
+            if let Some(keyer) = &keyer {
+                let _ = keyer.Disable();
+            }
             let _ = output.DisableVideoOutput();
             playback
         })();

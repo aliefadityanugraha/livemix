@@ -9,8 +9,12 @@ pub const RATE: f64 = 48_000.0;
 /// Samples are 16-bit values carried in `f32`; this is full scale.
 const FULL_SCALE: f32 = 32768.0;
 
-pub fn db_to_gain(db: f32) -> f32 { 10f32.powf(db / 20.0) }
-pub fn gain_to_db(gain: f32) -> f32 { 20.0 * gain.max(1e-9).log10() }
+pub fn db_to_gain(db: f32) -> f32 {
+    10f32.powf(db / 20.0)
+}
+pub fn gain_to_db(gain: f32) -> f32 {
+    20.0 * gain.max(1e-9).log10()
+}
 
 // ---------------------------------------------------------------- limiter
 
@@ -34,8 +38,14 @@ pub const LOOKAHEAD: usize = 48;
 impl Limiter {
     pub fn new(ceiling_db: f32, release_ms: f32) -> Self {
         let mut limiter = Self {
-            ceiling: 1.0, release: 0.0, delay: VecDeque::new(), wanted: VecDeque::new(),
-            smoothed: VecDeque::new(), smoothed_sum: 0.0, gain: 1.0, reduction_db: 0.0,
+            ceiling: 1.0,
+            release: 0.0,
+            delay: VecDeque::new(),
+            wanted: VecDeque::new(),
+            smoothed: VecDeque::new(),
+            smoothed_sum: 0.0,
+            gain: 1.0,
+            reduction_db: 0.0,
         };
         limiter.configure(ceiling_db, release_ms);
         limiter.reset();
@@ -57,12 +67,18 @@ impl Limiter {
     }
 
     /// Deepest reduction since the last call, in dB, and resets it.
-    pub fn take_reduction_db(&mut self) -> f32 { std::mem::take(&mut self.reduction_db) }
+    pub fn take_reduction_db(&mut self) -> f32 {
+        std::mem::take(&mut self.reduction_db)
+    }
 
     pub fn process(&mut self, block: &mut [[f32; 2]]) {
         for frame in block {
             let peak = frame[0].abs().max(frame[1].abs());
-            let wanted = if peak > self.ceiling { self.ceiling / peak } else { 1.0 };
+            let wanted = if peak > self.ceiling {
+                self.ceiling / peak
+            } else {
+                1.0
+            };
             self.wanted.pop_front();
             self.wanted.push_back(wanted);
             // The minimum over the look-ahead window, averaged over the same window, reaches the
@@ -71,7 +87,11 @@ impl Limiter {
             self.smoothed_sum += floor - self.smoothed.pop_front().unwrap_or(1.0);
             self.smoothed.push_back(floor);
             let average = (self.smoothed_sum / LOOKAHEAD as f32).clamp(0.0, 1.0);
-            self.gain = if average < self.gain { average } else { self.gain + (average - self.gain) * self.release };
+            self.gain = if average < self.gain {
+                average
+            } else {
+                self.gain + (average - self.gain) * self.release
+            };
             self.delay.push_back(*frame);
             let delayed = self.delay.pop_front().unwrap_or([0.0; 2]);
             *frame = [delayed[0] * self.gain, delayed[1] * self.gain];
@@ -83,7 +103,10 @@ impl Limiter {
 // --------------------------------------------------------------- loudness
 
 #[derive(Clone, Copy, Default)]
-struct Filter { z1: f64, z2: f64 }
+struct Filter {
+    z1: f64,
+    z2: f64,
+}
 
 impl Filter {
     fn step(&mut self, b: [f64; 3], a: [f64; 2], x: f64) -> f64 {
@@ -123,8 +146,13 @@ const BLOCK: usize = 4800;
 impl Default for Loudness {
     fn default() -> Self {
         Self {
-            shelf: [Filter::default(); 2], high_pass: [Filter::default(); 2], block_sum: 0.0, block_count: 0,
-            blocks: VecDeque::new(), histogram: vec![(0, 0.0); BIN_COUNT], previous: [[0.0; 4]; 2],
+            shelf: [Filter::default(); 2],
+            high_pass: [Filter::default(); 2],
+            block_sum: 0.0,
+            block_count: 0,
+            blocks: VecDeque::new(),
+            histogram: vec![(0, 0.0); BIN_COUNT],
+            previous: [[0.0; 4]; 2],
             true_peak: 0.0,
         }
     }
@@ -140,10 +168,14 @@ pub struct LoudnessReading {
     pub true_peak: Option<f64>,
 }
 
-fn lufs(energy: f64) -> f64 { -0.691 + 10.0 * energy.max(1e-12).log10() }
+fn lufs(energy: f64) -> f64 {
+    -0.691 + 10.0 * energy.max(1e-12).log10()
+}
 
 impl Loudness {
-    pub fn reset(&mut self) { *self = Self::default(); }
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
 
     /// Feeds sound in `i16` scale as it plays.
     pub fn process(&mut self, block: &[[i16; 2]]) {
@@ -167,10 +199,13 @@ impl Loudness {
 
     fn finish_block(&mut self) {
         // One 100 ms sub-block: mean square of both channels summed (channel weights are 1).
-        self.blocks.push_back(self.block_sum / self.block_count as f64);
+        self.blocks
+            .push_back(self.block_sum / self.block_count as f64);
         self.block_sum = 0.0;
         self.block_count = 0;
-        while self.blocks.len() > 30 { self.blocks.pop_front(); }
+        while self.blocks.len() > 30 {
+            self.blocks.pop_front();
+        }
         if self.blocks.len() >= 4 {
             let energy = self.blocks.iter().rev().take(4).sum::<f64>() / 4.0;
             let level = lufs(energy);
@@ -195,8 +230,11 @@ impl Loudness {
                 for step in 1..4 {
                     let t = step as f32 / 4.0;
                     // Catmull-Rom between b and c.
-                    let value = 0.5 * ((2.0 * b) + (-a + c) * t + (2.0 * a - 5.0 * b + 4.0 * c - d) * t * t
-                        + (-a + 3.0 * b - 3.0 * c + d) * t * t * t);
+                    let value = 0.5
+                        * ((2.0 * b)
+                            + (-a + c) * t
+                            + (2.0 * a - 5.0 * b + 4.0 * c - d) * t * t
+                            + (-a + 3.0 * b - 3.0 * c + d) * t * t * t);
                     peak = peak.max(value.abs());
                 }
             }
@@ -214,23 +252,31 @@ impl Loudness {
 
     pub fn reading(&self) -> LoudnessReading {
         let window = |count: usize| -> Option<f64> {
-            (self.blocks.len() >= count).then(|| {
-                lufs(self.blocks.iter().rev().take(count).sum::<f64>() / count as f64)
-            })
+            (self.blocks.len() >= count)
+                .then(|| lufs(self.blocks.iter().rev().take(count).sum::<f64>() / count as f64))
         };
         LoudnessReading {
-            momentary: window(4), short_term: window(30), integrated: self.integrated(),
+            momentary: window(4),
+            short_term: window(30),
+            integrated: self.integrated(),
             true_peak: (self.true_peak > 0.0).then(|| 20.0 * f64::from(self.true_peak).log10()),
         }
     }
 
     fn integrated(&self) -> Option<f64> {
-        let (count, energy) = self.histogram.iter().fold((0u64, 0.0), |(c, e), &(bc, be)| (c + bc, e + be));
-        if count == 0 { return None; }
+        let (count, energy) = self
+            .histogram
+            .iter()
+            .fold((0u64, 0.0), |(c, e), &(bc, be)| (c + bc, e + be));
+        if count == 0 {
+            return None;
+        }
         // Relative gate: 10 LU below the mean of the blocks above the absolute gate (-70 LUFS).
         let gate = lufs(energy / count as f64) - 10.0;
         let first = (((gate - BIN_FLOOR) / BIN_STEP).ceil().max(0.0) as usize).min(BIN_COUNT);
-        let (count, energy) = self.histogram[first..].iter().fold((0u64, 0.0), |(c, e), &(bc, be)| (c + bc, e + be));
+        let (count, energy) = self.histogram[first..]
+            .iter()
+            .fold((0u64, 0.0), |(c, e), &(bc, be)| (c + bc, e + be));
         (count > 0).then(|| lufs(energy / count as f64))
     }
 }
@@ -248,7 +294,11 @@ pub fn duck_step(gain: f32, target: f32, dt: f32, attack_ms: f32, release_ms: f3
 /// The gain a ducked input should move toward: `1.0` while the trigger is quiet and
 /// `-depth_db` while it is above the threshold.
 pub fn duck_target(trigger_db: f32, threshold_db: f32, depth_db: f32) -> f32 {
-    if trigger_db > threshold_db { db_to_gain(-depth_db.abs()) } else { 1.0 }
+    if trigger_db > threshold_db {
+        db_to_gain(-depth_db.abs())
+    } else {
+        1.0
+    }
 }
 
 // ------------------------------------------------------------------ drift
@@ -268,7 +318,9 @@ impl DriftEstimator {
     /// The estimate integrates that residual, slowly: the clock rate changes by little while
     /// deliveries jitter a lot. Returns the estimate in ppm.
     pub fn update(&mut self, error_frames: f64, delivered_frames: f64) -> f64 {
-        if delivered_frames <= 0.0 { return self.ppm; }
+        if delivered_frames <= 0.0 {
+            return self.ppm;
+        }
         let residual = error_frames / delivered_frames * 1e6;
         // About 200 s to follow a change: a 10 ms delivery with 2 frames of jitter is 4000 ppm of
         // noise, and the estimate has to stay within tens of ppm.
@@ -278,12 +330,18 @@ impl DriftEstimator {
         self.ppm
     }
 
-    pub fn ppm(&self) -> f64 { self.ppm }
+    pub fn ppm(&self) -> f64 {
+        self.ppm
+    }
 
-    pub fn reset(&mut self) { *self = Self::default(); }
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
 
     /// The part of the next delivery's duration to add, in frames.
-    pub fn feed_forward(&self, delivered_frames: f64) -> f64 { delivered_frames * self.ppm * 1e-6 }
+    pub fn feed_forward(&self, delivered_frames: f64) -> f64 {
+        delivered_frames * self.ppm * 1e-6
+    }
 }
 
 #[cfg(test)]
@@ -291,10 +349,13 @@ mod tests {
     use super::*;
 
     fn sine(frames: usize, amplitude: f32, hz: f32, start: usize) -> Vec<[f32; 2]> {
-        (0..frames).map(|n| {
-            let v = (2.0 * std::f32::consts::PI * hz * (start + n) as f32 / RATE as f32).sin() * amplitude;
-            [v, v]
-        }).collect()
+        (0..frames)
+            .map(|n| {
+                let v = (2.0 * std::f32::consts::PI * hz * (start + n) as f32 / RATE as f32).sin()
+                    * amplitude;
+                [v, v]
+            })
+            .collect()
     }
 
     #[test]
@@ -305,9 +366,14 @@ mod tests {
         for block in 0..50 {
             let mut data = sine(480, FULL_SCALE * 2.0, 440.0, block * 480);
             limiter.process(&mut data);
-            if block > 2 { worst = data.iter().flatten().fold(worst, |m, v| m.max(v.abs())); }
+            if block > 2 {
+                worst = data.iter().flatten().fold(worst, |m, v| m.max(v.abs()));
+            }
         }
-        assert!(worst <= ceiling * 1.001, "peak {worst} above ceiling {ceiling}");
+        assert!(
+            worst <= ceiling * 1.001,
+            "peak {worst} above ceiling {ceiling}"
+        );
         assert!(worst > ceiling * 0.9, "limiter closed too far: {worst}");
         assert!(limiter.take_reduction_db() > 5.0);
     }
@@ -319,7 +385,10 @@ mod tests {
         let mut data = input.clone();
         limiter.process(&mut data);
         for (n, frame) in data.iter().enumerate().skip(LOOKAHEAD) {
-            assert!((frame[0] - input[n - LOOKAHEAD][0]).abs() < 0.01, "sample {n} changed");
+            assert!(
+                (frame[0] - input[n - LOOKAHEAD][0]).abs() < 0.01,
+                "sample {n} changed"
+            );
         }
     }
 
@@ -330,15 +399,23 @@ mod tests {
         limiter.process(&mut loud);
         let mut quiet = sine(48_000, FULL_SCALE * 0.1, 440.0, 480);
         limiter.process(&mut quiet);
-        let tail = quiet[quiet.len() - 480..].iter().flatten().fold(0.0f32, |m, v| m.max(v.abs()));
-        assert!(tail > FULL_SCALE * 0.1 * 0.98, "gain did not recover: {tail}");
+        let tail = quiet[quiet.len() - 480..]
+            .iter()
+            .flatten()
+            .fold(0.0f32, |m, v| m.max(v.abs()));
+        assert!(
+            tail > FULL_SCALE * 0.1 * 0.98,
+            "gain did not recover: {tail}"
+        );
     }
 
     fn loudness_of(amplitude: f32, hz: f32, seconds: usize) -> LoudnessReading {
         let mut meter = Loudness::default();
         for second in 0..seconds {
             let block: Vec<[i16; 2]> = sine(48_000, amplitude, hz, second * 48_000)
-                .into_iter().map(|[l, r]| [l as i16, r as i16]).collect();
+                .into_iter()
+                .map(|[l, r]| [l as i16, r as i16])
+                .collect();
             meter.process(&block);
         }
         meter.reading()
@@ -366,14 +443,30 @@ mod tests {
     fn true_peak_sees_between_the_samples() {
         // A sine at fs/4 sampled 45 degrees off its crest never has a sample at the crest.
         let mut meter = Loudness::default();
-        let block: Vec<[i16; 2]> = (0..4800).map(|n| {
-            let v = ((2.0 * std::f32::consts::PI * 12_000.0 * n as f32 / 48_000.0 + 0.785).sin() * 20_000.0) as i16;
-            [v, v]
-        }).collect();
+        let block: Vec<[i16; 2]> = (0..4800)
+            .map(|n| {
+                let v = ((2.0 * std::f32::consts::PI * 12_000.0 * n as f32 / 48_000.0 + 0.785)
+                    .sin()
+                    * 20_000.0) as i16;
+                [v, v]
+            })
+            .collect();
         meter.process(&block);
-        let sample_peak = 20.0 * (f64::from(block.iter().flatten().map(|v| v.unsigned_abs()).max().unwrap()) / 32768.0).log10();
+        let sample_peak = 20.0
+            * (f64::from(
+                block
+                    .iter()
+                    .flatten()
+                    .map(|v| v.unsigned_abs())
+                    .max()
+                    .unwrap(),
+            ) / 32768.0)
+                .log10();
         let true_peak = meter.reading().true_peak.unwrap();
-        assert!(true_peak > sample_peak + 0.5, "true {true_peak} vs sample {sample_peak}");
+        assert!(
+            true_peak > sample_peak + 0.5,
+            "true {true_peak} vs sample {sample_peak}"
+        );
     }
 
     #[test]
@@ -382,10 +475,14 @@ mod tests {
         assert!((gain_to_db(target) + 12.0).abs() < 0.01);
         assert_eq!(duck_target(-50.0, -35.0, 12.0), 1.0);
         let mut gain = 1.0;
-        for _ in 0..3 { gain = duck_step(gain, target, 0.016, 30.0, 500.0); }
+        for _ in 0..3 {
+            gain = duck_step(gain, target, 0.016, 30.0, 500.0);
+        }
         assert!(gain < 0.6, "attack too slow: {gain}");
         let ducked = gain;
-        for _ in 0..3 { gain = duck_step(gain, 1.0, 0.016, 30.0, 500.0); }
+        for _ in 0..3 {
+            gain = duck_step(gain, 1.0, 0.016, 30.0, 500.0);
+        }
         assert!(gain > ducked && gain < 0.5, "release too fast: {gain}");
     }
 
@@ -400,9 +497,14 @@ mod tests {
             // prediction that follows the estimate, plus up to 2 frames of delivery jitter.
             let residual = delivered * (100.0 - estimator.ppm()) * 1e-6;
             estimator.update(residual + jitter(), delivered);
-            if step > 100_000 { worst_late = worst_late.max((estimator.ppm() - 100.0).abs()); }
+            if step > 100_000 {
+                worst_late = worst_late.max((estimator.ppm() - 100.0).abs());
+            }
         }
-        assert!(worst_late < 25.0, "estimate wanders {worst_late} ppm from 100");
+        assert!(
+            worst_late < 25.0,
+            "estimate wanders {worst_late} ppm from 100"
+        );
     }
 
     #[test]
@@ -417,7 +519,12 @@ mod tests {
         // A file written before ducking existed has none of these fields.
         let old: crate::audio::Effects = serde_json::from_str(r#"{"gain_db": 3.0}"#).unwrap();
         assert!(!old.duck_enabled && old.duck_source.is_none() && old.duck_depth_db == 12.0);
-        let nonsense = crate::audio::Effects { duck_depth_db: f32::NAN, duck_attack_ms: -5.0, ..effects }.normalized();
+        let nonsense = crate::audio::Effects {
+            duck_depth_db: f32::NAN,
+            duck_attack_ms: -5.0,
+            ..effects
+        }
+        .normalized();
         assert_eq!(nonsense.duck_depth_db, 12.0);
         assert_eq!(nonsense.duck_attack_ms, 1.0);
     }

@@ -92,7 +92,12 @@ pub(crate) fn top_bar(ctx: &egui::Context, s: &mut Switcher) {
 }
 
 /// Status line at the very bottom (format, FPS, render time, recording state, messages).
-pub(crate) fn status_bar(ctx: &egui::Context, s: &Switcher, fps: Option<f64>, stats: &performance::Status) {
+pub(crate) fn status_bar(
+    ctx: &egui::Context,
+    s: &Switcher,
+    fps: Option<f64>,
+    stats: &performance::Status,
+) {
     egui::TopBottomPanel::bottom("status")
         .exact_height(22.0)
         .show_separator_line(false)
@@ -166,11 +171,20 @@ pub(crate) fn bar_btn(ui: &mut egui::Ui, text: &str, active: bool) -> egui::Resp
     let text = tr(ui, text);
     let min_w = if text.len() <= 2 { 24.0 } else { 62.0 };
     let cr = ui.style().visuals.widgets.inactive.corner_radius;
-    let b = egui::Button::new(RichText::new(text).strong().size(13.0).color(Color32::WHITE))
-        .fill(if active { HOVER } else { BTN_DARK })
-        .stroke(if active { Stroke::new(1.0_f32, Color32::from_white_alpha(70)) } else { Stroke::NONE })
-        .corner_radius(cr)
-        .min_size(Vec2::new(min_w, 24.0));
+    let b = egui::Button::new(
+        RichText::new(text)
+            .strong()
+            .size(13.0)
+            .color(Color32::WHITE),
+    )
+    .fill(if active { HOVER } else { BTN_DARK })
+    .stroke(if active {
+        Stroke::new(1.0_f32, Color32::from_white_alpha(70))
+    } else {
+        Stroke::NONE
+    })
+    .corner_radius(cr)
+    .min_size(Vec2::new(min_w, 24.0));
     ui.add(b).on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -206,14 +220,24 @@ pub(crate) fn monitors(ctx: &egui::Context, s: &mut Switcher, t: f64) {
 pub(crate) fn draw_safe_areas(p: &egui::Painter, r: egui::Rect, kind: u16) {
     let line = Stroke::new(1.0_f32, Color32::from_white_alpha(170));
     for g in safe_area_guides(kind, r.width(), r.height()) {
-        p.line_segment([r.min + Vec2::new(g[0], g[1]), r.min + Vec2::new(g[2], g[3])], line);
+        p.line_segment(
+            [r.min + Vec2::new(g[0], g[1]), r.min + Vec2::new(g[2], g[3])],
+            line,
+        );
     }
 }
 
 /// One scope in its place: black behind it (or the picture showing through when it lies over
 /// the whole Preview), lines at 0/25/50/75/100 % for the waveforms (parade split in thirds), a
 /// circle and cross for the vectorscope.
-pub(crate) fn monitor(ui: &mut egui::Ui, s: &mut Switcher, t: f64, is_output: bool, w: f32, h: f32) {
+pub(crate) fn monitor(
+    ui: &mut egui::Ui,
+    s: &mut Switcher,
+    t: f64,
+    is_output: bool,
+    w: f32,
+    h: f32,
+) {
     ui.vertical(|ui| {
         ui.set_width(w);
         let id = if is_output { s.output } else { s.preview };
@@ -451,17 +475,28 @@ pub(crate) fn video_transport(ui: &mut egui::Ui, inp: &mut Input, width: f32, pi
     let presentation = matches!(inp.kind, Kind::Presentation { .. });
     let file = matches!(
         inp.kind,
-        Kind::VideoFile { .. } | Kind::VideoList { .. } | Kind::AudioFile { .. }
-            | Kind::ImageSequence { .. } | Kind::Photos { .. } | Kind::Presentation { .. }
+        Kind::VideoFile { .. }
+            | Kind::VideoList { .. }
+            | Kind::AudioFile { .. }
+            | Kind::ImageSequence { .. }
+            | Kind::Photos { .. }
+            | Kind::Presentation { .. }
     );
     let can_seek = inp.duration > 0.0 && (!inp.kind.streamed() || file);
     ui.spacing_mut().item_spacing = Vec2::new(5.0, 0.0);
     ui.spacing_mut().button_padding = Vec2::new(4.0, 2.0);
     let controls_w = if presentation { 164.0 } else { 104.0 };
     ui.add_space(6.0);
-    let (rect, response) = ui.allocate_exact_size(Vec2::new((width - controls_w).max(1.0), 22.0), Sense::click_and_drag());
+    let (rect, response) = ui.allocate_exact_size(
+        Vec2::new((width - controls_w).max(1.0), 22.0),
+        Sense::click_and_drag(),
+    );
     let response = if can_seek {
-        let cur = if response.dragged() { egui::CursorIcon::Grabbing } else { egui::CursorIcon::PointingHand };
+        let cur = if response.dragged() {
+            egui::CursorIcon::Grabbing
+        } else {
+            egui::CursorIcon::PointingHand
+        };
         response.on_hover_cursor(cur)
     } else {
         response
@@ -470,7 +505,8 @@ pub(crate) fn video_transport(ui: &mut egui::Ui, inp: &mut Input, width: f32, pi
     let track = rect.shrink2(Vec2::new(6.0_f32.min(rect.width() * 0.25), 0.0));
     let y = rect.center().y;
     if can_seek {
-        let pointer = response.interact_pointer_pos()
+        let pointer = response
+            .interact_pointer_pos()
             .filter(|_| response.clicked() || response.drag_started() || response.dragged());
         if let Some(pos) = pointer {
             let k = ((pos.x - track.left()) / track.width()).clamp(0.0, 1.0);
@@ -488,20 +524,39 @@ pub(crate) fn video_transport(ui: &mut egui::Ui, inp: &mut Input, width: f32, pi
         }
         let fraction = if presentation {
             let count = (inp.duration.round() as u64).max(1);
-            if count <= 1 { 0.0 } else { (inp.pos / (count - 1) as f32).clamp(0.0, 1.0) }
+            if count <= 1 {
+                0.0
+            } else {
+                (inp.pos / (count - 1) as f32).clamp(0.0, 1.0)
+            }
         } else {
             (inp.pos / inp.duration).clamp(0.0, 1.0)
         };
         let thumb_x = track.left() + fraction * track.width();
-        let rail = egui::Rect::from_min_max(egui::pos2(track.left(), y - 2.0), egui::pos2(track.right(), y + 2.0));
+        let rail = egui::Rect::from_min_max(
+            egui::pos2(track.left(), y - 2.0),
+            egui::pos2(track.right(), y + 2.0),
+        );
         p.rect_filled(rail, 2.0, BTN);
         if thumb_x > track.left() {
-            let filled = egui::Rect::from_min_max(egui::pos2(track.left(), y - 2.0), egui::pos2(thumb_x, y + 2.0));
+            let filled = egui::Rect::from_min_max(
+                egui::pos2(track.left(), y - 2.0),
+                egui::pos2(thumb_x, y + 2.0),
+            );
             p.rect_filled(filled, 2.0, Color32::from_rgb(0x50, 0x9a, 0xe0));
         }
         let thumb = egui::Rect::from_center_size(egui::pos2(thumb_x, y), Vec2::new(10.0, 14.0));
-        p.rect(thumb, 3.0, if response.hovered() { BTN_HOVER } else { Color32::from_rgb(0xd8, 0xe2, 0xf0) },
-            Stroke::new(1.0_f32, Color32::from_rgb(0x20, 0x28, 0x34)), egui::StrokeKind::Inside);
+        p.rect(
+            thumb,
+            3.0,
+            if response.hovered() {
+                BTN_HOVER
+            } else {
+                Color32::from_rgb(0xd8, 0xe2, 0xf0)
+            },
+            Stroke::new(1.0_f32, Color32::from_rgb(0x20, 0x28, 0x34)),
+            egui::StrokeKind::Inside,
+        );
         let time = if matches!(inp.kind, Kind::Teleprompter(_)) {
             format!("Line {:.0} / {:.0}", inp.pos.floor() + 1.0, inp.duration)
         } else if presentation {
@@ -509,49 +564,75 @@ pub(crate) fn video_transport(ui: &mut egui::Ui, inp: &mut Input, width: f32, pi
             let current = (inp.pos.max(0.0) as u64 + 1).min(count);
             format!("Slide {current} / {count}")
         } else {
-            format!("{}  /  {}  /  {}", clock(inp.pos as f64), clock(inp.duration as f64),
-                clock((inp.duration - inp.pos).max(0.0) as f64))
+            format!(
+                "{}  /  {}  /  {}",
+                clock(inp.pos as f64),
+                clock(inp.duration as f64),
+                clock((inp.duration - inp.pos).max(0.0) as f64)
+            )
         };
         let pos = picture.center_bottom() - Vec2::new(0.0, 4.0);
         let p = ui.painter_at(picture);
         let text = p.layout_no_wrap(time, egui::FontId::monospace(14.0), Color32::WHITE);
         let origin = pos - Vec2::new(text.size().x / 2.0, text.size().y);
-        p.rect_filled(egui::Rect::from_min_size(origin, text.size()).expand2(Vec2::new(5.0, 2.0)), 0.0, Color32::from_black_alpha(180));
+        p.rect_filled(
+            egui::Rect::from_min_size(origin, text.size()).expand2(Vec2::new(5.0, 2.0)),
+            0.0,
+            Color32::from_black_alpha(180),
+        );
         p.galley(origin, text, Color32::WHITE);
-        let hover_tip = response.hover_pos().map(|hover| {
-            let k = ((hover.x - track.left()) / track.width()).clamp(0.0, 1.0);
-            if presentation {
-                let count = (inp.duration.round() as u64).max(1);
-                let slide = (k * (count - 1) as f32).round() as u64 + 1;
-                format!("Jump to Slide {slide} / {count}")
-            } else if matches!(inp.kind, Kind::Teleprompter(_)) {
-                format!("Jump to Line {:.0}", (inp.duration * k).floor() + 1.0)
-            } else {
-                format!("Seek to {}", clock((inp.duration * k) as f64))
-            }
-        }).unwrap_or_else(|| "Seek to a position in this input".into());
+        let hover_tip = response
+            .hover_pos()
+            .map(|hover| {
+                let k = ((hover.x - track.left()) / track.width()).clamp(0.0, 1.0);
+                if presentation {
+                    let count = (inp.duration.round() as u64).max(1);
+                    let slide = (k * (count - 1) as f32).round() as u64 + 1;
+                    format!("Jump to Slide {slide} / {count}")
+                } else if matches!(inp.kind, Kind::Teleprompter(_)) {
+                    format!("Jump to Line {:.0}", (inp.duration * k).floor() + 1.0)
+                } else {
+                    format!("Seek to {}", clock((inp.duration * k) as f64))
+                }
+            })
+            .unwrap_or_else(|| "Seek to a position in this input".into());
         response.on_hover_text(hover_tip);
     }
     if presentation {
         let count = inp.duration.max(0.0) as u64;
         let current = inp.seek_ms.map_or(inp.pos.max(0.0) as u64, |ms| ms / 1000);
-        if ui.add_enabled(current > 0, egui::Button::new("‹").min_size(Vec2::new(26.0, 22.0)))
-            .on_hover_text("Previous slide").clicked()
+        if ui
+            .add_enabled(
+                current > 0,
+                egui::Button::new("‹").min_size(Vec2::new(26.0, 22.0)),
+            )
+            .on_hover_text("Previous slide")
+            .clicked()
         {
             let next = (current - 1) * 1000;
             inp.pos = next as f32 / 1000.0;
             inp.seek_ms = Some(next);
         }
-        if ui.add_enabled(current + 1 < count, egui::Button::new("›").min_size(Vec2::new(26.0, 22.0)))
-            .on_hover_text("Next slide").clicked()
+        if ui
+            .add_enabled(
+                current + 1 < count,
+                egui::Button::new("›").min_size(Vec2::new(26.0, 22.0)),
+            )
+            .on_hover_text("Next slide")
+            .clicked()
         {
             let next = (current + 1) * 1000;
             inp.pos = next as f32 / 1000.0;
             inp.seek_ms = Some(next);
         }
     }
-    if ui.add_sized([54.0, 22.0], egui::Button::new(RichText::new("Restart").size(11.0)).fill(BTN))
-        .on_hover_text("Return to the beginning").clicked()
+    if ui
+        .add_sized(
+            [54.0, 22.0],
+            egui::Button::new(RichText::new("Restart").size(11.0)).fill(BTN),
+        )
+        .on_hover_text("Return to the beginning")
+        .clicked()
     {
         inp.pos = 0.0;
         inp.seek_ms = None;
@@ -560,16 +641,37 @@ pub(crate) fn video_transport(ui: &mut egui::Ui, inp: &mut Input, width: f32, pi
     let (button, response) = ui.allocate_exact_size(Vec2::new(26.0, 22.0), Sense::click());
     let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
     let p = ui.painter();
-    p.rect(button, 0.0, if response.hovered() { BTN_HOVER } else { BTN }, Stroke::new(1.0_f32, EDGE), egui::StrokeKind::Inside);
+    p.rect(
+        button,
+        0.0,
+        if response.hovered() { BTN_HOVER } else { BTN },
+        Stroke::new(1.0_f32, EDGE),
+        egui::StrokeKind::Inside,
+    );
     let c = button.center();
     if inp.playing {
         for x in [-2.5, 2.5] {
-            p.rect_filled(egui::Rect::from_center_size(c + Vec2::new(x, 0.0), Vec2::new(2.5, 10.0)), 0.0, TEXT);
+            p.rect_filled(
+                egui::Rect::from_center_size(c + Vec2::new(x, 0.0), Vec2::new(2.5, 10.0)),
+                0.0,
+                TEXT,
+            );
         }
     } else {
-        p.add(egui::Shape::convex_polygon(vec![c + Vec2::new(-3.0, -5.0), c + Vec2::new(5.0, 0.0), c + Vec2::new(-3.0, 5.0)], TEXT, Stroke::NONE));
+        p.add(egui::Shape::convex_polygon(
+            vec![
+                c + Vec2::new(-3.0, -5.0),
+                c + Vec2::new(5.0, 0.0),
+                c + Vec2::new(-3.0, 5.0),
+            ],
+            TEXT,
+            Stroke::NONE,
+        ));
     }
-    if response.on_hover_text(if inp.playing { "Pause" } else { "Play" }).clicked() {
+    if response
+        .on_hover_text(if inp.playing { "Pause" } else { "Play" })
+        .clicked()
+    {
         if !inp.playing && inp.duration > 0.0 && inp.pos + 0.05 >= inp.duration {
             inp.restart_req = true;
         }
@@ -580,122 +682,215 @@ pub(crate) fn video_transport(ui: &mut egui::Ui, inp: &mut Input, width: f32, pi
 /// The transition column of the original: Quick Play, Cut, four transition buttons with a
 /// drop-down (effect + duration), FTB, eight overlay channels, and the T-bar.
 pub(crate) fn center_column(ui: &mut egui::Ui, s: &mut Switcher, w: f32, h: f32) {
-    ui.allocate_ui_with_layout(Vec2::new(w, h), egui::Layout::top_down(egui::Align::Center), |ui| {
-        ui.set_width(w);
-        ui.spacing_mut().item_spacing = Vec2::new(4.0, 6.0);
-        ui.add_space(6.0);
-        let bw = w - 28.0;
-        let overlay_space = if s.cfg.show_overlays { 52.0 } else { 0.0 }
-            + if s.cfg.production_clock { 26.0 * crate::production_clock::rows(&s.cfg.production_clocks) as f32 } else { 0.0 };
-        let bh = ((h - 6.0 - 7.0 * 6.0 - overlay_space - 70.0) / 7.0).clamp(24.0, 40.0);
-        let busy = s.trans.is_some();
-        if s.cfg.show_quickplay && ui
-            .add_sized([bw, bh], egui::Button::new(RichText::new(tr(ui, "Quick Play")).strong()).fill(if busy { HOVER } else { BTN }))
-            .on_hover_text("Transition from Preview to Output using the Quick Play effect")
-            .clicked()
-        {
-            let (e, d) = (s.quickplay_effect, s.quickplay_ms);
-            s.start_transition(e, d);
-        }
-        if ui.add_sized([bw, bh], egui::Button::new(RichText::new(tr(ui, "Cut")).strong())).on_hover_text("Cut (key 0)").clicked() {
-            s.start_transition(Effect::Cut, 0);
-        }
-        let shown = if s.cfg.show_trans24 { 4 } else { 1 };
-        for k in 0..shown {
-            let tr = s.transitions[k];
-            let title = if tr.stinger.is_some() { format!("Stinger {}", k + 1) } else { tr.effect.name().into() };
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 1.0;
-                ui.add_space(13.0);
-                if ui
-                    .add_sized([bw - 17.0, bh], egui::Button::new(RichText::new(title).strong()))
-                    .on_hover_text(tr.stinger.and_then(|id| s.input(id)).map(|input| input.title.clone())
-                        .unwrap_or_else(|| format!("{} — {} ms", tr.effect.name(), tr.ms)))
+    ui.allocate_ui_with_layout(
+        Vec2::new(w, h),
+        egui::Layout::top_down(egui::Align::Center),
+        |ui| {
+            ui.set_width(w);
+            ui.spacing_mut().item_spacing = Vec2::new(4.0, 6.0);
+            ui.add_space(6.0);
+            let bw = w - 28.0;
+            let overlay_space = if s.cfg.show_overlays { 52.0 } else { 0.0 }
+                + if s.cfg.production_clock {
+                    26.0 * crate::production_clock::rows(&s.cfg.production_clocks) as f32
+                } else {
+                    0.0
+                };
+            let bh = ((h - 6.0 - 7.0 * 6.0 - overlay_space - 70.0) / 7.0).clamp(24.0, 40.0);
+            let busy = s.trans.is_some();
+            if s.cfg.show_quickplay
+                && ui
+                    .add_sized(
+                        [bw, bh],
+                        egui::Button::new(RichText::new(tr(ui, "Quick Play")).strong())
+                            .fill(if busy { HOVER } else { BTN }),
+                    )
+                    .on_hover_text("Transition from Preview to Output using the Quick Play effect")
                     .clicked()
-                {
-                    s.start_transition_button(k);
-                }
-                let (r, resp) = ui.allocate_exact_size(Vec2::new(20.0, bh), Sense::click());
-                let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-                ui.painter().rect_filled(r, 2.0, if resp.hovered() { BTN_HOVER } else { BTN });
-                let c = r.center();
-                ui.painter().add(egui::Shape::convex_polygon(vec![c + Vec2::new(-4.0, -2.0), c + Vec2::new(4.0, -2.0), c + Vec2::new(0.0, 3.0)], TEXT, Stroke::NONE));
-                let pid = ui.make_persistent_id(("fx", k));
-                if resp.clicked() {
-                    ui.memory_mut(|m| m.toggle_popup(pid));
-                }
-                egui::popup_below_widget(ui, pid, &resp, egui::PopupCloseBehavior::CloseOnClickOutside, |ui| {
-                    ui.set_min_width(170.0);
-                    ui.horizontal(|ui| {
-                        ui.label("Duration");
-                        if tr.stinger.is_some() {
-                            ui.label("From GT storyboard");
-                        } else {
-                            ui.add(egui::DragValue::new(&mut s.transitions[k].ms).range(1..=9999).speed(10.0).suffix(" ms"));
-                        }
-                    });
-                    ui.separator();
-                    egui::ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
-                        for e in ALL_EFFECTS {
-                            if ui.selectable_label(tr.stinger.is_none() && tr.effect == e, e.name()).clicked() {
-                                s.transitions[k].stinger = None;
-                                s.transitions[k].effect = e;
-                            }
-                        }
-                        ui.separator();
-                        ui.label("GT Stinger");
-                        for input in s.inputs.iter().filter(|input| input.kind.gt_seconds(false).is_some() && input.kind.gt_seconds(true).is_some()) {
-                            ui.selectable_value(&mut s.transitions[k].stinger, Some(input.id), &input.title);
-                        }
-                    });
-                });
-            });
-        }
-        let ftb = s.ftb_on;
-        let flash = ftb && ((ui.input(|i| i.time) * 2.0) as i64 % 2 == 0);
-        if s.cfg.show_ftb && ui
-            .add_sized([bw, bh], egui::Button::new(RichText::new("FTB").strong()).fill(if flash { ACTIVE_RED } else if ftb { Color32::from_rgb(0x7a, 0x18, 0x18) } else { BTN }))
-            .on_hover_text("Toggle fade to black on Output")
-            .clicked()
-        {
-            s.ftb_on = !s.ftb_on;
-        }
-        if s.cfg.show_overlays {
-            for row in (0..OVERLAY_CHANNELS).step_by(4) {
+            {
+                let (e, d) = (s.quickplay_effect, s.quickplay_ms);
+                s.start_transition(e, d);
+            }
+            if ui
+                .add_sized(
+                    [bw, bh],
+                    egui::Button::new(RichText::new(tr(ui, "Cut")).strong()),
+                )
+                .on_hover_text("Cut (key 0)")
+                .clicked()
+            {
+                s.start_transition(Effect::Cut, 0);
+            }
+            let shown = if s.cfg.show_trans24 { 4 } else { 1 };
+            for k in 0..shown {
+                let tr = s.transitions[k];
+                let title = if tr.stinger.is_some() {
+                    format!("Stinger {}", k + 1)
+                } else {
+                    tr.effect.name().into()
+                };
                 ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 2.0;
+                    ui.spacing_mut().item_spacing.x = 1.0;
                     ui.add_space(13.0);
-                    for c in row..row + 4 {
-                        let ch = &s.overlays[c];
-                        let on = ch.on;
-                        let tip = if on {
-                            let name = ch.input.and_then(|id| s.input(id)).map_or("", |i| i.title.as_str());
-                            format!("Turn Overlay {} off ({name})", c + 1)
-                        } else if let Some((source, input)) = ch.assigned.and_then(|a| s.input(a.input).map(|i| (a, i))) {
-                            let target = if source.on_preview { "Preview" } else { "Output" };
-                            format!("Turn Overlay {} on: {} → {target}", c + 1, input.title)
-                        } else {
-                            format!("Overlay {}: assign a source on an input box first", c + 1)
-                        };
-                        let label = RichText::new((c + 1).to_string()).strong().color(if on { Color32::BLACK } else { TEXT });
-                        let button = egui::Button::new(label).fill(if on { CYAN } else { BTN });
-                        if ui.add_sized([(bw - 6.0) / 4.0, 20.0], button).on_hover_text(tip).clicked() {
-                            s.toggle_overlay_channel(c);
-                        }
+                    if ui
+                        .add_sized(
+                            [bw - 17.0, bh],
+                            egui::Button::new(RichText::new(title).strong()),
+                        )
+                        .on_hover_text(
+                            tr.stinger
+                                .and_then(|id| s.input(id))
+                                .map(|input| input.title.clone())
+                                .unwrap_or_else(|| format!("{} — {} ms", tr.effect.name(), tr.ms)),
+                        )
+                        .clicked()
+                    {
+                        s.start_transition_button(k);
                     }
+                    let (r, resp) = ui.allocate_exact_size(Vec2::new(20.0, bh), Sense::click());
+                    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+                    ui.painter()
+                        .rect_filled(r, 2.0, if resp.hovered() { BTN_HOVER } else { BTN });
+                    let c = r.center();
+                    ui.painter().add(egui::Shape::convex_polygon(
+                        vec![
+                            c + Vec2::new(-4.0, -2.0),
+                            c + Vec2::new(4.0, -2.0),
+                            c + Vec2::new(0.0, 3.0),
+                        ],
+                        TEXT,
+                        Stroke::NONE,
+                    ));
+                    let pid = ui.make_persistent_id(("fx", k));
+                    if resp.clicked() {
+                        ui.memory_mut(|m| m.toggle_popup(pid));
+                    }
+                    egui::popup_below_widget(
+                        ui,
+                        pid,
+                        &resp,
+                        egui::PopupCloseBehavior::CloseOnClickOutside,
+                        |ui| {
+                            ui.set_min_width(170.0);
+                            ui.horizontal(|ui| {
+                                ui.label("Duration");
+                                if tr.stinger.is_some() {
+                                    ui.label("From GT storyboard");
+                                } else {
+                                    ui.add(
+                                        egui::DragValue::new(&mut s.transitions[k].ms)
+                                            .range(1..=9999)
+                                            .speed(10.0)
+                                            .suffix(" ms"),
+                                    );
+                                }
+                            });
+                            ui.separator();
+                            egui::ScrollArea::vertical()
+                                .max_height(260.0)
+                                .show(ui, |ui| {
+                                    for e in ALL_EFFECTS {
+                                        if ui
+                                            .selectable_label(
+                                                tr.stinger.is_none() && tr.effect == e,
+                                                e.name(),
+                                            )
+                                            .clicked()
+                                        {
+                                            s.transitions[k].stinger = None;
+                                            s.transitions[k].effect = e;
+                                        }
+                                    }
+                                    ui.separator();
+                                    ui.label("GT Stinger");
+                                    for input in s.inputs.iter().filter(|input| {
+                                        input.kind.gt_seconds(false).is_some()
+                                            && input.kind.gt_seconds(true).is_some()
+                                    }) {
+                                        ui.selectable_value(
+                                            &mut s.transitions[k].stinger,
+                                            Some(input.id),
+                                            &input.title,
+                                        );
+                                    }
+                                });
+                        },
+                    );
                 });
             }
-        }
-        crate::production_clock::show(ui, s, bw);
-        if s.cfg.show_tbar {
-            ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                ui.add_space(13.0);
-                let th = (ui.available_height() - 6.0).clamp(24.0, 72.0);
-                tbar(ui, s, bw, th);
-            });
-        }
-    });
+            let ftb = s.ftb_on;
+            let flash = ftb && ((ui.input(|i| i.time) * 2.0) as i64 % 2 == 0);
+            if s.cfg.show_ftb
+                && ui
+                    .add_sized(
+                        [bw, bh],
+                        egui::Button::new(RichText::new("FTB").strong()).fill(if flash {
+                            ACTIVE_RED
+                        } else if ftb {
+                            Color32::from_rgb(0x7a, 0x18, 0x18)
+                        } else {
+                            BTN
+                        }),
+                    )
+                    .on_hover_text("Toggle fade to black on Output")
+                    .clicked()
+            {
+                s.ftb_on = !s.ftb_on;
+            }
+            if s.cfg.show_overlays {
+                for row in (0..OVERLAY_CHANNELS).step_by(4) {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 2.0;
+                        ui.add_space(13.0);
+                        for c in row..row + 4 {
+                            let ch = &s.overlays[c];
+                            let on = ch.on;
+                            let tip = if on {
+                                let name = ch
+                                    .input
+                                    .and_then(|id| s.input(id))
+                                    .map_or("", |i| i.title.as_str());
+                                format!("Turn Overlay {} off ({name})", c + 1)
+                            } else if let Some((source, input)) =
+                                ch.assigned.and_then(|a| s.input(a.input).map(|i| (a, i)))
+                            {
+                                let target = if source.on_preview {
+                                    "Preview"
+                                } else {
+                                    "Output"
+                                };
+                                format!("Turn Overlay {} on: {} → {target}", c + 1, input.title)
+                            } else {
+                                format!("Overlay {}: assign a source on an input box first", c + 1)
+                            };
+                            let label = RichText::new((c + 1).to_string()).strong().color(if on {
+                                Color32::BLACK
+                            } else {
+                                TEXT
+                            });
+                            let button = egui::Button::new(label).fill(if on { CYAN } else { BTN });
+                            if ui
+                                .add_sized([(bw - 6.0) / 4.0, 20.0], button)
+                                .on_hover_text(tip)
+                                .clicked()
+                            {
+                                s.toggle_overlay_channel(c);
+                            }
+                        }
+                    });
+                }
+            }
+            crate::production_clock::show(ui, s, bw);
+            if s.cfg.show_tbar {
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.add_space(13.0);
+                    let th = (ui.available_height() - 6.0).clamp(24.0, 72.0);
+                    tbar(ui, s, bw, th);
+                });
+            }
+        },
+    );
 }
 
 /// T-Bar, sideways as in the original's main window: a grey handle slides along a white line,
@@ -704,26 +899,58 @@ pub(crate) fn center_column(ui: &mut egui::Ui, s: &mut Switcher, w: f32, h: f32)
 pub(crate) fn tbar(ui: &mut egui::Ui, s: &mut Switcher, w: f32, h: f32) {
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, h), Sense::click_and_drag());
     let dragged = resp.dragged();
-    let resp = resp.on_hover_cursor(if dragged { egui::CursorIcon::Grabbing } else { egui::CursorIcon::Grab });
+    let resp = resp.on_hover_cursor(if dragged {
+        egui::CursorIcon::Grabbing
+    } else {
+        egui::CursorIcon::Grab
+    });
     let p = ui.painter();
     let handle_w = 24.0_f32.min(w / 4.0);
     // The handle's centre travels from half a handle in from the left to half in from the right.
     let (x0, x1) = (rect.left() + handle_w / 2.0, rect.right() - handle_w / 2.0);
     let mid = rect.center().y;
-    p.line_segment([egui::pos2(rect.left(), mid), egui::pos2(rect.right(), mid)], Stroke::new(1.5_f32, Color32::from_white_alpha(220)));
+    p.line_segment(
+        [egui::pos2(rect.left(), mid), egui::pos2(rect.right(), mid)],
+        Stroke::new(1.5_f32, Color32::from_white_alpha(220)),
+    );
     let v = s.tbar_value();
     let x = x0 + v * (x1 - x0);
     if v > 0.001 {
-        let fill_rect = egui::Rect::from_min_max(egui::pos2(rect.left(), mid - 2.0), egui::pos2(x, mid + 2.0));
-        p.rect_filled(fill_rect, 1.0, Color32::from_rgba_unmultiplied(0x00, 0x87, 0xff, 160));
+        let fill_rect =
+            egui::Rect::from_min_max(egui::pos2(rect.left(), mid - 2.0), egui::pos2(x, mid + 2.0));
+        p.rect_filled(
+            fill_rect,
+            1.0,
+            Color32::from_rgba_unmultiplied(0x00, 0x87, 0xff, 160),
+        );
     }
     let handle = egui::Rect::from_center_size(egui::pos2(x, mid), Vec2::new(handle_w, h));
-    p.rect_filled(handle, 5.0, if resp.hovered() || resp.dragged() { Color32::from_rgb(0x70, 0x78, 0x80) } else { Color32::from_rgb(0x55, 0x5c, 0x63) });
+    p.rect_filled(
+        handle,
+        5.0,
+        if resp.hovered() || resp.dragged() {
+            Color32::from_rgb(0x70, 0x78, 0x80)
+        } else {
+            Color32::from_rgb(0x55, 0x5c, 0x63)
+        },
+    );
     // The original's T-bar position mark is blue (#0087FF), across the handle on the line.
-    p.rect_filled(egui::Rect::from_center_size(egui::pos2(x, mid), Vec2::new(handle_w, 6.0)), 0.0, Color32::from_rgb(0x00, 0x87, 0xff));
+    p.rect_filled(
+        egui::Rect::from_center_size(egui::pos2(x, mid), Vec2::new(handle_w, 6.0)),
+        0.0,
+        Color32::from_rgb(0x00, 0x87, 0xff),
+    );
     if resp.dragged() || (v > 0.001 && v < 0.999) {
-        let pct_x = if v < 0.5 { rect.right() - 4.0 } else { rect.left() + 4.0 };
-        let align = if v < 0.5 { egui::Align2::RIGHT_CENTER } else { egui::Align2::LEFT_CENTER };
+        let pct_x = if v < 0.5 {
+            rect.right() - 4.0
+        } else {
+            rect.left() + 4.0
+        };
+        let align = if v < 0.5 {
+            egui::Align2::RIGHT_CENTER
+        } else {
+            egui::Align2::LEFT_CENTER
+        };
         p.text(
             egui::pos2(pct_x, mid - 8.0),
             align,
@@ -738,7 +965,9 @@ pub(crate) fn tbar(ui: &mut egui::Ui, s: &mut Switcher, w: f32, h: f32) {
             s.set_tbar(nv);
         }
     }
-    resp.on_hover_text("Manual fade using first transition effect (T-Bar) — drag left to right, then back");
+    resp.on_hover_text(
+        "Manual fade using first transition effect (T-Bar) — drag left to right, then back",
+    );
 }
 
 pub(crate) fn draw_output(painter: &egui::Painter, rect: egui::Rect, s: &Switcher, t: f64) {
@@ -746,9 +975,18 @@ pub(crate) fn draw_output(painter: &egui::Painter, rect: egui::Rect, s: &Switche
 }
 
 /// Renders the custom 9:16 vertical composition canvas (background, main video framing, and custom overlays).
-pub(crate) fn draw_vertical_canvas(painter: &egui::Painter, rect: egui::Rect, s: &Switcher, t: f64) {
+pub(crate) fn draw_vertical_canvas(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    s: &Switcher,
+    t: f64,
+) {
     let vl = &s.cfg.vertical_layout;
-    painter.rect_filled(rect, 0.0, Color32::from_rgb(vl.bg_color[0], vl.bg_color[1], vl.bg_color[2]));
+    painter.rect_filled(
+        rect,
+        0.0,
+        Color32::from_rgb(vl.bg_color[0], vl.bg_color[1], vl.bg_color[2]),
+    );
     let quarter_turn = vl.rotate == 1 || vl.rotate == 3;
     let video_rect = if quarter_turn {
         egui::Rect::from_center_size(rect.center(), Vec2::new(rect.height(), rect.width()))
@@ -756,11 +994,17 @@ pub(crate) fn draw_vertical_canvas(painter: &egui::Painter, rect: egui::Rect, s:
         match vl.fit_mode {
             1 => {
                 let vh = rect.width() * 9.0 / 16.0;
-                egui::Rect::from_min_size(egui::pos2(rect.left(), rect.center().y - vh / 2.0), Vec2::new(rect.width(), vh))
+                egui::Rect::from_min_size(
+                    egui::pos2(rect.left(), rect.center().y - vh / 2.0),
+                    Vec2::new(rect.width(), vh),
+                )
             }
             2 => {
                 let vh = rect.width() * 9.0 / 16.0;
-                egui::Rect::from_min_size(egui::pos2(rect.left(), rect.top() + rect.height() * 0.16), Vec2::new(rect.width(), vh))
+                egui::Rect::from_min_size(
+                    egui::pos2(rect.left(), rect.top() + rect.height() * 0.16),
+                    Vec2::new(rect.width(), vh),
+                )
             }
             _ => {
                 let sw = (rect.height() * 16.0 / 9.0).max(rect.width());
@@ -782,11 +1026,21 @@ pub(crate) fn draw_vertical_canvas(painter: &egui::Painter, rect: egui::Rect, s:
     if vl.rotate == 0 {
         draw_main(painter);
     } else {
-        let tmp_layer = egui::LayerId::new(egui::Order::Background, egui::Id::new("vertical-rotate-tmp"));
+        let tmp_layer = egui::LayerId::new(
+            egui::Order::Background,
+            egui::Id::new("vertical-rotate-tmp"),
+        );
         let tmp_painter = egui::Painter::new(painter.ctx().clone(), tmp_layer, video_rect);
         draw_main(&tmp_painter);
-        let shapes = painter.ctx().graphics_mut(|g| std::mem::take(g.entry(tmp_layer)).all_entries().cloned().collect());
-        let rot = egui::emath::Rot2::from_angle(f32::from(vl.rotate.min(3)) * std::f32::consts::FRAC_PI_2);
+        let shapes = painter.ctx().graphics_mut(|g| {
+            std::mem::take(g.entry(tmp_layer))
+                .all_entries()
+                .cloned()
+                .collect()
+        });
+        let rot = egui::emath::Rot2::from_angle(
+            f32::from(vl.rotate.min(3)) * std::f32::consts::FRAC_PI_2,
+        );
         let origin = video_rect.center();
         for clipped in painter.ctx().tessellate(shapes, 1.0) {
             if let egui::epaint::Primitive::Mesh(mut mesh) = clipped.primitive {
@@ -808,7 +1062,13 @@ pub(crate) fn draw_vertical_canvas(painter: &egui::Painter, rect: egui::Rect, s:
     }
 }
 
-pub(crate) fn draw_overlay_channels(painter: &egui::Painter, rect: egui::Rect, s: &Switcher, t: f64, preview: bool) {
+pub(crate) fn draw_overlay_channels(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    s: &Switcher,
+    t: f64,
+    preview: bool,
+) {
     for ch in s.overlays.iter().filter(|c| preview || !c.on_preview) {
         if let Some(inp) = ch.input.and_then(|i| s.input(i)) {
             if ch.level > 0.0 {
@@ -819,15 +1079,32 @@ pub(crate) fn draw_overlay_channels(painter: &egui::Painter, rect: egui::Rect, s
 }
 
 pub(crate) fn allows_overlays(s: &Switcher, input: Option<u32>) -> bool {
-    !input.and_then(|id| s.input(id)).is_some_and(|input| matches!(input.kind, Kind::Teleprompter(_)))
+    !input
+        .and_then(|id| s.input(id))
+        .is_some_and(|input| matches!(input.kind, Kind::Teleprompter(_)))
 }
 
-pub(crate) fn draw_output_opts(painter: &egui::Painter, rect: egui::Rect, s: &Switcher, t: f64, overlays: bool) {
+pub(crate) fn draw_output_opts(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    s: &Switcher,
+    t: f64,
+    overlays: bool,
+) {
     match &s.trans {
         Some(tr) if tr.stinger.is_none() => {
             let a = tr.from.and_then(|i| s.input(i));
             let b = s.input(tr.to);
-            draw_transition(painter, rect, a, b, tr.effect, tr.progress / FULL, t, &s.inputs);
+            draw_transition(
+                painter,
+                rect,
+                a,
+                b,
+                tr.effect,
+                tr.progress / FULL,
+                t,
+                &s.inputs,
+            );
         }
         _ => {
             if let Some(inp) = s.output.and_then(|i| s.input(i)) {
@@ -847,21 +1124,31 @@ pub(crate) fn draw_output_opts(painter: &egui::Painter, rect: egui::Rect, s: &Sw
                 let cue = if tr.progress < stinger.cut {
                     gt::Cue::In((tr.progress / stinger.cut).clamp(0.0, 1.0))
                 } else {
-                    gt::Cue::Out(((tr.progress - stinger.cut) / (FULL - stinger.cut)).clamp(0.0, 1.0))
+                    gt::Cue::Out(
+                        ((tr.progress - stinger.cut) / (FULL - stinger.cut)).clamp(0.0, 1.0),
+                    )
                 };
                 draw_gt_stinger(painter, rect, input, t, &s.inputs, cue);
             }
         }
     }
     if s.ftb_level > 0.0 {
-        painter.rect_filled(rect, 0.0, Color32::from_black_alpha(s.ftb_level.clamp(0.0, FULL) as u8));
+        painter.rect_filled(
+            rect,
+            0.0,
+            Color32::from_black_alpha(s.ftb_level.clamp(0.0, FULL) as u8),
+        );
     }
 }
 
 /// The Output in its own window (External). Drag it to a second screen / projector and
 /// double-click (or press Fullscreen) to fill that screen. Esc leaves fullscreen.
 /// External window sizes offered in Settings → Outputs.
-pub(crate) const EXT_SIZES: [(&str, [f32; 2]); 3] = [("960 x 540", [960.0, 540.0]), ("1280 x 720", [1280.0, 720.0]), ("1920 x 1080", [1920.0, 1080.0])];
+pub(crate) const EXT_SIZES: [(&str, [f32; 2]); 3] = [
+    ("960 x 540", [960.0, 540.0]),
+    ("1280 x 720", [1280.0, 720.0]),
+    ("1920 x 1080", [1920.0, 1080.0]),
+];
 
 /// Name of an output source code (Settings → Outputs "Source" column).
 pub(crate) fn src_name(s: &Switcher, v: u32) -> String {
@@ -871,7 +1158,10 @@ pub(crate) fn src_name(s: &Switcher, v: u32) -> String {
         SRC_MV1 => "MultiView 1".into(),
         SRC_MV2 => "MultiView 2".into(),
         MV_AUTO => "Auto (next input)".into(),
-        n => s.input(n - 1).map(|i| format!("Input {} {}", s.number_of(i.id), i.title)).unwrap_or_else(|| "Output".into()),
+        n => s
+            .input(n - 1)
+            .map(|i| format!("Input {} {}", s.number_of(i.id), i.title))
+            .unwrap_or_else(|| "Output".into()),
     }
 }
 
@@ -887,12 +1177,23 @@ pub(crate) fn src_choices(s: &Switcher, multiview: bool) -> Vec<(u32, String)> {
 
 /// Draws one output source: Output, Preview (with overlays as the Preview monitor shows them),
 /// a MultiView or one input.
-pub(crate) fn draw_src(p: &egui::Painter, rect: egui::Rect, s: &Switcher, t: f64, src: u32, overlays: bool) {
+pub(crate) fn draw_src(
+    p: &egui::Painter,
+    rect: egui::Rect,
+    s: &Switcher,
+    t: f64,
+    src: u32,
+    overlays: bool,
+) {
     match src {
         SRC_OUTPUT => draw_output_opts(p, rect, s, t, overlays),
         SRC_MV1 | SRC_MV2 => draw_multiview(p, rect, s, t, if src == SRC_MV1 { 0 } else { 1 }),
         src => {
-            let id = if src == SRC_PREVIEW { s.preview } else { Some(src - 1) };
+            let id = if src == SRC_PREVIEW {
+                s.preview
+            } else {
+                Some(src - 1)
+            };
             if let Some(inp) = id.and_then(|i| s.input(i)) {
                 draw_source(p, rect, inp, 1.0, t, &s.inputs);
             }
@@ -924,16 +1225,27 @@ pub(crate) fn draw_multiview(p: &egui::Painter, rect: egui::Rect, s: &Switcher, 
         let bp = p.with_clip_rect(r);
         bp.rect_filled(r, 0.0, Color32::from_gray(10));
         let Some(src) = src else {
-            bp.rect_stroke(r, 0.0, Stroke::new(1.0_f32, Color32::from_gray(50)), egui::StrokeKind::Inside);
+            bp.rect_stroke(
+                r,
+                0.0,
+                Stroke::new(1.0_f32, Color32::from_gray(50)),
+                egui::StrokeKind::Inside,
+            );
             continue;
         };
         // The Preview and Output boxes include the overlays, as the main window's monitors do.
-        let live = src.checked_sub(1).and_then(|id| s.input(id)).and_then(|input| match input.kind {
-            Kind::Replay { channel, .. } => s.replay_live_source(channel),
-            _ => None,
-        });
-        if let Some(camera) = live { draw_replay_camera(&bp, r, s, t, camera); }
-        else { draw_src(&bp, r, s, t, src, src == SRC_OUTPUT || src == SRC_PREVIEW); }
+        let live = src
+            .checked_sub(1)
+            .and_then(|id| s.input(id))
+            .and_then(|input| match input.kind {
+                Kind::Replay { channel, .. } => s.replay_live_source(channel),
+                _ => None,
+            });
+        if let Some(camera) = live {
+            draw_replay_camera(&bp, r, s, t, camera);
+        } else {
+            draw_src(&bp, r, s, t, src, src == SRC_OUTPUT || src == SRC_PREVIEW);
+        }
         let id = match src {
             SRC_OUTPUT => s.output,
             SRC_PREVIEW => s.preview,
@@ -942,13 +1254,18 @@ pub(crate) fn draw_multiview(p: &egui::Painter, rect: egui::Rect, s: &Switcher, 
         if src == SRC_OUTPUT && s.cfg.mv_audio_program[mv.min(1)] {
             picture_audio_meter(&bp, r, s.program_audio_level);
         } else if src != SRC_OUTPUT && s.cfg.mv_audio_inputs[mv.min(1)] {
-            if let Some(input) = id.and_then(|id| s.input(id)).filter(|input| input.kind.has_audio()) {
+            if let Some(input) = id
+                .and_then(|id| s.input(id))
+                .filter(|input| input.kind.has_audio())
+            {
                 picture_audio_meter(&bp, r, input.level);
             }
         }
         // Strip colour: Output (ActiveColour, DarkGreen) before Preview (PreviewColour,
         // DarkOrange); anything else MV_IDLE.
-        let strip_col = if src == SRC_OUTPUT || (src != SRC_PREVIEW && id.is_some_and(|id| s.tally_contains(s.output, id))) {
+        let strip_col = if src == SRC_OUTPUT
+            || (src != SRC_PREVIEW && id.is_some_and(|id| s.tally_contains(s.output, id)))
+        {
             s.cfg.output_colour
         } else if src == SRC_PREVIEW || id.is_some_and(|id| s.tally_contains(s.preview, id)) {
             s.cfg.preview_colour
@@ -959,12 +1276,21 @@ pub(crate) fn draw_multiview(p: &egui::Painter, rect: egui::Rect, s: &Switcher, 
         let label = match src {
             SRC_OUTPUT => "Output".to_string(),
             SRC_PREVIEW => "Preview".to_string(),
-            n => s.input(n - 1).map(|i| format!("{} {}", s.number_of(i.id), i.title)).unwrap_or_default(),
+            n => s
+                .input(n - 1)
+                .map(|i| format!("{} {}", s.number_of(i.id), i.title))
+                .unwrap_or_default(),
         };
         let sp = p.with_clip_rect(strip);
         sp.rect_filled(strip, 0.0, strip_col);
         let fs = (title_h * 0.62).max(5.0);
-        sp.text(strip.center(), egui::Align2::CENTER_CENTER, label, egui::FontId::proportional(fs), Color32::WHITE);
+        sp.text(
+            strip.center(),
+            egui::Align2::CENTER_CENTER,
+            label,
+            egui::FontId::proportional(fs),
+            Color32::WHITE,
+        );
     }
 }
 
@@ -980,14 +1306,20 @@ pub(crate) fn screens() -> Vec<[i32; 4]> {
 /// The Fullscreen display (top bar "Fullscreen"): a borderless window covering the screen chosen
 /// in Settings → Display, showing the Fullscreen source. Esc or a double-click closes it.
 pub(crate) fn fullscreen_display(index: usize, count: usize) -> usize {
-    if index < count { index } else { 0 }
+    if index < count {
+        index
+    } else {
+        0
+    }
 }
 
 pub(crate) fn toggle_fullscreen(s: &mut Switcher, slot: usize) {
     let monitors = screens();
     let other = 1 - slot;
-    if !s.fullscreen[slot] && s.fullscreen[other]
-        && fullscreen_display(s.cfg.fs_display[slot], monitors.len()) == fullscreen_display(s.cfg.fs_display[other], monitors.len())
+    if !s.fullscreen[slot]
+        && s.fullscreen[other]
+        && fullscreen_display(s.cfg.fs_display[slot], monitors.len())
+            == fullscreen_display(s.cfg.fs_display[other], monitors.len())
     {
         s.notice("Choose a different monitor for each active Fullscreen output");
         return;
@@ -1014,8 +1346,17 @@ pub(crate) fn fullscreen_window(ctx: &egui::Context, s: &mut Switcher, t: f64, s
         if last.is_some() {
             ctx.data_mut(|d| d.remove::<u32>(egui::Id::new(("fs-started", slot))));
             ctx.send_viewport_cmd_to(id, egui::ViewportCommand::Fullscreen(false));
-            ctx.send_viewport_cmd_to(id, egui::ViewportCommand::OuterPosition(egui::pos2(m[0] as f32 / ppp, m[1] as f32 / ppp)));
-            ctx.send_viewport_cmd_to(id, egui::ViewportCommand::InnerSize(Vec2::new(m[2] as f32 / ppp, m[3] as f32 / ppp)));
+            ctx.send_viewport_cmd_to(
+                id,
+                egui::ViewportCommand::OuterPosition(egui::pos2(
+                    m[0] as f32 / ppp,
+                    m[1] as f32 / ppp,
+                )),
+            );
+            ctx.send_viewport_cmd_to(
+                id,
+                egui::ViewportCommand::InnerSize(Vec2::new(m[2] as f32 / ppp, m[3] as f32 / ppp)),
+            );
         }
     }
     let mut close = false;
@@ -1029,18 +1370,27 @@ pub(crate) fn fullscreen_window(ctx: &egui::Context, s: &mut Switcher, t: f64, s
                 ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
             }
         }
-        egui::CentralPanel::default().frame(egui::Frame::new().fill(Color32::BLACK)).show(ctx, |ui| {
-            let r = ui.max_rect();
-            let resp = ui.interact(r, egui::Id::new("fullscreen-area"), Sense::click());
-            let out = fit_16_9(r);
-            draw_src(&ui.painter_at(out), out, s, t, s.cfg.fs_source[slot], s.cfg.fs_overlays[slot]);
-            if resp.hovered() {
-                ctx.set_cursor_icon(egui::CursorIcon::None);
-            }
-            if resp.double_clicked() {
-                close = true;
-            }
-        });
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(Color32::BLACK))
+            .show(ctx, |ui| {
+                let r = ui.max_rect();
+                let resp = ui.interact(r, egui::Id::new("fullscreen-area"), Sense::click());
+                let out = fit_16_9(r);
+                draw_src(
+                    &ui.painter_at(out),
+                    out,
+                    s,
+                    t,
+                    s.cfg.fs_source[slot],
+                    s.cfg.fs_overlays[slot],
+                );
+                if resp.hovered() {
+                    ctx.set_cursor_icon(egui::CursorIcon::None);
+                }
+                if resp.double_clicked() {
+                    close = true;
+                }
+            });
         if ctx.input(|i| i.key_pressed(egui::Key::Escape) || i.viewport().close_requested()) {
             close = true;
         }
@@ -1073,41 +1423,66 @@ pub(crate) fn output_window(ctx: &egui::Context, s: &mut Switcher, t: f64, chann
         .with_title(format!("LiveMix External · Output {}", channel + 1))
         .with_inner_size(size)
         .with_fullscreen(fullscreen)
-        .with_window_level(if s.cfg.ext_on_top { egui::WindowLevel::AlwaysOnTop } else { egui::WindowLevel::Normal });
+        .with_window_level(if s.cfg.ext_on_top {
+            egui::WindowLevel::AlwaysOnTop
+        } else {
+            egui::WindowLevel::Normal
+        });
     let size_id = egui::Id::new(("ext-size-last", channel));
     let top_id = egui::Id::new(("ext-top-last", channel));
-    let (hide_cursor, last_size) = (s.cfg.ext_hide_cursor, ctx.data(|d| d.get_temp::<u8>(size_id)));
+    let (hide_cursor, last_size) = (
+        s.cfg.ext_hide_cursor,
+        ctx.data(|d| d.get_temp::<u8>(size_id)),
+    );
     if last_size != Some(s.cfg.ext_size) {
         ctx.data_mut(|d| d.insert_temp(size_id, s.cfg.ext_size));
         if last_size.is_some() {
-            ctx.send_viewport_cmd_to(id, egui::ViewportCommand::InnerSize(Vec2::new(size[0], size[1])));
+            ctx.send_viewport_cmd_to(
+                id,
+                egui::ViewportCommand::InnerSize(Vec2::new(size[0], size[1])),
+            );
         }
     }
     let last_top = ctx.data(|d| d.get_temp::<bool>(top_id));
     if last_top != Some(s.cfg.ext_on_top) {
         ctx.data_mut(|d| d.insert_temp(top_id, s.cfg.ext_on_top));
         if last_top.is_some() {
-            ctx.send_viewport_cmd_to(id, egui::ViewportCommand::WindowLevel(if s.cfg.ext_on_top { egui::WindowLevel::AlwaysOnTop } else { egui::WindowLevel::Normal }));
+            ctx.send_viewport_cmd_to(
+                id,
+                egui::ViewportCommand::WindowLevel(if s.cfg.ext_on_top {
+                    egui::WindowLevel::AlwaysOnTop
+                } else {
+                    egui::WindowLevel::Normal
+                }),
+            );
         }
     }
     ctx.show_viewport_immediate(id, builder, |ctx, _class| {
-        egui::CentralPanel::default().frame(egui::Frame::new().fill(Color32::BLACK)).show(ctx, |ui| {
-            let r = ui.max_rect();
-            let resp = ui.interact(r, egui::Id::new("output-window-area"), Sense::click());
-            let out = fit_16_9(r);
-            let p = ui.painter_at(out);
-            draw_src(&p, out, s, t, route.source, route.overlays);
-            // OutputHideCursor (default False).
-            if hide_cursor && resp.hovered() {
-                ctx.set_cursor_icon(egui::CursorIcon::None);
-            }
-            if resp.double_clicked() {
-                s.external[channel].fullscreen = !fullscreen;
-            }
-            if resp.hovered() && !fullscreen {
-                ui.painter().text(r.right_top() + Vec2::new(-8.0, 8.0), egui::Align2::RIGHT_TOP, "Double-click: fullscreen", egui::FontId::proportional(12.0), Color32::from_white_alpha(110));
-            }
-        });
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(Color32::BLACK))
+            .show(ctx, |ui| {
+                let r = ui.max_rect();
+                let resp = ui.interact(r, egui::Id::new("output-window-area"), Sense::click());
+                let out = fit_16_9(r);
+                let p = ui.painter_at(out);
+                draw_src(&p, out, s, t, route.source, route.overlays);
+                // OutputHideCursor (default False).
+                if hide_cursor && resp.hovered() {
+                    ctx.set_cursor_icon(egui::CursorIcon::None);
+                }
+                if resp.double_clicked() {
+                    s.external[channel].fullscreen = !fullscreen;
+                }
+                if resp.hovered() && !fullscreen {
+                    ui.painter().text(
+                        r.right_top() + Vec2::new(-8.0, 8.0),
+                        egui::Align2::RIGHT_TOP,
+                        "Double-click: fullscreen",
+                        egui::FontId::proportional(12.0),
+                        Color32::from_white_alpha(110),
+                    );
+                }
+            });
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             s.external[channel].fullscreen = false;
         }

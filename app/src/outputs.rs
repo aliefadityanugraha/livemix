@@ -3,8 +3,16 @@ use super::*;
 
 impl App {
     pub(crate) fn composed_recordings(&self) -> impl Iterator<Item = &ComposedRecording> {
-        self.recordings.iter().chain(&self.multi_outputs).filter_map(Option::as_ref)
-            .chain(self.replay.current.iter().filter_map(|track| track.recording.as_ref()))
+        self.recordings
+            .iter()
+            .chain(&self.multi_outputs)
+            .filter_map(Option::as_ref)
+            .chain(
+                self.replay
+                    .current
+                    .iter()
+                    .filter_map(|track| track.recording.as_ref()),
+            )
     }
 
     pub(crate) fn recording_error(&self, recording: &ComposedRecording) -> Option<String> {
@@ -12,8 +20,12 @@ impl App {
         if !error.is_empty() {
             return Some(error.clone());
         }
-        if self.program.lock().unwrap().error.is_some() && !self.can_capture_from_window(recording) {
-            return Some(format!("Output {} requires offscreen capture", recording.channel + 1));
+        if self.program.lock().unwrap().error.is_some() && !self.can_capture_from_window(recording)
+        {
+            return Some(format!(
+                "Output {} requires offscreen capture",
+                recording.channel + 1
+            ));
         }
         None
     }
@@ -32,46 +44,94 @@ impl App {
             }
         }
         let ([w, h], fps) = self.record_format;
-        let options = |mbps, format, hw, audio, quality: u8| media::RecOpts { mbps, size: Some((w, h)), fps: fps as f32, hw, format, audio,
-            quality: (quality > 0).then_some(quality) };
+        let options = |mbps, format, hw, audio, quality: u8| media::RecOpts {
+            mbps,
+            size: Some((w, h)),
+            fps: fps as f32,
+            hw,
+            format,
+            audio,
+            quality: (quality > 0).then_some(quality),
+        };
 
         if self.s.rec.is_none() {
             if let Some(primary) = self.recordings[0].take() {
-                self.s.notice(&format!("Recording stopped: {}", primary.recorder.path));
+                self.s
+                    .notice(&format!("Recording stopped: {}", primary.recorder.path));
             }
             self.recordings[1] = None;
         } else {
             let c = &self.s.cfg;
             let split = f64::from(c.rec_split_min) * 60.0;
-            if self.recordings[0].as_ref().is_some_and(|r| split > 0.0 && now - r.started >= split) {
+            if self.recordings[0]
+                .as_ref()
+                .is_some_and(|r| split > 0.0 && now - r.started >= split)
+            {
                 self.recordings = Default::default();
             }
             if self.recordings[0].is_none() {
                 let name = safe_name(&c.rec_name);
-                self.recordings[0] = Some(ComposedRecording::new(&c.rec_folder, &name, c.rec_source, now,
-                    options(c.rec_mbps, c.rec_codec, c.hw_encoder, c.record_audio[0], c.rec_quality)));
+                self.recordings[0] = Some(ComposedRecording::new(
+                    &c.rec_folder,
+                    &name,
+                    c.rec_source,
+                    now,
+                    options(
+                        c.rec_mbps,
+                        c.rec_codec,
+                        c.hw_encoder,
+                        c.record_audio[0],
+                        c.rec_quality,
+                    ),
+                ));
                 if c.rec_second {
-                    self.recordings[1] = Some(ComposedRecording::new(&c.rec_folder, &format!("{name} - 2"), c.rec_second_source, now,
-                        options(c.rec_second_mbps, c.rec_second_codec, c.hw_encoder, c.record_audio[1], c.rec_second_quality)));
+                    self.recordings[1] = Some(ComposedRecording::new(
+                        &c.rec_folder,
+                        &format!("{name} - 2"),
+                        c.rec_second_source,
+                        now,
+                        options(
+                            c.rec_second_mbps,
+                            c.rec_second_codec,
+                            c.hw_encoder,
+                            c.record_audio[1],
+                            c.rec_second_quality,
+                        ),
+                    ));
                 }
                 let path = &self.recordings[0].as_ref().unwrap().recorder.path;
                 self.s.notice(&format!("Recording to {path}"));
             }
-            if let Some(error) = self.recordings[0].as_ref().and_then(|r| self.recording_error(r)) {
+            if let Some(error) = self.recordings[0]
+                .as_ref()
+                .and_then(|r| self.recording_error(r))
+            {
                 self.s.rec = None;
                 self.recordings = Default::default();
                 self.s.alert(&error);
-            } else if let Some(error) = self.recordings[1].as_ref().and_then(|r| self.recording_error(r)) {
+            } else if let Some(error) = self.recordings[1]
+                .as_ref()
+                .and_then(|r| self.recording_error(r))
+            {
                 self.recordings[1] = None;
                 self.s.alert(&format!("Recording 2: {error}"));
             }
         }
 
-        let selected_camera = self.s.inputs.iter().any(|i| matches!(i.kind, Kind::Device { .. }) && !self.s.mc_off.contains(&i.id));
-        if self.s.multicorder.is_some() && !selected_camera && !self.s.cfg.mc_outputs.contains(&true) {
+        let selected_camera = self
+            .s
+            .inputs
+            .iter()
+            .any(|i| matches!(i.kind, Kind::Device { .. }) && !self.s.mc_off.contains(&i.id));
+        if self.s.multicorder.is_some()
+            && !selected_camera
+            && !self.s.cfg.mc_outputs.contains(&true)
+        {
             self.s.multicorder = None;
             self.s.mc_setup = true;
-            self.s.alert("MultiCorder has no cameras or outputs selected. Choose at least one source.");
+            self.s.alert(
+                "MultiCorder has no cameras or outputs selected. Choose at least one source.",
+            );
         }
         let split = f64::from(self.s.cfg.mc_split_min) * 60.0;
         for channel in 0..OUTPUT_COUNT {
@@ -83,28 +143,43 @@ impl App {
             if self.multi_output_failed[channel] {
                 continue;
             }
-            if self.multi_outputs[channel].as_ref().is_some_and(|r| split > 0.0 && now - r.started >= split) {
+            if self.multi_outputs[channel]
+                .as_ref()
+                .is_some_and(|r| split > 0.0 && now - r.started >= split)
+            {
                 self.multi_outputs[channel] = None;
             }
             if self.multi_outputs[channel].is_none() {
                 let c = &self.s.cfg;
-                self.multi_outputs[channel] = Some(ComposedRecording::new(&c.mc_folder, &format!("MultiCorder Output {}", channel + 1), channel, now,
-                    options(c.mc_mbps, c.mc_codec, c.hw_encoder, c.record_audio[2], 0)));
+                self.multi_outputs[channel] = Some(ComposedRecording::new(
+                    &c.mc_folder,
+                    &format!("MultiCorder Output {}", channel + 1),
+                    channel,
+                    now,
+                    options(c.mc_mbps, c.mc_codec, c.hw_encoder, c.record_audio[2], 0),
+                ));
             }
             if let Some(recording) = &mut self.multi_outputs[channel] {
                 let bus = self.s.cfg.mc_audio_bus;
                 recording.audio_override = (bus != 0).then_some(AUDIO_BUS_ROUTE | u32::from(bus));
             }
-            if let Some(error) = self.multi_outputs[channel].as_ref().and_then(|r| self.recording_error(r)) {
+            if let Some(error) = self.multi_outputs[channel]
+                .as_ref()
+                .and_then(|r| self.recording_error(r))
+            {
                 self.multi_outputs[channel] = None;
                 self.multi_output_failed[channel] = true;
-                self.s.alert(&format!("MultiCorder Output {}: {error}", channel + 1));
+                self.s
+                    .alert(&format!("MultiCorder Output {}: {error}", channel + 1));
             }
         }
         for (id, recorder) in &self.multi {
             let error = std::mem::take(&mut *recorder.error.lock().unwrap());
             if !error.is_empty() {
-                self.s.alert(&format!("MultiCorder Input {}: {error}", self.s.number_of(*id)));
+                self.s.alert(&format!(
+                    "MultiCorder Input {}: {error}",
+                    self.s.number_of(*id)
+                ));
             }
         }
     }
@@ -124,13 +199,20 @@ impl App {
             self.scope_key = key;
             self.next_wave = now;
             self.scopes.clear();
-            self.s.scope_tex = model::scope_layout(key.1).1.into_iter().map(|(kind, _)| {
-                let texture = ctx.load_texture(format!("scope-{kind}"),
-                    egui::ColorImage::new(scopes::dimensions(kind), Color32::TRANSPARENT), egui::TextureOptions::LINEAR);
-                let id = texture.id();
-                self.scopes.insert(kind, texture);
-                (kind, id)
-            }).collect();
+            self.s.scope_tex = model::scope_layout(key.1)
+                .1
+                .into_iter()
+                .map(|(kind, _)| {
+                    let texture = ctx.load_texture(
+                        format!("scope-{kind}"),
+                        egui::ColorImage::new(scopes::dimensions(kind), Color32::TRANSPARENT),
+                        egui::TextureOptions::LINEAR,
+                    );
+                    let id = texture.id();
+                    self.scopes.insert(kind, texture);
+                    (kind, id)
+                })
+                .collect();
         }
         let frame = self.scope_frame.lock().unwrap().take();
         if let Some(frame) = frame.filter(|frame| frame.key == key && key.1 != 0) {
@@ -141,7 +223,11 @@ impl App {
             let mut ids = Vec::new();
             for (kind, image) in images {
                 let tex = self.scopes.entry(kind).or_insert_with(|| {
-                    ctx.load_texture(format!("scope-{kind}"), egui::ColorImage::new([1, 1], Color32::TRANSPARENT), egui::TextureOptions::LINEAR)
+                    ctx.load_texture(
+                        format!("scope-{kind}"),
+                        egui::ColorImage::new([1, 1], Color32::TRANSPARENT),
+                        egui::TextureOptions::LINEAR,
+                    )
                 });
                 tex.set(image, egui::TextureOptions::LINEAR);
                 ids.push((kind, tex.id()));
@@ -153,18 +239,35 @@ impl App {
     pub(crate) fn update_decklink_outputs(&mut self) {
         for channel in 0..OUTPUT_COUNT {
             let route = self.s.cfg.decklink_outputs[channel];
-            let wanted = route.device.filter(|_| self.s.decklink_active[channel]).map(|device| decklink::OutputConfig {
-                device, mode: route.mode, port: route.port,
-                key_fill: route.key_fill,
-                ten_bit: route.ten_bit && !route.key_fill,
-                audio_channels: if route.multichannel_audio && !route.key_fill { 16 } else { 2 },
-                size: self.s.cfg.out_dims(), fps: self.s.cfg.frame_rate(),
-                target_size: route.format_size.and_then(|index| OUTPUT_SIZES.get(usize::from(index))).copied()
-                    .unwrap_or_else(|| self.s.cfg.out_dims()),
-                target_fps: route.format_rate.and_then(|index| FRAME_RATES.get(usize::from(index)))
-                    .map_or_else(|| self.s.cfg.frame_rate(), |(_, fps)| *fps),
-                interlaced: route.format_rate.map_or(self.s.cfg.interlaced, |_| route.format_interlaced),
-            });
+            let wanted = route
+                .device
+                .filter(|_| self.s.decklink_active[channel])
+                .map(|device| decklink::OutputConfig {
+                    device,
+                    mode: route.mode,
+                    port: route.port,
+                    key_fill: route.key_fill,
+                    ten_bit: route.ten_bit && !route.key_fill,
+                    audio_channels: if route.multichannel_audio && !route.key_fill {
+                        16
+                    } else {
+                        2
+                    },
+                    size: self.s.cfg.out_dims(),
+                    fps: self.s.cfg.frame_rate(),
+                    target_size: route
+                        .format_size
+                        .and_then(|index| OUTPUT_SIZES.get(usize::from(index)))
+                        .copied()
+                        .unwrap_or_else(|| self.s.cfg.out_dims()),
+                    target_fps: route
+                        .format_rate
+                        .and_then(|index| FRAME_RATES.get(usize::from(index)))
+                        .map_or_else(|| self.s.cfg.frame_rate(), |(_, fps)| *fps),
+                    interlaced: route
+                        .format_rate
+                        .map_or(self.s.cfg.interlaced, |_| route.format_interlaced),
+                });
             let slot = &mut self.decklink_outputs[channel];
             if slot.as_ref().map(|(cfg, _)| *cfg) != wanted {
                 if let Some((_, sink)) = slot {
@@ -182,11 +285,15 @@ impl App {
                 if let Some(error) = sink.error() {
                     self.s.decklink_status[channel] = error.clone();
                     self.s.decklink_active[channel] = false;
-                    self.s.alert(&format!("DeckLink Output {}: {error}", channel + 1));
+                    self.s
+                        .alert(&format!("DeckLink Output {}: {error}", channel + 1));
                 } else {
                     self.s.decklink_status[channel] = if sink.frames() > 0 {
-                        if wanted.is_some_and(|config| config.key_fill) { "Sending DeckLink Key + Fill".into() }
-                        else { "Sending DeckLink output".into() }
+                        if wanted.is_some_and(|config| config.key_fill) {
+                            "Sending DeckLink Key + Fill".into()
+                        } else {
+                            "Sending DeckLink output".into()
+                        }
                     } else {
                         "Starting DeckLink output…".into()
                     };
@@ -209,12 +316,18 @@ impl App {
                 pending_alerts.push(format!("NDI Output {}: {status}", channel + 1));
             }
             let fps = self.record_format.1;
-            if slot.as_ref().is_some_and(|(rate, _)| !*active || *rate != fps) {
+            if slot
+                .as_ref()
+                .is_some_and(|(rate, _)| !*active || *rate != fps)
+            {
                 slot.take().unwrap().1.stop();
             }
             if *active {
                 let (_, sender) = slot.get_or_insert_with(|| {
-                    (fps, ndi::Sender::start(format!("LiveMix Output {}", channel + 1), fps))
+                    (
+                        fps,
+                        ndi::Sender::start(format!("LiveMix Output {}", channel + 1), fps),
+                    )
                 });
                 let (message, failed) = sender.status();
                 *status = message.clone();
@@ -222,7 +335,10 @@ impl App {
                     *active = false;
                     pending_alerts.push(format!("NDI Output {}: {message}", channel + 1));
                 }
-            } else if status.starts_with("Sending") || status.starts_with("Starting") || status.starts_with("Waiting") {
+            } else if status.starts_with("Sending")
+                || status.starts_with("Starting")
+                || status.starts_with("Waiting")
+            {
                 status.clear();
             }
         }
@@ -235,12 +351,22 @@ impl App {
                 *active = false;
                 pending_alerts.push(format!("OMT Output {}: {status}", channel + 1));
             }
-            if slot.as_ref().is_some_and(|(previous, _)| !*active || *previous != config) {
+            if slot
+                .as_ref()
+                .is_some_and(|(previous, _)| !*active || *previous != config)
+            {
                 slot.take().unwrap().1.stop();
             }
             if *active {
                 let (_, sender) = slot.get_or_insert_with(|| {
-                    (config, omt::Sender::start(format!("LiveMix Output {}", channel + 1), config.0, config.1))
+                    (
+                        config,
+                        omt::Sender::start(
+                            format!("LiveMix Output {}", channel + 1),
+                            config.0,
+                            config.1,
+                        ),
+                    )
                 });
                 let (message, failed) = sender.status();
                 *status = message.clone();
@@ -260,13 +386,18 @@ impl App {
                 *active = false;
                 pending_alerts.push(format!("SRT Output {}: {status}", channel + 1));
             }
-            if slot.as_ref().is_some_and(|(format, _)| !*active || *format != self.record_format) {
+            if slot
+                .as_ref()
+                .is_some_and(|(format, _)| !*active || *format != self.record_format)
+            {
                 let (_, output) = slot.take().unwrap();
                 self.s.srt_logs[channel] = output.diagnostics();
                 output.stop();
                 retry.reset();
             }
-            if !*active { retry.reset(); }
+            if !*active {
+                retry.reset();
+            }
             if *active && slot.is_none() {
                 // A connection that dropped is retried after a pause, until the operator stops it.
                 if let Some(left) = retry.remaining(now) {
@@ -274,9 +405,14 @@ impl App {
                     continue;
                 }
                 let (size, fps) = self.record_format;
-                if retry.attempts() == 0 { self.s.srt_logs[channel].clear(); }
+                if retry.attempts() == 0 {
+                    self.s.srt_logs[channel].clear();
+                }
                 match stream::Output::start_srt(&self.s.cfg.srt_outputs[channel], size, fps) {
-                    Ok(output) => { *slot = Some((self.record_format, output)); retry.connected(now); }
+                    Ok(output) => {
+                        *slot = Some((self.record_format, output));
+                        retry.connected(now);
+                    }
                     Err(error) => {
                         *status = error.clone();
                         *active = false;
@@ -286,9 +422,12 @@ impl App {
             }
             if let Some((_, output)) = slot.as_ref() {
                 let (message, failed) = output.status();
-                let log = (self.s.srt_setup == Some(channel) || failed).then(|| output.diagnostics());
+                let log =
+                    (self.s.srt_setup == Some(channel) || failed).then(|| output.diagnostics());
                 *status = message.clone();
-                if let Some(log) = &log { self.s.srt_logs[channel].clone_from(log); }
+                if let Some(log) = &log {
+                    self.s.srt_logs[channel].clone_from(log);
+                }
                 if failed {
                     let wait = retry.failed(now);
                     *status = reconnect::waiting_text(wait, retry.attempts());
@@ -298,7 +437,9 @@ impl App {
                         log.as_deref(),
                         retry.attempts(),
                     ));
-                    if let Some((_, output)) = slot.take() { output.stop(); }
+                    if let Some((_, output)) = slot.take() {
+                        output.stop();
+                    }
                 }
             }
         }
@@ -306,10 +447,14 @@ impl App {
         for (index, destination) in self.s.cfg.streams.iter().enumerate() {
             let status = &mut self.s.stream_status[index];
             if !self.s.stream_active[index] {
-                if status.starts_with("Live") || status.starts_with("Connecting") { status.clear(); }
+                if status.starts_with("Live") || status.starts_with("Connecting") {
+                    status.clear();
+                }
                 continue;
             }
-            let error = offscreen_error.as_ref().map(|error| format!("Streaming requires offscreen video: {error}"))
+            let error = offscreen_error
+                .as_ref()
+                .map(|error| format!("Streaming requires offscreen video: {error}"))
                 .or_else(|| stream::publish_url(destination).err());
             if let Some(error) = error {
                 *status = error.clone();
@@ -317,22 +462,54 @@ impl App {
                 pending_alerts.push(format!("Stream {}: {error}", index + 1));
                 continue;
             }
-            let leader = groups.iter().position(|group| group.first().is_some_and(|(_, first)| {
-                !first.is_srt() && !destination.is_srt()
-                    && (first.source, first.direct, first.quality, first.bitrate, first.hardware, first.hevc, first.source_audio,
-                        first.audio_rate(), first.vertical, first.vertical_fit, first.crop_x, first.custom_vertical)
-                    == (destination.source, destination.direct, destination.quality, destination.bitrate, destination.hardware,
-                        destination.hevc, destination.source_audio, destination.audio_rate(), destination.vertical,
-                        destination.vertical_fit, destination.crop_x, destination.custom_vertical)
-            })).unwrap_or(index);
+            let leader = groups
+                .iter()
+                .position(|group| {
+                    group.first().is_some_and(|(_, first)| {
+                        !first.is_srt()
+                            && !destination.is_srt()
+                            && (
+                                first.source,
+                                first.direct,
+                                first.quality,
+                                first.bitrate,
+                                first.hardware,
+                                first.hevc,
+                                first.source_audio,
+                                first.audio_rate(),
+                                first.vertical,
+                                first.vertical_fit,
+                                first.crop_x,
+                                first.custom_vertical,
+                            ) == (
+                                destination.source,
+                                destination.direct,
+                                destination.quality,
+                                destination.bitrate,
+                                destination.hardware,
+                                destination.hevc,
+                                destination.source_audio,
+                                destination.audio_rate(),
+                                destination.vertical,
+                                destination.vertical_fit,
+                                destination.crop_x,
+                                destination.custom_vertical,
+                            )
+                    })
+                })
+                .unwrap_or(index);
             groups[leader].push((index, destination.clone()));
         }
         for (slot_index, (slot, group)) in self.stream_outputs.iter_mut().zip(groups).enumerate() {
             let retry = &mut self.stream_retry[slot_index];
-            if slot.as_ref().is_some_and(|(format, previous, _)| *format != self.record_format || *previous != group) {
+            if slot.as_ref().is_some_and(|(format, previous, _)| {
+                *format != self.record_format || *previous != group
+            }) {
                 let (_, previous, output) = slot.take().unwrap();
                 let log = output.diagnostics();
-                for (index, _) in previous { self.s.stream_logs[index].clone_from(&log); }
+                for (index, _) in previous {
+                    self.s.stream_logs[index].clone_from(&log);
+                }
                 output.stop();
                 retry.reset();
                 self.stream_drop_alert[slot_index] = (0, None);
@@ -347,18 +524,29 @@ impl App {
                 // grows from 2 to 10 seconds, until the operator stops it.
                 if let Some(left) = retry.remaining(now) {
                     let text = reconnect::waiting_text(left, retry.attempts());
-                    for (index, _) in &group { self.s.stream_status[*index] = text.clone(); }
+                    for (index, _) in &group {
+                        self.s.stream_status[*index] = text.clone();
+                    }
                     continue;
                 }
                 let (proj_size, fps) = self.record_format;
-                let destinations: Vec<_> = group.iter().map(|(_, destination)| destination).collect();
-                let size = destinations.first()
+                let destinations: Vec<_> =
+                    group.iter().map(|(_, destination)| destination).collect();
+                let size = destinations
+                    .first()
                     .filter(|d| d.vertical && d.custom_vertical)
                     .map(|d| d.target_resolution())
                     .unwrap_or(proj_size);
-                if retry.attempts() == 0 { for (index, _) in &group { self.s.stream_logs[*index].clear(); } }
+                if retry.attempts() == 0 {
+                    for (index, _) in &group {
+                        self.s.stream_logs[*index].clear();
+                    }
+                }
                 match stream::Output::start_group(&destinations, size, fps) {
-                    Ok(output) => { *slot = Some((self.record_format, group.clone(), output)); retry.connected(now); }
+                    Ok(output) => {
+                        *slot = Some((self.record_format, group.clone(), output));
+                        retry.connected(now);
+                    }
                     Err(error) => {
                         let first_idx = group.first().map(|(i, _)| *i + 1).unwrap_or(1);
                         for (index, _) in group {
@@ -381,8 +569,12 @@ impl App {
                         reconnect::waiting_text(wait, retry.attempts())
                     } else if group_size > 1 {
                         format!("{message} · shared encoder ({group_size} destinations)")
-                    } else { message.clone() };
-                    if let Some(log) = &log { self.s.stream_logs[index].clone_from(log); }
+                    } else {
+                        message.clone()
+                    };
+                    if let Some(log) = &log {
+                        self.s.stream_logs[index].clone_from(log);
+                    }
                 }
                 if failed {
                     self.stream_drop_alert[slot_index] = (0, None);
@@ -392,12 +584,15 @@ impl App {
                         log.as_deref(),
                         retry.attempts(),
                     ));
-                    if let Some((_, _, output)) = slot.take() { output.stop(); }
+                    if let Some((_, _, output)) = slot.take() {
+                        output.stop();
+                    }
                 } else {
                     let drops = output.dropped();
                     let (last_drops, last_at) = self.stream_drop_alert[slot_index];
                     let delta = drops.saturating_sub(last_drops);
-                    let cooled_down = last_at.is_none_or(|prev| now.duration_since(prev).as_secs() >= 20);
+                    let cooled_down =
+                        last_at.is_none_or(|prev| now.duration_since(prev).as_secs() >= 20);
                     if delta >= 15 && cooled_down {
                         self.stream_drop_alert[slot_index] = (drops, Some(now));
                         let cause = if message.contains("speed") {
@@ -432,15 +627,38 @@ fn friendly_stream_failure(label: &str, status: &str, log: Option<&str>, attempt
     } else {
         " Retrying automatically.".into()
     };
-    let rejected = ["refused", "rejected", "403", "401", "forbidden", "unauthorized", "invalid argument", "server returned", "handshake", "stream key", "not authorized"]
-        .iter()
-        .any(|needle| lower.contains(needle));
+    let rejected = [
+        "refused",
+        "rejected",
+        "403",
+        "401",
+        "forbidden",
+        "unauthorized",
+        "invalid argument",
+        "server returned",
+        "handshake",
+        "stream key",
+        "not authorized",
+    ]
+    .iter()
+    .any(|needle| lower.contains(needle));
     if rejected {
         return format!("{label}: Server rejected the connection. Check your Stream URL and Stream Key.{attempt_note}");
     }
-    let network = ["timed out", "timeout", "broken pipe", "reset by peer", "unreachable", "failed to resolve", "name or service", "i/o error", "connection closed", "end of file"]
-        .iter()
-        .any(|needle| lower.contains(needle));
+    let network = [
+        "timed out",
+        "timeout",
+        "broken pipe",
+        "reset by peer",
+        "unreachable",
+        "failed to resolve",
+        "name or service",
+        "i/o error",
+        "connection closed",
+        "end of file",
+    ]
+    .iter()
+    .any(|needle| lower.contains(needle));
     if network {
         return format!("{label}: Connection lost. Check your internet connection or lower the bitrate.{attempt_note}");
     }

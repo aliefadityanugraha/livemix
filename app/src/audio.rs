@@ -65,31 +65,61 @@ pub struct Effects {
     pub duck_release_ms: f32,
 }
 
-fn read_direct_routes<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<[Option<ChannelMatrix>; 4], D::Error> {
+fn read_direct_routes<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<[Option<ChannelMatrix>; 4], D::Error> {
     use serde::Deserialize;
     let saved = Vec::<Option<[Vec<f32>; 2]>>::deserialize(deserializer)?;
     let mut routes = [None; 4];
     for (slot, route) in routes.iter_mut().zip(saved) {
-        *slot = route.map(|rows| rows.map(|row| {
-            let mut gains = [0.0; 16];
-            for (gain, saved) in gains.iter_mut().zip(row) { *gain = saved; }
-            gains
-        }));
+        *slot = route.map(|rows| {
+            rows.map(|row| {
+                let mut gains = [0.0; 16];
+                for (gain, saved) in gains.iter_mut().zip(row) {
+                    *gain = saved;
+                }
+                gains
+            })
+        });
     }
     Ok(routes)
 }
 
 impl Default for Effects {
     fn default() -> Self {
-        Self { channel: 0, gate_threshold: -90.0, comp_threshold: -18.0, comp_ratio: 1.0,
-            matrix: [[1.0, 0.0], [0.0, 1.0]], matrix_presets: Vec::new(),
-            extra_channels: [[0.0; 6]; 2], direct_routes: [None; 4], agc: false, denoise: false, dereverb: false, dynamics: false,
-            dynamics_low: -45.0, dynamics_high: -12.0, dynamics_attack_ms: 10.0,
-            eq_enabled: true, gate_enabled: true, compressor_enabled: true,
-            hide_in_mixer: false, meter_pre_fader: false, gain_right_db: 0.0,
-            eq: [0.0; 10], gain_db: 0.0, delay_ms: 0.0, pan: 0.0,
-            duck_enabled: false, duck_source: None, duck_threshold_db: -35.0, duck_depth_db: 12.0,
-            duck_attack_ms: 30.0, duck_release_ms: 500.0 }
+        Self {
+            channel: 0,
+            gate_threshold: -90.0,
+            comp_threshold: -18.0,
+            comp_ratio: 1.0,
+            matrix: [[1.0, 0.0], [0.0, 1.0]],
+            matrix_presets: Vec::new(),
+            extra_channels: [[0.0; 6]; 2],
+            direct_routes: [None; 4],
+            agc: false,
+            denoise: false,
+            dereverb: false,
+            dynamics: false,
+            dynamics_low: -45.0,
+            dynamics_high: -12.0,
+            dynamics_attack_ms: 10.0,
+            eq_enabled: true,
+            gate_enabled: true,
+            compressor_enabled: true,
+            hide_in_mixer: false,
+            meter_pre_fader: false,
+            gain_right_db: 0.0,
+            eq: [0.0; 10],
+            gain_db: 0.0,
+            delay_ms: 0.0,
+            pan: 0.0,
+            duck_enabled: false,
+            duck_source: None,
+            duck_threshold_db: -35.0,
+            duck_depth_db: 12.0,
+            duck_attack_ms: 30.0,
+            duck_release_ms: 500.0,
+        }
     }
 }
 
@@ -97,19 +127,33 @@ impl Effects {
     pub fn normalized(mut self) -> Self {
         self.channel = self.channel.min(4);
         for gain in self.extra_channels.iter_mut().flatten() {
-            *gain = if gain.is_finite() { gain.clamp(-2.0, 2.0) } else { 0.0 };
+            *gain = if gain.is_finite() {
+                gain.clamp(-2.0, 2.0)
+            } else {
+                0.0
+            };
         }
         for gain in self.direct_routes.iter_mut().flatten().flatten().flatten() {
-            *gain = if gain.is_finite() { gain.clamp(-2.0, 2.0) } else { 0.0 };
+            *gain = if gain.is_finite() {
+                gain.clamp(-2.0, 2.0)
+            } else {
+                0.0
+            };
         }
         self.dynamics_low = self.dynamics_low.clamp(-80.0, -12.0);
         self.dynamics_high = self.dynamics_high.clamp(self.dynamics_low + 1.0, 0.0);
         self.dynamics_attack_ms = self.dynamics_attack_ms.clamp(1.0, 200.0);
         self.matrix_presets.truncate(32);
-        for matrix in std::iter::once(&mut self.matrix).chain(self.matrix_presets.iter_mut().map(|(_, matrix)| matrix)) {
+        for matrix in std::iter::once(&mut self.matrix)
+            .chain(self.matrix_presets.iter_mut().map(|(_, matrix)| matrix))
+        {
             for (row, defaults) in matrix.iter_mut().zip(Self::default().matrix) {
                 for (gain, default) in row.iter_mut().zip(defaults) {
-                    *gain = if gain.is_finite() { gain.clamp(-2.0, 2.0) } else { default };
+                    *gain = if gain.is_finite() {
+                        gain.clamp(-2.0, 2.0)
+                    } else {
+                        default
+                    };
                 }
             }
         }
@@ -166,11 +210,15 @@ impl Buffer {
         self.plugins = plugins;
     }
 
-    pub fn has_plugins(&self) -> bool { !self.plugins.is_empty() }
+    pub fn has_plugins(&self) -> bool {
+        !self.plugins.is_empty()
+    }
 
     /// The newest sample held, for tests.
     #[cfg(test)]
-    pub fn newest(&self) -> Option<Stereo> { self.data.back().copied() }
+    pub fn newest(&self) -> Option<Stereo> {
+        self.data.back().copied()
+    }
 
     pub fn set_effects(&mut self, effects: &Effects) {
         let mut processing = effects.clone();
@@ -217,11 +265,19 @@ impl Buffer {
             self.data.extend(samples);
         } else {
             self.scratch.clear();
-            self.scratch.extend(samples.into_iter().flatten().map(|sample| f32::from(sample) / 32768.0));
+            self.scratch.extend(
+                samples
+                    .into_iter()
+                    .flatten()
+                    .map(|sample| f32::from(sample) / 32768.0),
+            );
             self.chain.process(&mut self.scratch, &self.effects);
             crate::clap::run_chain(&self.plugins, &mut self.scratch);
             self.data.extend(self.scratch.chunks_exact(2).map(|pair| {
-                [(pair[0] * 32768.0).round() as i16, (pair[1] * 32768.0).round() as i16]
+                [
+                    (pair[0] * 32768.0).round() as i16,
+                    (pair[1] * 32768.0).round() as i16,
+                ]
             }));
         }
         let excess = self.data.len().saturating_sub(HISTORY + self.extra_history);
@@ -234,7 +290,8 @@ impl Buffer {
         self.append_stereo(samples.iter().map(|frame| fold_extra(*frame, extra)));
         if keep_raw {
             self.raw.extend(samples.iter().copied());
-            self.raw.drain(..self.raw.len().saturating_sub(self.data.len()));
+            self.raw
+                .drain(..self.raw.len().saturating_sub(self.data.len()));
         } else {
             self.raw.clear();
         }
@@ -244,7 +301,8 @@ impl Buffer {
         self.extra_history = (seconds.clamp(0.0, 120.0) * RATE as f32) as usize;
         let excess = self.data.len().saturating_sub(HISTORY + self.extra_history);
         self.data.drain(..excess);
-        self.raw.drain(..self.raw.len().saturating_sub(self.data.len()));
+        self.raw
+            .drain(..self.raw.len().saturating_sub(self.data.len()));
         self.first += excess as u64;
     }
 
@@ -253,37 +311,65 @@ impl Buffer {
     }
 
     pub fn capture_interleaved(&mut self, samples: &[i16], channels: usize, direct: bool) {
-        if channels == 0 { return; }
-        let frames: Vec<_> = samples.chunks_exact(channels).map(|samples| {
-            let mut frame = [0; 16];
-            for (slot, sample) in frame.iter_mut().zip(samples) { *slot = *sample; }
-            if channels == 1 { frame[1] = frame[0]; }
-            frame
-        }).collect();
-        self.capture_live(frames.len(), Instant::now(), |buffer| buffer.append_channels(&frames, direct));
+        if channels == 0 {
+            return;
+        }
+        let frames: Vec<_> = samples
+            .chunks_exact(channels)
+            .map(|samples| {
+                let mut frame = [0; 16];
+                for (slot, sample) in frame.iter_mut().zip(samples) {
+                    *slot = *sample;
+                }
+                if channels == 1 {
+                    frame[1] = frame[0];
+                }
+                frame
+            })
+            .collect();
+        self.capture_live(frames.len(), Instant::now(), |buffer| {
+            buffer.append_channels(&frames, direct)
+        });
     }
 
     fn capture_at(&mut self, samples: &[Stereo], now: Instant) {
-        self.capture_live(samples.len(), now, |buffer| buffer.append(samples.iter().copied()));
+        self.capture_live(samples.len(), now, |buffer| {
+            buffer.append(samples.iter().copied())
+        });
     }
 
     fn capture_live(&mut self, len: usize, now: Instant, append: impl FnOnce(&mut Self)) {
-        if len == 0 { return; }
+        if len == 0 {
+            return;
+        }
         let duration = sample_duration(len);
         let end = self.live_end.and_then(|previous| {
             // Our prediction runs at the rate learnt so far: a device that is a steady 80 ppm
             // slow is then followed smoothly and the correction below only handles what is left.
-            let follow = Duration::from_secs_f64(self.drift.feed_forward(len as f64).abs() / f64::from(RATE));
-            let predicted = if self.drift.ppm() >= 0.0 { previous + duration + follow }
-                else { (previous + duration).checked_sub(follow).unwrap_or(previous + duration) };
+            let follow = Duration::from_secs_f64(
+                self.drift.feed_forward(len as f64).abs() / f64::from(RATE),
+            );
+            let predicted = if self.drift.ppm() >= 0.0 {
+                previous + duration + follow
+            } else {
+                (previous + duration)
+                    .checked_sub(follow)
+                    .unwrap_or(previous + duration)
+            };
             let error = signed_frames(now, predicted);
-            if error.abs() > 5760 { return None; }
+            if error.abs() > 5760 {
+                return None;
+            }
             self.drift.update(error as f64, len as f64);
             // Follow slow drift between the device and system clocks while
             // filtering out callback and network delivery jitter.
             let correction = (error / 64).clamp(-2, 2);
             let step = sample_duration(correction.unsigned_abs() as usize);
-            Some(if correction < 0 { predicted - step } else { predicted + step })
+            Some(if correction < 0 {
+                predicted - step
+            } else {
+                predicted + step
+            })
         });
         if end.is_none() {
             if self.live_end.is_some() {
@@ -297,17 +383,32 @@ impl Buffer {
         append(self);
     }
 
-    fn read(&self, shared: &crate::media::Shared, at: Instant, frames: usize, file: bool, delay: f32,
-        matrix: Option<&ChannelMatrix>, mut add: impl FnMut(usize, Stereo))
-    {
+    fn read(
+        &self,
+        shared: &crate::media::Shared,
+        at: Instant,
+        frames: usize,
+        file: bool,
+        delay: f32,
+        matrix: Option<&ChannelMatrix>,
+        mut add: impl FnMut(usize, Stereo),
+    ) {
         let index = if file {
             // Waiting for the clock is inaudible; skipping it silenced the whole block.
-            let Ok(transport) = shared.audio_position.lock() else { return };
+            let Ok(transport) = shared.audio_position.lock() else {
+                return;
+            };
             let Some(clock) = *transport else { return };
             if self.file_epoch != shared.audio_epoch.load(Relaxed)
-                || shared.paused.load(Relaxed) || shared.ended.load(Relaxed) { return; }
+                || shared.paused.load(Relaxed)
+                || shared.ended.load(Relaxed)
+            {
+                return;
+            }
             let offset = signed_frames(at, clock.stamp).clamp(-4800, 2400);
-            (clock.ms * f64::from(RATE) / 1000.0).round() as i64 + offset - frames as i64 - self.first as i64
+            (clock.ms * f64::from(RATE) / 1000.0).round() as i64 + offset
+                - frames as i64
+                - self.first as i64
         } else {
             let Some(end) = self.live_end else { return };
             // Read slightly behind capture arrival to accommodate packet delivery jitter.
@@ -317,14 +418,21 @@ impl Buffer {
         let index = index - (delay * RATE as f32).round() as i64;
         let first = index.max(0);
         let end = (index + frames as i64).min(self.data.len() as i64);
-        if first >= end { return; }
+        if first >= end {
+            return;
+        }
         let offset = (first - index) as usize;
         if let Some(matrix) = matrix {
             let raw_start = self.data.len().saturating_sub(self.raw.len());
             for i in (first as usize).max(raw_start)..end as usize {
                 let frame = self.raw[i - raw_start];
-                let output = matrix.map(|row| row.into_iter().zip(frame)
-                    .map(|(gain, sample)| gain * f32::from(sample)).sum::<f32>().round() as i16);
+                let output = matrix.map(|row| {
+                    row.into_iter()
+                        .zip(frame)
+                        .map(|(gain, sample)| gain * f32::from(sample))
+                        .sum::<f32>()
+                        .round() as i16
+                });
                 add(offset + i - first as usize, output);
             }
             return;
@@ -339,7 +447,11 @@ impl Buffer {
 fn compressor_bypass_does_not_jump_to_unity_at_a_block_boundary() {
     let mut buffer = Buffer::default();
     let dry = [24_000; 2];
-    buffer.set_effects(&Effects { comp_ratio: 8.0, comp_threshold: -32.0, ..Effects::default() });
+    buffer.set_effects(&Effects {
+        comp_ratio: 8.0,
+        comp_threshold: -32.0,
+        ..Effects::default()
+    });
     buffer.append(std::iter::repeat_n(dry, 4096));
     let before = buffer.data.back().unwrap()[0];
     assert!(before < 12_000);
@@ -351,7 +463,8 @@ fn compressor_bypass_does_not_jump_to_unity_at_a_block_boundary() {
 }
 
 fn signed_frames(a: Instant, b: Instant) -> i64 {
-    let secs = a.saturating_duration_since(b).as_secs_f64() - b.saturating_duration_since(a).as_secs_f64();
+    let secs =
+        a.saturating_duration_since(b).as_secs_f64() - b.saturating_duration_since(a).as_secs_f64();
     (secs * f64::from(RATE)).round() as i64
 }
 
@@ -376,9 +489,13 @@ fn smooth_clock(previous: Option<AudioClock>, ms: f64, now: Instant) -> AudioClo
         let predicted = clock.ms + elapsed;
         let error = ms - predicted;
         let sample = 1000.0 / f64::from(RATE);
-        (error.abs() <= 120.0).then(|| (predicted + (error * 0.125).clamp(-sample, sample)).max(0.0))
+        (error.abs() <= 120.0)
+            .then(|| (predicted + (error * 0.125).clamp(-sample, sample)).max(0.0))
     });
-    AudioClock { ms: smoothed.unwrap_or(ms), stamp: now }
+    AudioClock {
+        ms: smoothed.unwrap_or(ms),
+        stamp: now,
+    }
 }
 
 /// Contiguous audio for a consumer that mixes once per video frame. Each window starts
@@ -393,7 +510,9 @@ pub struct AudioCursor {
 impl AudioCursor {
     /// End time and length of the next window at `now`; `nominal` is one frame of samples.
     pub fn window(&mut self, now: Instant, nominal: usize) -> (Instant, usize) {
-        let due = self.origin.and_then(|origin| now.checked_duration_since(origin))
+        let due = self
+            .origin
+            .and_then(|origin| now.checked_duration_since(origin))
             .map(|elapsed| (elapsed.as_secs_f64() * f64::from(RATE)).round() as u64)
             .filter(|&due| due >= self.emitted && due - self.emitted <= u64::from(RATE) / 2);
         if let (Some(origin), Some(due)) = (self.origin, due) {
@@ -426,7 +545,11 @@ pub struct AudioFifo {
 
 impl Default for AudioFifo {
     fn default() -> Self {
-        Self { data: VecDeque::new(), last: [0; 2], limit: FIFO_LIMIT }
+        Self {
+            data: VecDeque::new(),
+            last: [0; 2],
+            limit: FIFO_LIMIT,
+        }
     }
 }
 
@@ -446,10 +569,16 @@ impl AudioFifo {
     pub fn pop(&mut self, count: usize) -> Vec<Stereo> {
         let take = count.min(self.data.len());
         let mut samples: Vec<Stereo> = self.data.drain(..take).collect();
-        if let Some(&last) = samples.last() { self.last = last; }
+        if let Some(&last) = samples.last() {
+            self.last = last;
+        }
         if take < count {
             // A few missing samples repeat the last one; a real underrun is silence.
-            let fill = if count - take <= FIFO_HOLD { self.last } else { [0; 2] };
+            let fill = if count - take <= FIFO_HOLD {
+                self.last
+            } else {
+                [0; 2]
+            };
             samples.resize(count, fill);
         }
         samples
@@ -462,42 +591,94 @@ pub fn reset_position(shared: &crate::media::Shared) {
     shared.audio_epoch.fetch_add(1, Relaxed);
 }
 
-pub fn mix<'a>(inputs: impl IntoIterator<Item = (&'a crate::media::Shared, bool, f32)>,
-    at: Instant, frames: usize) -> Packet
-{
-    mix_delayed(inputs.into_iter().map(|(source, file, gain)| (source, file, gain, 0.0)), at, frames)
+pub fn mix<'a>(
+    inputs: impl IntoIterator<Item = (&'a crate::media::Shared, bool, f32)>,
+    at: Instant,
+    frames: usize,
+) -> Packet {
+    mix_delayed(
+        inputs
+            .into_iter()
+            .map(|(source, file, gain)| (source, file, gain, 0.0)),
+        at,
+        frames,
+    )
 }
 
-pub fn mix_delayed<'a>(inputs: impl IntoIterator<Item = (&'a crate::media::Shared, bool, f32, f32)>,
-    at: Instant, frames: usize) -> Packet
-{
-    mix_routed(inputs.into_iter().map(|(source, file, gain, delay)| (source, file, gain, delay, None)), at, frames)
+pub fn mix_delayed<'a>(
+    inputs: impl IntoIterator<Item = (&'a crate::media::Shared, bool, f32, f32)>,
+    at: Instant,
+    frames: usize,
+) -> Packet {
+    mix_routed(
+        inputs
+            .into_iter()
+            .map(|(source, file, gain, delay)| (source, file, gain, delay, None)),
+        at,
+        frames,
+    )
 }
 
-pub fn mix_routed<'a>(inputs: impl IntoIterator<Item = (&'a crate::media::Shared, bool, f32, f32, Option<&'a ChannelMatrix>)>,
-    at: Instant, frames: usize) -> Packet
-{
+pub fn mix_routed<'a>(
+    inputs: impl IntoIterator<
+        Item = (
+            &'a crate::media::Shared,
+            bool,
+            f32,
+            f32,
+            Option<&'a ChannelMatrix>,
+        ),
+    >,
+    at: Instant,
+    frames: usize,
+) -> Packet {
     mix_routed_with(inputs, at, frames, |_| {})
 }
 
 /// Like `mix_routed`, with `process` applied to the mix in floating point before it is rounded to
 /// 16 bits, so that a limiter sees the sum of the inputs and not a clipped one.
-pub fn mix_routed_with<'a>(inputs: impl IntoIterator<Item = (&'a crate::media::Shared, bool, f32, f32, Option<&'a ChannelMatrix>)>,
-    at: Instant, frames: usize, process: impl FnOnce(&mut [[f32; 2]])) -> Packet
-{
+pub fn mix_routed_with<'a>(
+    inputs: impl IntoIterator<
+        Item = (
+            &'a crate::media::Shared,
+            bool,
+            f32,
+            f32,
+            Option<&'a ChannelMatrix>,
+        ),
+    >,
+    at: Instant,
+    frames: usize,
+    process: impl FnOnce(&mut [[f32; 2]]),
+) -> Packet {
     let mut mixed = vec![[0.0f32; 2]; frames];
     mix_into(inputs, at, &mut mixed);
     process(&mut mixed);
-    mixed.into_iter().map(|[l, r]| [l.round() as i16, r.round() as i16]).collect()
+    mixed
+        .into_iter()
+        .map(|[l, r]| [l.round() as i16, r.round() as i16])
+        .collect()
 }
 
-fn mix_into<'a>(inputs: impl IntoIterator<Item = (&'a crate::media::Shared, bool, f32, f32, Option<&'a ChannelMatrix>)>,
-    at: Instant, mixed: &mut [[f32; 2]])
-{
+fn mix_into<'a>(
+    inputs: impl IntoIterator<
+        Item = (
+            &'a crate::media::Shared,
+            bool,
+            f32,
+            f32,
+            Option<&'a ChannelMatrix>,
+        ),
+    >,
+    at: Instant,
+    mixed: &mut [[f32; 2]],
+) {
     mixed.fill([0.0; 2]);
     let frames = mixed.len();
     for (source, file, gain, delay, matrix) in inputs {
-        if gain == 0.0 { continue; }
+        if gain == 0.0 {
+            continue;
+        }
         // Writers hold the buffer for microseconds. Waiting is inaudible; skipping the
         // input (try_lock) silenced a whole block whenever the reader was appending.
         if let Ok(buffer) = source.audio.lock() {
@@ -512,12 +693,20 @@ fn mix_into<'a>(inputs: impl IntoIterator<Item = (&'a crate::media::Shared, bool
 /// Fader position (0–100) → amplitude gain, like the original's audio faders and SetVolume
 /// shortcuts (`be::e` 0x06000265 @0x33050): (position / 100)⁴, so 100 = 0 dB, 50 ≈ −24 dB.
 pub fn fader_gain(position: f32) -> f32 {
-    if position >= 100.0 { 1.0 } else { (position.max(0.0) / 100.0).powi(4) }
+    if position >= 100.0 {
+        1.0
+    } else {
+        (position.max(0.0) / 100.0).powi(4)
+    }
 }
 
 /// Amplitude gain → fader position, the inverse (`be::a` 0x06000261 @0x32f68): gain^¼ × 100.
 pub fn fader_position(gain: f32) -> f32 {
-    if gain >= 1.0 { 100.0 } else { gain.max(0.0).powf(0.25) * 100.0 }
+    if gain >= 1.0 {
+        100.0
+    } else {
+        gain.max(0.0).powf(0.25) * 100.0
+    }
 }
 
 pub fn stereo_peaks(packet: &[Stereo]) -> [f32; 2] {
@@ -531,23 +720,40 @@ pub fn stereo_peaks(packet: &[Stereo]) -> [f32; 2] {
 
 #[cfg(test)]
 pub fn assert_audio_file(path: &std::path::Path) {
-    let output = crate::stream::command().args(["-v", "error", "-i"]).arg(path)
-        .args(["-map", "0:a:0", "-ac", "2", "-ar", "48000", "-f", "s16le", "pipe:1"])
-        .stdin(Stdio::null()).output().unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let output = crate::stream::command()
+        .args(["-v", "error", "-i"])
+        .arg(path)
+        .args([
+            "-map", "0:a:0", "-ac", "2", "-ar", "48000", "-f", "s16le", "pipe:1",
+        ])
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     let samples: Vec<_> = pcm(&output.stdout).collect();
     for channel in 0..2 {
-        assert!(samples.iter().any(|frame| frame[channel].unsigned_abs() > 1600),
-            "Output audio channel {} is silent", channel + 1);
+        assert!(
+            samples
+                .iter()
+                .any(|frame| frame[channel].unsigned_abs() > 1600),
+            "Output audio channel {} is silent",
+            channel + 1
+        );
     }
 }
 
 #[cfg(test)]
 pub fn test_tone(frames: usize) -> Packet {
-    (0..frames).map(|i| {
-        let phase = i as f32 * std::f32::consts::TAU / 48.0;
-        [(4800.0 * phase.sin()) as i16, (4000.0 * phase.cos()) as i16]
-    }).collect()
+    (0..frames)
+        .map(|i| {
+            let phase = i as f32 * std::f32::consts::TAU / 48.0;
+            [(4800.0 * phase.sin()) as i16, (4000.0 * phase.cos()) as i16]
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -557,7 +763,10 @@ pub fn input_peak(source: (&crate::media::Shared, bool, f32), at: Instant) -> f3
     left.max(right)
 }
 
-pub fn delayed_peaks((shared, file, gain, delay): (&crate::media::Shared, bool, f32, f32), at: Instant) -> [f32; 2] {
+pub fn delayed_peaks(
+    (shared, file, gain, delay): (&crate::media::Shared, bool, f32, f32),
+    at: Instant,
+) -> [f32; 2] {
     let mut peaks = [0u16; 2];
     if gain > 0.0 {
         if let Ok(buffer) = shared.audio.try_lock() {
@@ -578,8 +787,11 @@ const KNEE: f32 = 0.8;
 /// the knee the curve rolls off smoothly towards full scale instead, without any latency.
 pub(crate) fn soft_clip(sample: f32) -> i16 {
     let magnitude = sample.abs();
-    let shaped = if magnitude <= KNEE { magnitude }
-        else { KNEE + (1.0 - KNEE) * ((magnitude - KNEE) / (1.0 - KNEE)).tanh() };
+    let shaped = if magnitude <= KNEE {
+        magnitude
+    } else {
+        KNEE + (1.0 - KNEE) * ((magnitude - KNEE) / (1.0 - KNEE)).tanh()
+    };
     (shaped.copysign(sample) * 32767.0).round() as i16
 }
 
@@ -592,7 +804,12 @@ pub(crate) fn pcm_f32(bytes: &[u8]) -> impl Iterator<Item = Stereo> + '_ {
 }
 
 pub(crate) fn pcm(bytes: &[u8]) -> impl Iterator<Item = Stereo> + '_ {
-    bytes.chunks_exact(4).map(|b| [i16::from_le_bytes([b[0], b[1]]), i16::from_le_bytes([b[2], b[3]])])
+    bytes.chunks_exact(4).map(|b| {
+        [
+            i16::from_le_bytes([b[0], b[1]]),
+            i16::from_le_bytes([b[2], b[3]]),
+        ]
+    })
 }
 
 #[cfg(windows)]
@@ -601,10 +818,19 @@ const LOOPBACK_PREFIX: &str = "loopback:";
 pub fn devices() -> Vec<crate::media::DeviceInfo> {
     use cpal::traits::HostTrait;
     let host = cpal::default_host();
-    let mut list: Vec<_> = host.input_devices().into_iter().flatten().filter_map(|device| {
-        let (name, id) = audio_device_identity(&device)?;
-        Some(crate::media::DeviceInfo { name, link: format!("audio:{id}"), blackmagic: false })
-    }).collect();
+    let mut list: Vec<_> = host
+        .input_devices()
+        .into_iter()
+        .flatten()
+        .filter_map(|device| {
+            let (name, id) = audio_device_identity(&device)?;
+            Some(crate::media::DeviceInfo {
+                name,
+                link: format!("audio:{id}"),
+                blackmagic: false,
+            })
+        })
+        .collect();
     #[cfg(windows)]
     {
         for device in host.output_devices().into_iter().flatten() {
@@ -645,38 +871,71 @@ pub fn capture_device(shared: Arc<crate::media::Shared>, id: &str) {
         let loopback: Option<&str> = None;
 
         let (device, config) = if let Some(out_id) = loopback {
-            let device = host.output_devices().map_err(|e| e.to_string())?
+            let device = host
+                .output_devices()
+                .map_err(|e| e.to_string())?
                 .find(|device| audio_device_identity(device).is_some_and(|(_, key)| key == out_id))
                 .ok_or("Desktop audio output device disconnected")?;
             let default = device.default_output_config().map_err(|e| e.to_string())?;
-            let config = device.supported_output_configs().ok().and_then(|ranges| {
-                ranges.filter(|range| range.channels() == default.channels() && range.sample_format() == default.sample_format())
-                    .find_map(|range| range.try_with_sample_rate(NATIVE_RATE))
-            }).unwrap_or(default);
+            let config = device
+                .supported_output_configs()
+                .ok()
+                .and_then(|ranges| {
+                    ranges
+                        .filter(|range| {
+                            range.channels() == default.channels()
+                                && range.sample_format() == default.sample_format()
+                        })
+                        .find_map(|range| range.try_with_sample_rate(NATIVE_RATE))
+                })
+                .unwrap_or(default);
             (device, config)
         } else {
-            let device = host.input_devices().map_err(|e| e.to_string())?
+            let device = host
+                .input_devices()
+                .map_err(|e| e.to_string())?
                 .find(|device| audio_device_identity(device).is_some_and(|(_, key)| key == id))
                 .ok_or("Audio input disconnected")?;
             let default = device.default_input_config().map_err(|e| e.to_string())?;
-            let config = device.supported_input_configs().ok().and_then(|ranges| {
-                ranges.filter(|range| range.channels() == default.channels() && range.sample_format() == default.sample_format())
-                    .find_map(|range| range.try_with_sample_rate(NATIVE_RATE))
-            }).unwrap_or(default);
+            let config = device
+                .supported_input_configs()
+                .ok()
+                .and_then(|ranges| {
+                    ranges
+                        .filter(|range| {
+                            range.channels() == default.channels()
+                                && range.sample_format() == default.sample_format()
+                        })
+                        .find_map(|range| range.try_with_sample_rate(NATIVE_RATE))
+                })
+                .unwrap_or(default);
             (device, config)
         };
-        shared.audio_channels.store(u64::from(config.channels()), Relaxed);
+        shared
+            .audio_channels
+            .store(u64::from(config.channels()), Relaxed);
         let (ready_tx, ready_rx) = std::sync::mpsc::sync_channel(8);
         let (free_tx, free_rx) = std::sync::mpsc::sync_channel(8);
         for _ in 0..8 {
             let _ = free_tx.try_send(Vec::with_capacity(4096));
         }
-        let queue = InputQueue { ready: ready_tx, free: free_rx };
+        let queue = InputQueue {
+            ready: ready_tx,
+            free: free_rx,
+        };
         let stream = match config.sample_format() {
-            cpal::SampleFormat::F32 => input_stream::<f32>(&device, config.config(), &shared, queue),
-            cpal::SampleFormat::I16 => input_stream::<i16>(&device, config.config(), &shared, queue),
-            cpal::SampleFormat::I32 => input_stream::<i32>(&device, config.config(), &shared, queue),
-            cpal::SampleFormat::U16 => input_stream::<u16>(&device, config.config(), &shared, queue),
+            cpal::SampleFormat::F32 => {
+                input_stream::<f32>(&device, config.config(), &shared, queue)
+            }
+            cpal::SampleFormat::I16 => {
+                input_stream::<i16>(&device, config.config(), &shared, queue)
+            }
+            cpal::SampleFormat::I32 => {
+                input_stream::<i32>(&device, config.config(), &shared, queue)
+            }
+            cpal::SampleFormat::U16 => {
+                input_stream::<u16>(&device, config.config(), &shared, queue)
+            }
             _ => return Err("Unsupported audio input sample format".into()),
         }?;
         shared.set_status("");
@@ -686,7 +945,9 @@ pub fn capture_device(shared: Arc<crate::media::Shared>, id: &str) {
                 Ok((at, mut samples)) => {
                     let mut buffer = shared.audio.lock().unwrap();
                     let direct = shared.direct_audio.load(Relaxed);
-                    buffer.capture_live(samples.len(), at, |buffer| buffer.append_channels(&samples, direct));
+                    buffer.capture_live(samples.len(), at, |buffer| {
+                        buffer.append_channels(&samples, direct)
+                    });
                     samples.clear();
                     let _ = free_tx.try_send(samples);
                 }
@@ -696,11 +957,17 @@ pub fn capture_device(shared: Arc<crate::media::Shared>, id: &str) {
         }
         Ok(())
     })();
-    if let Err(error) = result { shared.set_status(format!("Audio input: {error}")); }
+    if let Err(error) = result {
+        shared.set_status(format!("Audio input: {error}"));
+    }
 }
 
-fn input_stream<T>(device: &cpal::Device, config: cpal::StreamConfig,
-    shared: &Arc<crate::media::Shared>, queue: InputQueue) -> Result<cpal::Stream, String>
+fn input_stream<T>(
+    device: &cpal::Device,
+    config: cpal::StreamConfig,
+    shared: &Arc<crate::media::Shared>,
+    queue: InputQueue,
+) -> Result<cpal::Stream, String>
 where
     T: cpal::SizedSample,
     i16: cpal::FromSample<T>,
@@ -711,30 +978,47 @@ where
     let channels = usize::from(config.channels);
     let rate = config.sample_rate.0;
     let mut phase = 0;
-    device.build_input_stream(&config, move |data: &[T], _| {
-        let at = Instant::now();
-        let Ok(mut samples) = queue.free.try_recv() else { return };
-        for frame in data.chunks_exact(channels) {
-            let mut samples_by_channel = [0; 16];
-            for (value, sample) in samples_by_channel.iter_mut().zip(frame) {
-                *value = i16::from_sample(*sample);
-            }
-            if channels == 1 { samples_by_channel[1] = samples_by_channel[0]; }
-            phase += RATE;
-            while phase >= rate {
-                samples.push(samples_by_channel);
-                phase -= rate;
-            }
-        }
-        let _ = queue.ready.try_send((at, samples));
-    }, move |error| errors.set_status(format!("Audio input: {error}")), None).map_err(|e| e.to_string())
+    device
+        .build_input_stream(
+            &config,
+            move |data: &[T], _| {
+                let at = Instant::now();
+                let Ok(mut samples) = queue.free.try_recv() else {
+                    return;
+                };
+                for frame in data.chunks_exact(channels) {
+                    let mut samples_by_channel = [0; 16];
+                    for (value, sample) in samples_by_channel.iter_mut().zip(frame) {
+                        *value = i16::from_sample(*sample);
+                    }
+                    if channels == 1 {
+                        samples_by_channel[1] = samples_by_channel[0];
+                    }
+                    phase += RATE;
+                    while phase >= rate {
+                        samples.push(samples_by_channel);
+                        phase -= rate;
+                    }
+                }
+                let _ = queue.ready.try_send((at, samples));
+            },
+            move |error| errors.set_status(format!("Audio input: {error}")),
+            None,
+        )
+        .map_err(|e| e.to_string())
 }
 
 fn fold_extra(frame: [i16; 16], extra: [[f32; 6]; 2]) -> Stereo {
-    if extra == [[0.0; 6]; 2] { return [frame[0], frame[1]]; }
+    if extra == [[0.0; 6]; 2] {
+        return [frame[0], frame[1]];
+    }
     std::array::from_fn(|channel| {
-        let sum = extra[channel].iter().zip(&frame[2..])
-            .fold(f32::from(frame[channel]), |sum, (gain, sample)| sum + gain * f32::from(*sample));
+        let sum = extra[channel]
+            .iter()
+            .zip(&frame[2..])
+            .fold(f32::from(frame[channel]), |sum, (gain, sample)| {
+                sum + gain * f32::from(*sample)
+            });
         sum.round() as i16
     })
 }
@@ -744,7 +1028,13 @@ fn extra_capture_channels_can_be_routed_to_separate_sides() {
     let mut extra = [[0.0; 6]; 2];
     extra[0][0] = 0.5;
     extra[1][5] = -1.0;
-    assert_eq!(fold_extra([100, 200, 1000, 0, 0, 0, 0, 400, 0, 0, 0, 0, 0, 0, 0, 0], extra), [600, -200]);
+    assert_eq!(
+        fold_extra(
+            [100, 200, 1000, 0, 0, 0, 0, 400, 0, 0, 0, 0, 0, 0, 0, 0],
+            extra
+        ),
+        [600, -200]
+    );
 }
 
 #[test]
@@ -753,16 +1043,31 @@ fn direct_routes_mix_original_channels_without_the_shared_stereo_fold() {
     let at = Instant::now();
     let mut buffer = source.audio.lock().unwrap();
     buffer.live_end = Some(at);
-    buffer.append_channels(&[[10, 20, 300, 400, 0, 0, 0, 800, 0, 0, 0, 0, 0, 0, 0, 0]], true);
+    buffer.append_channels(
+        &[[10, 20, 300, 400, 0, 0, 0, 800, 0, 0, 0, 0, 0, 0, 0, 0]],
+        true,
+    );
     drop(buffer);
     let mut matrix = [[0.0; 16]; 2];
     matrix[0][7] = 1.0;
     matrix[1][2] = 0.5;
-    assert_eq!(mix_routed([(&source, false, 1.0, 0.0, Some(&matrix))], at, 1)[0], [800, 150]);
-    assert_eq!(mix_delayed([(&source, false, 1.0, 0.0)], at, 1)[0], [10, 20]);
+    assert_eq!(
+        mix_routed([(&source, false, 1.0, 0.0, Some(&matrix))], at, 1)[0],
+        [800, 150]
+    );
+    assert_eq!(
+        mix_delayed([(&source, false, 1.0, 0.0)], at, 1)[0],
+        [10, 20]
+    );
 }
 
-type MonitorSource = (Arc<crate::media::Shared>, bool, f32, f32, Option<ChannelMatrix>);
+type MonitorSource = (
+    Arc<crate::media::Shared>,
+    bool,
+    f32,
+    f32,
+    Option<ChannelMatrix>,
+);
 
 pub struct Monitor {
     _stream: cpal::Stream,
@@ -774,38 +1079,68 @@ pub struct Monitor {
 
 pub fn output_devices() -> Vec<String> {
     use cpal::traits::{DeviceTrait, HostTrait};
-    cpal::default_host().output_devices().into_iter().flatten().filter_map(|device| device.name().ok()).collect()
+    cpal::default_host()
+        .output_devices()
+        .into_iter()
+        .flatten()
+        .filter_map(|device| device.name().ok())
+        .collect()
 }
 
 impl Monitor {
     pub fn start(name: &str) -> Result<Self, String> {
         use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
         let host = cpal::default_host();
-        let device = if name.is_empty() { host.default_output_device() } else {
-            host.output_devices().map_err(|error| error.to_string())?
+        let device = if name.is_empty() {
+            host.default_output_device()
+        } else {
+            host.output_devices()
+                .map_err(|error| error.to_string())?
                 .find(|device| device.name().is_ok_and(|current| current == name))
-        }.ok_or("Selected audio output device is unavailable")?;
+        }
+        .ok_or("Selected audio output device is unavailable")?;
         let default = device.default_output_config().map_err(|e| e.to_string())?;
         let config = if default.sample_rate() == NATIVE_RATE {
             default
         } else {
-            device.supported_output_configs().ok().and_then(|ranges| {
-                ranges.filter(|range| range.channels() == default.channels() && range.sample_format() == default.sample_format())
-                    .find_map(|range| range.try_with_sample_rate(NATIVE_RATE))
-            }).unwrap_or(default)
+            device
+                .supported_output_configs()
+                .ok()
+                .and_then(|ranges| {
+                    ranges
+                        .filter(|range| {
+                            range.channels() == default.channels()
+                                && range.sample_format() == default.sample_format()
+                        })
+                        .find_map(|range| range.try_with_sample_rate(NATIVE_RATE))
+                })
+                .unwrap_or(default)
         };
         let sources = Arc::default();
         let error = Arc::default();
         let limiter = Arc::default();
         let stream = match config.sample_format() {
-            cpal::SampleFormat::F32 => monitor_stream::<f32>(&device, config.config(), &sources, &error, &limiter),
-            cpal::SampleFormat::I16 => monitor_stream::<i16>(&device, config.config(), &sources, &error, &limiter),
-            cpal::SampleFormat::I32 => monitor_stream::<i32>(&device, config.config(), &sources, &error, &limiter),
-            cpal::SampleFormat::U16 => monitor_stream::<u16>(&device, config.config(), &sources, &error, &limiter),
+            cpal::SampleFormat::F32 => {
+                monitor_stream::<f32>(&device, config.config(), &sources, &error, &limiter)
+            }
+            cpal::SampleFormat::I16 => {
+                monitor_stream::<i16>(&device, config.config(), &sources, &error, &limiter)
+            }
+            cpal::SampleFormat::I32 => {
+                monitor_stream::<i32>(&device, config.config(), &sources, &error, &limiter)
+            }
+            cpal::SampleFormat::U16 => {
+                monitor_stream::<u16>(&device, config.config(), &sources, &error, &limiter)
+            }
             _ => return Err("Unsupported audio output sample format".into()),
         }?;
         stream.play().map_err(|e| e.to_string())?;
-        Ok(Self { _stream: stream, sources, error, limiter })
+        Ok(Self {
+            _stream: stream,
+            sources,
+            error,
+            limiter,
+        })
     }
 }
 
@@ -823,9 +1158,13 @@ pub enum HeadphoneMonitor {
 }
 
 impl HeadphoneMonitor {
-    pub fn is_enabled(&self) -> bool { !matches!(self, Self::Off) }
+    pub fn is_enabled(&self) -> bool {
+        !matches!(self, Self::Off)
+    }
 
-    pub fn is_active(&self) -> bool { matches!(self, Self::Active(_)) }
+    pub fn is_active(&self) -> bool {
+        matches!(self, Self::Active(_))
+    }
 
     pub fn active(&self) -> Option<&Monitor> {
         match self {
@@ -870,7 +1209,9 @@ impl HeadphoneMonitor {
     pub fn poll(&mut self) -> Option<String> {
         #[cfg(windows)]
         {
-            let Self::Starting(rx) = self else { return None };
+            let Self::Starting(rx) = self else {
+                return None;
+            };
             match rx.try_recv() {
                 Ok(Ok(monitor)) => {
                     *self = Self::Active(monitor);
@@ -900,10 +1241,13 @@ impl HeadphoneMonitor {
     }
 }
 
-fn monitor_stream<T>(device: &cpal::Device, config: cpal::StreamConfig,
-    sources: &Arc<Mutex<Arc<[MonitorSource]>>>, error: &Arc<Mutex<Option<String>>>,
-    limiter_setting: &Arc<Mutex<Option<(f32, f32)>>>)
-    -> Result<cpal::Stream, String>
+fn monitor_stream<T>(
+    device: &cpal::Device,
+    config: cpal::StreamConfig,
+    sources: &Arc<Mutex<Arc<[MonitorSource]>>>,
+    error: &Arc<Mutex<Option<String>>>,
+    limiter_setting: &Arc<Mutex<Option<(f32, f32)>>>,
+) -> Result<cpal::Stream, String>
 where
     T: cpal::SizedSample + cpal::FromSample<i16>,
 {
@@ -919,43 +1263,69 @@ where
     let mut clock = MonitorClock::default();
     let mut mixed = Vec::new();
     let mut packet = Vec::new();
-    device.build_output_stream(&config, move |data: &mut [T], _| {
-        let count = data.len() / channels;
-        if count == 0 { return; }
-        let (at, frames, phase) = clock.block(Instant::now(), count, rate);
-        if let Ok(latest) = sources.try_lock() {
-            sources_snapshot = latest.clone();
-        }
-        mixed.resize(frames, [0.0; 2]);
-        mix_into(sources_snapshot.iter().map(|(source, file, gain, delay, matrix)| (&**source, *file, *gain, *delay, matrix.as_ref())), at, &mut mixed);
-        if let Ok(setting) = limiter_setting.try_lock() {
-            if *setting != limiter_values {
-                limiter_values = *setting;
-                limiter = limiter_values.map(|(ceiling, release)| crate::master_audio::Limiter::new(ceiling, release));
-            }
-        }
-        if let Some(limiter) = &mut limiter { limiter.process(&mut mixed); }
-        packet.clear();
-        packet.extend(mixed.iter().map(|[l, r]| [l.round() as i16, r.round() as i16]));
-        for (i, frame) in data.chunks_exact_mut(channels).enumerate() {
-            let position = phase + i as u64 * u64::from(RATE);
-            let offset = (position / rate) as usize;
-            let weight = (position % rate) as i32;
-            let interpolate = |channel: usize| {
-                let first = i32::from(packet[offset][channel]);
-                let second = i32::from(packet[offset + 1][channel]);
-                (first + ((second - first) as i64 * i64::from(weight) / rate as i64) as i32) as i16
-            };
-            let [l, r] = [interpolate(0), interpolate(1)];
-            frame.fill(T::from_sample(0));
-            if channels == 1 {
-                frame[0] = T::from_sample(((i32::from(l) + i32::from(r)) / 2) as i16);
-            } else {
-                frame[0] = T::from_sample(l);
-                frame[1] = T::from_sample(r);
-            }
-        }
-    }, move |err| *error.lock().unwrap() = Some(err.to_string()), None).map_err(|e| e.to_string())
+    device
+        .build_output_stream(
+            &config,
+            move |data: &mut [T], _| {
+                let count = data.len() / channels;
+                if count == 0 {
+                    return;
+                }
+                let (at, frames, phase) = clock.block(Instant::now(), count, rate);
+                if let Ok(latest) = sources.try_lock() {
+                    sources_snapshot = latest.clone();
+                }
+                mixed.resize(frames, [0.0; 2]);
+                mix_into(
+                    sources_snapshot
+                        .iter()
+                        .map(|(source, file, gain, delay, matrix)| {
+                            (&**source, *file, *gain, *delay, matrix.as_ref())
+                        }),
+                    at,
+                    &mut mixed,
+                );
+                if let Ok(setting) = limiter_setting.try_lock() {
+                    if *setting != limiter_values {
+                        limiter_values = *setting;
+                        limiter = limiter_values.map(|(ceiling, release)| {
+                            crate::master_audio::Limiter::new(ceiling, release)
+                        });
+                    }
+                }
+                if let Some(limiter) = &mut limiter {
+                    limiter.process(&mut mixed);
+                }
+                packet.clear();
+                packet.extend(
+                    mixed
+                        .iter()
+                        .map(|[l, r]| [l.round() as i16, r.round() as i16]),
+                );
+                for (i, frame) in data.chunks_exact_mut(channels).enumerate() {
+                    let position = phase + i as u64 * u64::from(RATE);
+                    let offset = (position / rate) as usize;
+                    let weight = (position % rate) as i32;
+                    let interpolate = |channel: usize| {
+                        let first = i32::from(packet[offset][channel]);
+                        let second = i32::from(packet[offset + 1][channel]);
+                        (first + ((second - first) as i64 * i64::from(weight) / rate as i64) as i32)
+                            as i16
+                    };
+                    let [l, r] = [interpolate(0), interpolate(1)];
+                    frame.fill(T::from_sample(0));
+                    if channels == 1 {
+                        frame[0] = T::from_sample(((i32::from(l) + i32::from(r)) / 2) as i16);
+                    } else {
+                        frame[0] = T::from_sample(l);
+                        frame[1] = T::from_sample(r);
+                    }
+                }
+            },
+            move |err| *error.lock().unwrap() = Some(err.to_string()),
+            None,
+        )
+        .map_err(|e| e.to_string())
 }
 
 #[derive(Default)]
@@ -968,7 +1338,9 @@ impl MonitorClock {
     fn block(&mut self, now: Instant, count: usize, rate: u64) -> (Instant, usize, u64) {
         let count = count as u64;
         let duration = |frames| Duration::from_secs_f64(frames as f64 / rate as f64);
-        if self.origin.is_none_or(|origin| signed_frames(now, origin + duration(self.output_frames + count)).abs() > 5760) {
+        if self.origin.is_none_or(|origin| {
+            signed_frames(now, origin + duration(self.output_frames + count)).abs() > 5760
+        }) {
             self.origin = Some(now - duration(count));
             self.output_frames = 0;
         }
@@ -983,12 +1355,22 @@ impl MonitorClock {
 
 pub(crate) fn ffprobe_command() -> std::process::Command {
     let decoder = crate::stream::command();
-    let probe_name = if cfg!(windows) { "ffprobe.exe" } else { "ffprobe" };
+    let probe_name = if cfg!(windows) {
+        "ffprobe.exe"
+    } else {
+        "ffprobe"
+    };
     let sibling = std::path::Path::new(decoder.get_program()).with_file_name(probe_name);
-    let probe = std::env::var_os("LIVEMIX_FFPROBE").map(std::path::PathBuf::from)
+    let probe = std::env::var_os("LIVEMIX_FFPROBE")
+        .map(std::path::PathBuf::from)
         .or_else(|| sibling.is_file().then(|| sibling.clone()))
-        .or_else(|| std::fs::read_dir(sibling.parent()?).ok()?.flatten()
-            .map(|entry| entry.path().join("bin").join(probe_name)).find(|path| path.is_file()))
+        .or_else(|| {
+            std::fs::read_dir(sibling.parent()?)
+                .ok()?
+                .flatten()
+                .map(|entry| entry.path().join("bin").join(probe_name))
+                .find(|path| path.is_file())
+        })
         .unwrap_or_else(|| probe_name.into());
     #[cfg_attr(not(windows), allow(unused_mut))]
     let mut command = std::process::Command::new(probe);
@@ -1002,9 +1384,23 @@ pub(crate) fn ffprobe_command() -> std::process::Command {
 
 pub fn play_audio_input(shared: Arc<crate::media::Shared>, path: String) {
     let mut command = ffprobe_command();
-    let duration = command.args(["-v", "error", "-select_streams", "a:0", "-show_entries",
-        "stream=codec_type:format=duration", "-of", "json", "-i"]).arg(&path).output().ok()
-        .filter(|output| output.status.success()).and_then(|output| serde_json::from_slice::<serde_json::Value>(&output.stdout).ok())
+    let duration = command
+        .args([
+            "-v",
+            "error",
+            "-select_streams",
+            "a:0",
+            "-show_entries",
+            "stream=codec_type:format=duration",
+            "-of",
+            "json",
+            "-i",
+        ])
+        .arg(&path)
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .and_then(|output| serde_json::from_slice::<serde_json::Value>(&output.stdout).ok())
         .filter(|data| data["streams"][0]["codec_type"] == "audio")
         .and_then(|data| data["format"]["duration"].as_str()?.parse::<f64>().ok())
         .filter(|duration| duration.is_finite() && *duration > 0.0);
@@ -1041,7 +1437,8 @@ pub fn play_audio_input(shared: Arc<crate::media::Shared>, path: String) {
                     // instead of spending seconds slewing back, which detunes the sound.
                     *shared.audio_position.lock().unwrap() = None;
                 }
-                position = (position + now.duration_since(last).as_secs_f64() * 1000.0).min(duration_ms as f64);
+                position = (position + now.duration_since(last).as_secs_f64() * 1000.0)
+                    .min(duration_ms as f64);
                 shared.pos_ms.store(position as u64, Relaxed);
                 mark_position(&shared, position);
                 running = true;
@@ -1053,7 +1450,9 @@ pub fn play_audio_input(shared: Arc<crate::media::Shared>, path: String) {
                     }
                 }
             }
-            if shared.paused.load(Relaxed) || shared.ended.load(Relaxed) { running = false; }
+            if shared.paused.load(Relaxed) || shared.ended.load(Relaxed) {
+                running = false;
+            }
             last = now;
             std::thread::sleep(Duration::from_millis(5));
         }
@@ -1065,7 +1464,10 @@ pub fn play_file(shared: Arc<crate::media::Shared>, path: String) {
     while !shared.stop.load(Relaxed) {
         let (position, epoch) = {
             let position = shared.audio_position.lock().unwrap();
-            (position.map(|clock| clock.ms as u64), shared.audio_epoch.load(Relaxed))
+            (
+                position.map(|clock| clock.ms as u64),
+                shared.audio_epoch.load(Relaxed),
+            )
         };
         let Some(position) = position.filter(|_| Some(epoch) != last_epoch) else {
             std::thread::sleep(Duration::from_millis(30));
@@ -1078,13 +1480,21 @@ pub fn play_file(shared: Arc<crate::media::Shared>, path: String) {
         }
         command.args(["-i", &path]);
         let mut cursor = position * u64::from(RATE) / 1000;
-        shared.audio.lock().unwrap().reset_file_cursor(cursor, epoch);
+        shared
+            .audio
+            .lock()
+            .unwrap()
+            .reset_file_cursor(cursor, epoch);
         let decoded = read_pcm(&shared, epoch, command, |samples| {
             while cursor > (shared.pos_ms.load(Relaxed) + 650) * u64::from(RATE) / 1000 {
-                if shared.stop.load(Relaxed) || shared.audio_epoch.load(Relaxed) != epoch { return false; }
+                if shared.stop.load(Relaxed) || shared.audio_epoch.load(Relaxed) != epoch {
+                    return false;
+                }
                 std::thread::sleep(Duration::from_millis(10));
             }
-            if shared.audio_epoch.load(Relaxed) != epoch { return false; }
+            if shared.audio_epoch.load(Relaxed) != epoch {
+                return false;
+            }
             let mut buffer = shared.audio.lock().unwrap();
             buffer.append(pcm_f32(samples));
             cursor += (samples.len() / 8) as u64;
@@ -1099,18 +1509,33 @@ pub fn play_file(shared: Arc<crate::media::Shared>, path: String) {
     }
 }
 
-fn read_pcm(shared: &crate::media::Shared, epoch: u64, mut command: std::process::Command,
-    mut consume: impl FnMut(&[u8]) -> bool) -> bool
-{
-    let Ok(mut child) = command.args(["-map", "0:a:0", "-vn", "-ac", "2", "-ar", "48000", "-f", "f32le", "pipe:1"])
-        .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn() else { return false };
+fn read_pcm(
+    shared: &crate::media::Shared,
+    epoch: u64,
+    mut command: std::process::Command,
+    mut consume: impl FnMut(&[u8]) -> bool,
+) -> bool {
+    let Ok(mut child) = command
+        .args([
+            "-map", "0:a:0", "-vn", "-ac", "2", "-ar", "48000", "-f", "f32le", "pipe:1",
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return false;
+    };
     let mut pipe = BufReader::new(child.stdout.take().unwrap());
     let child = Mutex::new(child);
     let done = std::sync::atomic::AtomicBool::new(false);
     let mut read = false;
     std::thread::scope(|scope| {
         scope.spawn(|| {
-            while !done.load(Relaxed) && !shared.stop.load(Relaxed) && shared.audio_epoch.load(Relaxed) == epoch {
+            while !done.load(Relaxed)
+                && !shared.stop.load(Relaxed)
+                && shared.audio_epoch.load(Relaxed) == epoch
+            {
                 std::thread::sleep(Duration::from_millis(20));
             }
             let mut child = child.lock().unwrap();
@@ -1126,9 +1551,13 @@ fn read_pcm(shared: &crate::media::Shared, epoch: u64, mut command: std::process
                     Ok(n) => len += n,
                 }
             }
-            if len < 8 || !consume(&bytes[..len]) { break; }
+            if len < 8 || !consume(&bytes[..len]) {
+                break;
+            }
             read = true;
-            if len < bytes.len() { break; }
+            if len < bytes.len() {
+                break;
+            }
         }
         done.store(true, Relaxed);
     });
@@ -1141,16 +1570,32 @@ pub fn frames_for_slot(slot: u64, n: u32, d: u32) -> usize {
 }
 
 pub fn planar(packet: &[Stereo], scale: f32) -> Vec<f32> {
-    (0..2).flat_map(|channel| packet.iter().map(move |sample| f32::from(sample[channel]) * scale))
+    (0..2)
+        .flat_map(|channel| {
+            packet
+                .iter()
+                .map(move |sample| f32::from(sample[channel]) * scale)
+        })
         .collect()
 }
 
 /// Read a borrowed SDK buffer, before returning it to the receiver.
-pub unsafe fn capture_planar(shared: &crate::media::Shared, data: *const u8, frames: usize,
-    stride: usize, channels: usize, rate: usize, scale: f32, phase: &mut usize, start: Option<Instant>)
-{
-    if data.is_null() || !(1..=192_000).contains(&rate) || !(1..=rate / 2).contains(&frames)
-        || !(1..=64).contains(&channels) || !(frames * 4..=1_048_576).contains(&stride)
+pub unsafe fn capture_planar(
+    shared: &crate::media::Shared,
+    data: *const u8,
+    frames: usize,
+    stride: usize,
+    channels: usize,
+    rate: usize,
+    scale: f32,
+    phase: &mut usize,
+    start: Option<Instant>,
+) {
+    if data.is_null()
+        || !(1..=192_000).contains(&rate)
+        || !(1..=rate / 2).contains(&frames)
+        || !(1..=64).contains(&channels)
+        || !(frames * 4..=1_048_576).contains(&stride)
     {
         return;
     }
@@ -1160,7 +1605,10 @@ pub unsafe fn capture_planar(shared: &crate::media::Shared, data: *const u8, fra
     let extra = shared.audio.lock().unwrap().effects.extra_channels;
     for index in 0..frames {
         let sample = |channel| {
-            let value = data.add(index * 4 + channel * stride).cast::<f32>().read_unaligned();
+            let value = data
+                .add(index * 4 + channel * stride)
+                .cast::<f32>()
+                .read_unaligned();
             (value * scale).round() as i16
         };
         *phase += RATE as usize;
@@ -1169,7 +1617,8 @@ pub unsafe fn capture_planar(shared: &crate::media::Shared, data: *const u8, fra
             frame[0] = sample(0);
             frame[1] = sample(usize::from(channels > 1));
             if direct || extra != [[0.0; 6]; 2] {
-                for (channel, value) in frame.iter_mut().enumerate().take(channels.min(16)).skip(2) {
+                for (channel, value) in frame.iter_mut().enumerate().take(channels.min(16)).skip(2)
+                {
                     *value = sample(channel);
                 }
             }
@@ -1181,7 +1630,10 @@ pub unsafe fn capture_planar(shared: &crate::media::Shared, data: *const u8, fra
     if let Some(start) = start {
         let end = start + sample_duration(samples.len());
         if !samples.is_empty() {
-            let gap = buffer.live_end.map(|previous| signed_frames(start, previous)).unwrap_or(0);
+            let gap = buffer
+                .live_end
+                .map(|previous| signed_frames(start, previous))
+                .unwrap_or(0);
             if gap.abs() > i64::from(RATE) / 4 {
                 buffer.data.clear();
                 buffer.raw.clear();
@@ -1189,13 +1641,17 @@ pub unsafe fn capture_planar(shared: &crate::media::Shared, data: *const u8, fra
             } else if gap > 0 {
                 buffer.append_stereo(std::iter::repeat_n([0; 2], gap as usize));
                 if direct && !buffer.raw.is_empty() {
-                    buffer.raw.extend(std::iter::repeat_n([0; 16], gap as usize));
+                    buffer
+                        .raw
+                        .extend(std::iter::repeat_n([0; 16], gap as usize));
                     let excess = buffer.raw.len().saturating_sub(buffer.data.len());
                     buffer.raw.drain(..excess);
                 }
             } else if gap < 0 {
                 let skip = (-gap) as usize;
-                if skip >= samples.len() { return; }
+                if skip >= samples.len() {
+                    return;
+                }
                 buffer.append_channels(&samples[skip..], direct);
                 buffer.live_end = Some(end);
                 buffer.live_latency = 0;
@@ -1206,7 +1662,9 @@ pub unsafe fn capture_planar(shared: &crate::media::Shared, data: *const u8, fra
         }
         buffer.live_latency = 0;
     } else {
-        buffer.capture_live(samples.len(), Instant::now(), |buffer| buffer.append_channels(&samples, direct));
+        buffer.capture_live(samples.len(), Instant::now(), |buffer| {
+            buffer.append_channels(&samples, direct)
+        });
     }
 }
 
@@ -1219,17 +1677,30 @@ pub(crate) struct NetworkClock {
 
 impl NetworkClock {
     pub fn stamp(&mut self, ticks: i64, now: Instant) -> Option<Instant> {
-        if ticks <= 0 || ticks == i64::MAX { return None; }
+        if ticks <= 0 || ticks == i64::MAX {
+            return None;
+        }
         let lead = Duration::from_millis(60);
         if let Some((origin, local)) = self.anchor {
-            let delta = ticks.abs_diff(origin).checked_mul(100).map(Duration::from_nanos);
+            let delta = ticks
+                .abs_diff(origin)
+                .checked_mul(100)
+                .map(Duration::from_nanos);
             let mapped = delta.and_then(|delta| {
-                if ticks >= origin { local.checked_add(delta) } else { local.checked_sub(delta) }
+                if ticks >= origin {
+                    local.checked_add(delta)
+                } else {
+                    local.checked_sub(delta)
+                }
             });
             if let Some(mapped) = mapped.filter(|stamp| {
-                stamp.saturating_duration_since(now).max(now.saturating_duration_since(*stamp))
+                stamp
+                    .saturating_duration_since(now)
+                    .max(now.saturating_duration_since(*stamp))
                     <= Duration::from_millis(500)
-            }) { return Some(mapped); }
+            }) {
+                return Some(mapped);
+            }
             self.video.clear();
         }
         self.anchor = Some((ticks, now + lead));
@@ -1241,7 +1712,9 @@ impl NetworkClock {
         let limit = (128 * 1024 * 1024 / frame.rgba.len().max(1)).clamp(2, 12);
         let index = self.video.partition_point(|(when, _)| *when <= stamp);
         self.video.insert(index, (stamp, frame));
-        while self.video.len() > limit { self.video.pop_back(); }
+        while self.video.len() > limit {
+            self.video.pop_back();
+        }
     }
 
     pub fn present(&mut self, shared: &crate::media::Shared, now: Instant) {
@@ -1264,7 +1737,10 @@ fn network_timestamps_keep_sender_spacing_and_reset_after_discontinuity() {
     let mut clock = NetworkClock::default();
     let origin = clock.stamp(1_000_000, now).unwrap();
     assert_eq!(origin, now + Duration::from_millis(60));
-    assert_eq!(clock.stamp(1_200_000, now), Some(origin + Duration::from_millis(20)));
+    assert_eq!(
+        clock.stamp(1_200_000, now),
+        Some(origin + Duration::from_millis(20))
+    );
     assert_eq!(clock.stamp(i64::MAX, now), None);
     assert_eq!(clock.stamp(90_000_000, now), Some(origin));
 }
@@ -1275,7 +1751,14 @@ fn network_video_waits_for_its_playout_time() {
     let shared = crate::media::Shared::default();
     let mut clock = NetworkClock::default();
     let when = clock.stamp(123, now).unwrap();
-    clock.queue_video(crate::media::Frame { w: 1, h: 1, rgba: vec![1, 2, 3, 255] }, when);
+    clock.queue_video(
+        crate::media::Frame {
+            w: 1,
+            h: 1,
+            rgba: vec![1, 2, 3, 255],
+        },
+        when,
+    );
     clock.present(&shared, now);
     assert_eq!(shared.seq.load(Relaxed), 0);
     clock.present(&shared, when);
@@ -1292,8 +1775,14 @@ fn delayed_audio_reads_the_recorded_samples_at_the_requested_offset() {
     buffer.append(std::iter::repeat_n([1000, -1000], RATE as usize));
     buffer.append(std::iter::repeat_n([2000, -2000], RATE as usize * 3));
     drop(buffer);
-    assert_eq!(mix_delayed([(&shared, false, 1.0, 3.0)], now, 1)[0], [1000, -1000]);
-    assert_eq!(mix_delayed([(&shared, false, 1.0, 0.0)], now, 1)[0], [2000, -2000]);
+    assert_eq!(
+        mix_delayed([(&shared, false, 1.0, 3.0)], now, 1)[0],
+        [1000, -1000]
+    );
+    assert_eq!(
+        mix_delayed([(&shared, false, 1.0, 0.0)], now, 1)[0],
+        [2000, -2000]
+    );
 }
 
 pub fn write_pcm(mut output: impl Write, samples: &[Stereo], count: usize) -> std::io::Result<()> {
@@ -1316,17 +1805,47 @@ mod tests {
     #[test]
     #[ignore = "requires FFmpeg and FFprobe"]
     fn audio_file_input_plays_and_seeks() {
-        let path = std::env::temp_dir().join(format!("livemix-audio-test-{}.wav", std::process::id()));
-        let created = crate::stream::command().args(["-y", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
-            "-t", "2", "-c:a", "pcm_s16le"]).arg(&path).output().unwrap();
-        assert!(created.status.success(), "{}", String::from_utf8_lossy(&created.stderr));
-        let shared = crate::media::start_for_gl(crate::media::Source::AudioFile(path.to_string_lossy().into_owned()), true);
+        let path =
+            std::env::temp_dir().join(format!("livemix-audio-test-{}.wav", std::process::id()));
+        let created = crate::stream::command()
+            .args([
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:sample_rate=48000",
+                "-t",
+                "2",
+                "-c:a",
+                "pcm_s16le",
+            ])
+            .arg(&path)
+            .output()
+            .unwrap();
+        assert!(
+            created.status.success(),
+            "{}",
+            String::from_utf8_lossy(&created.stderr)
+        );
+        let shared = crate::media::start_for_gl(
+            crate::media::Source::AudioFile(path.to_string_lossy().into_owned()),
+            true,
+        );
         let end = Instant::now() + Duration::from_secs(5);
-        while shared.dur_ms.load(Relaxed) == 0 && Instant::now() < end { std::thread::sleep(Duration::from_millis(20)); }
-        assert_eq!(shared.dur_ms.load(Relaxed), 2000, "{}", shared.status.lock().unwrap());
+        while shared.dur_ms.load(Relaxed) == 0 && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(
+            shared.dur_ms.load(Relaxed),
+            2000,
+            "{}",
+            shared.status.lock().unwrap()
+        );
         shared.seek_ms.store(1001, Relaxed);
         let end = Instant::now() + Duration::from_secs(3);
-        while shared.pos_ms.load(Relaxed) < 1000 && Instant::now() < end { std::thread::sleep(Duration::from_millis(20)); }
+        while shared.pos_ms.load(Relaxed) < 1000 && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(20));
+        }
         assert_eq!(shared.pos_ms.load(Relaxed), 1000);
         shared.paused.store(false, Relaxed);
         let end = Instant::now() + Duration::from_millis(900);
@@ -1338,7 +1857,9 @@ mod tests {
         shared.stop.store(true, Relaxed);
         assert!(peak > 0.02);
         for _ in 0..20 {
-            if std::fs::remove_file(&path).is_ok() { break; }
+            if std::fs::remove_file(&path).is_ok() {
+                break;
+            }
             std::thread::sleep(Duration::from_millis(20));
         }
     }
@@ -1370,7 +1891,9 @@ mod tests {
     }
     #[test]
     fn audio_clock_keeps_fractional_video_rates() {
-        let counts: usize = (0..60_000).map(|slot| frames_for_slot(slot, 60_000, 1001)).sum();
+        let counts: usize = (0..60_000)
+            .map(|slot| frames_for_slot(slot, 60_000, 1001))
+            .sum();
         assert_eq!(counts, 48_048_000);
     }
 
@@ -1385,19 +1908,23 @@ mod tests {
         let mut positions = Vec::new();
         for n in 0..240 {
             let scheduled = n as f64 * frame;
-            let stamp = base + Duration::from_secs_f64((scheduled + jitter[n % jitter.len()]) / 1000.0);
+            let stamp =
+                base + Duration::from_secs_f64((scheduled + jitter[n % jitter.len()]) / 1000.0);
             clock = Some(smooth_clock(clock, scheduled.round(), stamp));
             let at = base + Duration::from_secs_f64(scheduled / 1000.0);
             let clock = clock.unwrap();
             // Same mapping the mixer uses to find the sample to output.
-            positions.push(clock.ms
-                + signed_frames(at, clock.stamp) as f64 * 1000.0 / f64::from(RATE));
+            positions
+                .push(clock.ms + signed_frames(at, clock.stamp) as f64 * 1000.0 / f64::from(RATE));
         }
         for (i, pair) in positions[120..].windows(2).enumerate() {
             let step = pair[1] - pair[0];
-            assert!((step - frame).abs() < 1.5,
+            assert!(
+                (step - frame).abs() < 1.5,
                 "position step {step:.3} ms is not {frame:.3} ms at {i} ({:.3} -> {:.3})",
-                pair[0], pair[1]);
+                pair[0],
+                pair[1]
+            );
         }
     }
 
@@ -1412,20 +1939,30 @@ mod tests {
             clock = Some(smooth_clock(clock, update as f64 * 5.0, at));
         }
         let clock = clock.unwrap();
-        assert!((clock.ms - 1999.0 * 5.0).abs() < 1e-6, "clock drifted to {}", clock.ms);
+        assert!(
+            (clock.ms - 1999.0 * 5.0).abs() < 1e-6,
+            "clock drifted to {}",
+            clock.ms
+        );
     }
 
     #[test]
     fn file_clock_converges_without_jumping_more_than_a_sample() {
         let base = Instant::now();
-        let mut clock = Some(AudioClock { ms: 10.0, stamp: base });
+        let mut clock = Some(AudioClock {
+            ms: 10.0,
+            stamp: base,
+        });
         let mut previous = 10.0;
         for update in 1..400u64 {
             let at = base + Duration::from_micros(update * 5000);
             // A true position 11 ms ahead of the clock's: it must be reached gradually.
             clock = Some(smooth_clock(clock, update as f64 * 5.0 + 21.0, at));
             let moved = clock.unwrap().ms - previous - 5.0;
-            assert!(moved.abs() <= 1000.0 / f64::from(RATE) + 1e-9, "position stepped by {moved} ms");
+            assert!(
+                moved.abs() <= 1000.0 / f64::from(RATE) + 1e-9,
+                "position stepped by {moved} ms"
+            );
             previous = clock.unwrap().ms;
         }
     }
@@ -1473,24 +2010,33 @@ mod tests {
                 [v, v]
             }));
         }
-        *shared.audio_position.lock().unwrap() = Some(AudioClock { ms: 0.0, stamp: Instant::now() });
+        *shared.audio_position.lock().unwrap() = Some(AudioClock {
+            ms: 0.0,
+            stamp: Instant::now(),
+        });
         let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let writer = {
             let (shared, stop) = (shared.clone(), stop.clone());
-            std::thread::spawn(move || while !stop.load(Relaxed) {
-                // The reader appends while the monitor callback mixes.
-                let guard = shared.audio.lock().unwrap();
-                let until = Instant::now() + Duration::from_micros(300);
-                while Instant::now() < until { std::hint::spin_loop(); }
-                drop(guard);
-                std::thread::sleep(Duration::from_micros(100));
+            std::thread::spawn(move || {
+                while !stop.load(Relaxed) {
+                    // The reader appends while the monitor callback mixes.
+                    let guard = shared.audio.lock().unwrap();
+                    let until = Instant::now() + Duration::from_micros(300);
+                    while Instant::now() < until {
+                        std::hint::spin_loop();
+                    }
+                    drop(guard);
+                    std::thread::sleep(Duration::from_micros(100));
+                }
             })
         };
         std::thread::sleep(Duration::from_millis(60));
         let mut silent = 0;
         for _ in 0..150 {
             let packet = mix([(&*shared, true, 1.0)], Instant::now(), 480);
-            if packet.iter().all(|&[l, r]| l == 0 && r == 0) { silent += 1; }
+            if packet.iter().all(|&[l, r]| l == 0 && r == 0) {
+                silent += 1;
+            }
             std::thread::sleep(Duration::from_millis(2));
         }
         stop.store(true, Relaxed);
@@ -1508,7 +2054,8 @@ mod tests {
         for frame in 0..600u64 {
             // 59.94 Hz frames arriving up to 8 ms early or late.
             let jitter = ((frame * 2654435761) % 17) as f64 - 8.0;
-            let at = base + Duration::from_secs_f64((frame as f64 * 1001.0 / 60.0 + 300.0 + jitter) / 1000.0);
+            let at = base
+                + Duration::from_secs_f64((frame as f64 * 1001.0 / 60.0 + 300.0 + jitter) / 1000.0);
             let (end, count) = cursor.window(at, 801);
             if let Some(previous) = previous_end {
                 // Each window ends exactly `count` samples after the previous one.
@@ -1538,7 +2085,9 @@ mod tests {
         assert!(short[790..].iter().all(|&sample| sample == [790, -790]));
         // A real underrun is silence, and a consumer that stops is resynchronised.
         assert!(fifo.pop(800).iter().all(|&sample| sample == [0, 0]));
-        for _ in 0..40 { fifo.push(&ramp); }
+        for _ in 0..40 {
+            fifo.push(&ramp);
+        }
         // 40 pushes of the 800-sample ramp keep only the newest FIFO_LIMIT samples.
         let first = (40 * 800 - FIFO_LIMIT) % 800 + 1;
         assert_eq!(fifo.pop(1)[0][0], first as i16);
@@ -1566,13 +2115,44 @@ mod tests {
         let audio = [[1800, -3000]; 1600];
         container.frame(&nv12, &audio).unwrap();
         let mut child = crate::stream::command()
-            .args(["-v", "error", "-f", "matroska", "-i", "pipe:0", "-vf", "format=gray", "-frames:v", "1", "-f", "rawvideo", "pipe:1"])
-            .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
-        child.stdin.take().unwrap().write_all(&container.output).unwrap();
+            .args([
+                "-v",
+                "error",
+                "-f",
+                "matroska",
+                "-i",
+                "pipe:0",
+                "-vf",
+                "format=gray",
+                "-frames:v",
+                "1",
+                "-f",
+                "rawvideo",
+                "pipe:1",
+            ])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(&container.output)
+            .unwrap();
         let result = child.wait_with_output().unwrap();
-        assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
         assert_eq!(result.stdout.len(), 8);
-        assert!(result.stdout[0] > result.stdout[4], "top row should be brighter than bottom row: {:?}", result.stdout);
+        assert!(
+            result.stdout[0] > result.stdout[4],
+            "top row should be brighter than bottom row: {:?}",
+            result.stdout
+        );
     }
 
     #[test]
@@ -1583,16 +2163,33 @@ mod tests {
         let audio = [[1800, -3000]; 1602];
         container.frame(&pixels, &audio).unwrap();
         let decode = |args: &[&str]| {
-            let mut child = crate::stream::command().args(["-v", "error", "-f", "matroska", "-i", "pipe:0"])
-                .args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
-            child.stdin.take().unwrap().write_all(&container.output).unwrap();
+            let mut child = crate::stream::command()
+                .args(["-v", "error", "-f", "matroska", "-i", "pipe:0"])
+                .args(args)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap();
+            child
+                .stdin
+                .take()
+                .unwrap()
+                .write_all(&container.output)
+                .unwrap();
             let result = child.wait_with_output().unwrap();
-            assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+            assert!(
+                result.status.success(),
+                "{}",
+                String::from_utf8_lossy(&result.stderr)
+            );
             result.stdout
         };
         let sound = decode(&["-map", "0:a:0", "-f", "s16le", "pipe:1"]);
         assert_eq!(pcm(&sound).collect::<Vec<_>>(), &audio[..1601]);
-        let picture = decode(&["-map", "0:v:0", "-pix_fmt", "bgr0", "-f", "rawvideo", "pipe:1"]);
+        let picture = decode(&[
+            "-map", "0:v:0", "-pix_fmt", "bgr0", "-f", "rawvideo", "pipe:1",
+        ]);
         assert_eq!(&picture[..3], &[0, 0, 200]);
         assert_eq!(&picture[16..19], &[200, 0, 0]);
     }
@@ -1623,7 +2220,11 @@ fn element(out: &mut Vec<u8>, id: &[u8], data: &[u8]) {
 
 fn uint(out: &mut Vec<u8>, id: &[u8], value: u64) {
     let bytes = value.to_be_bytes();
-    element(out, id, &bytes[(value.leading_zeros().min(56) / 8) as usize..]);
+    element(
+        out,
+        id,
+        &bytes[(value.leading_zeros().min(56) / 8) as usize..],
+    );
 }
 
 fn master(out: &mut Vec<u8>, id: &[u8], build: impl FnOnce(&mut Vec<u8>)) {
@@ -1654,13 +2255,39 @@ impl<W: Write> AvPipe<W> {
         Self::new_inner(output, w, h, n, d, 2, bitmap)
     }
 
-    pub fn new_with_channels(output: W, w: u32, h: u32, n: u32, d: u32, channels: usize) -> std::io::Result<Self> {
+    pub fn new_with_channels(
+        output: W,
+        w: u32,
+        h: u32,
+        n: u32,
+        d: u32,
+        channels: usize,
+    ) -> std::io::Result<Self> {
         // BITMAPINFOHEADER for a top-down, uncompressed 32-bit bitmap.
-        let bitmap = [40, w, (-(h as i32)) as u32, 1 | (32 << 16), 0, w * h * 4, 0, 0, 0, 0];
+        let bitmap = [
+            40,
+            w,
+            (-(h as i32)) as u32,
+            1 | (32 << 16),
+            0,
+            w * h * 4,
+            0,
+            0,
+            0,
+            0,
+        ];
         Self::new_inner(output, w, h, n, d, channels, bitmap)
     }
 
-    fn new_inner(mut output: W, w: u32, h: u32, n: u32, d: u32, channels: usize, bitmap_header: [u32; 10]) -> std::io::Result<Self> {
+    fn new_inner(
+        mut output: W,
+        w: u32,
+        h: u32,
+        n: u32,
+        d: u32,
+        channels: usize,
+        bitmap_header: [u32; 10],
+    ) -> std::io::Result<Self> {
         let mut header = Vec::new();
         master(&mut header, &[0x1a, 0x45, 0xdf, 0xa3], |ebml| {
             uint(ebml, &[0x42, 0x86], 1); // EBMLVersion
@@ -1671,7 +2298,9 @@ impl<W: Write> AvPipe<W> {
             uint(ebml, &[0x42, 0x87], 4); // DocTypeVersion
             uint(ebml, &[0x42, 0x85], 2); // DocTypeReadVersion
         });
-        header.extend([0x18, 0x53, 0x80, 0x67, 0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]);
+        header.extend([
+            0x18, 0x53, 0x80, 0x67, 0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+        ]);
         master(&mut header, &[0x15, 0x49, 0xa9, 0x66], |info| {
             uint(info, &[0x2a, 0xd7, 0xb1], 1000); // Nanoseconds per timestamp unit
             element(info, &[0x4d, 0x80], b"LiveMix");
@@ -1682,9 +2311,16 @@ impl<W: Write> AvPipe<W> {
                 uint(video, &[0xd7], 1); // TrackNumber
                 uint(video, &[0x73, 0xc5], 1); // TrackUID
                 uint(video, &[0x83], 1); // TrackType
-                uint(video, &[0x23, 0xe3, 0x83], 1_000_000_000 * u64::from(d) / u64::from(n));
+                uint(
+                    video,
+                    &[0x23, 0xe3, 0x83],
+                    1_000_000_000 * u64::from(d) / u64::from(n),
+                );
                 element(video, &[0x86], b"V_MS/VFW/FOURCC");
-                let bitmap: Vec<_> = bitmap_header.into_iter().flat_map(u32::to_le_bytes).collect();
+                let bitmap: Vec<_> = bitmap_header
+                    .into_iter()
+                    .flat_map(u32::to_le_bytes)
+                    .collect();
                 element(video, &[0x63, 0xa2], &bitmap);
                 master(video, &[0xe0], |picture| {
                     uint(picture, &[0xb0], u64::from(w));
@@ -1704,7 +2340,12 @@ impl<W: Write> AvPipe<W> {
             });
         });
         output.write_all(&header)?;
-        Ok(Self { output, slot: 0, n, d, queue: AudioFifo::default(),
+        Ok(Self {
+            output,
+            slot: 0,
+            n,
+            d,
+            queue: AudioFifo::default(),
             #[cfg(target_os = "macos")]
             channels,
             #[cfg(target_os = "macos")]
@@ -1739,18 +2380,29 @@ impl<W: Write> AvPipe<W> {
         let mut bytes = Vec::with_capacity(sample_count * 2);
         bytes.extend(self.interleaved.drain(..used).flat_map(i16::to_le_bytes));
         bytes.resize(sample_count * 2, 0);
-        let excess = self.interleaved.len().saturating_sub(RATE as usize * self.channels);
+        let excess = self
+            .interleaved
+            .len()
+            .saturating_sub(RATE as usize * self.channels);
         self.interleaved.drain(..excess);
         self.write_blocks(bgra, bytes.len(), |output| output.write_all(&bytes))
     }
 
-    fn write_blocks(&mut self, bgra: &[u8], audio_bytes: usize, write_audio: impl FnOnce(&mut W) -> std::io::Result<()>) -> std::io::Result<()> {
+    fn write_blocks(
+        &mut self,
+        bgra: &[u8],
+        audio_bytes: usize,
+        write_audio: impl FnOnce(&mut W) -> std::io::Result<()>,
+    ) -> std::io::Result<()> {
         let time = self.slot * 1_000_000 * u64::from(self.d) / u64::from(self.n);
         let mut stamp = Vec::new();
         uint(&mut stamp, &[0xe7], time);
         let overhead = 1 + 8 + 4; // SimpleBlock ID, size, and block header
-        element_header(&mut self.output, &[0x1f, 0x43, 0xb6, 0x75],
-            stamp.len() + 2 * overhead + bgra.len() + audio_bytes)?;
+        element_header(
+            &mut self.output,
+            &[0x1f, 0x43, 0xb6, 0x75],
+            stamp.len() + 2 * overhead + bgra.len() + audio_bytes,
+        )?;
         self.output.write_all(&stamp)?;
         element_header(&mut self.output, &[0xa3], 4 + bgra.len())?;
         self.output.write_all(&[0x81, 0, 0, 0x80])?;

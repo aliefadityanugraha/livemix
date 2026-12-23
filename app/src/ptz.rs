@@ -53,14 +53,28 @@ pub fn send(address: &str, command: Ptz) -> Result<(), String> {
     use std::time::Duration;
     static SEQUENCE: AtomicU32 = AtomicU32::new(1);
     let address = address.trim();
-    let target = address.parse::<SocketAddr>().or_else(|_| {
-        address.parse::<IpAddr>().map(|ip| SocketAddr::new(ip, 52381))
-    }).map_err(|_| "Enter the camera's IP address, optionally with its UDP port".to_owned())?;
-    let socket = UdpSocket::bind(if target.is_ipv4() { "0.0.0.0:0" } else { "[::]:0" })
-        .map_err(|error| error.to_string())?;
+    let target = address
+        .parse::<SocketAddr>()
+        .or_else(|_| {
+            address
+                .parse::<IpAddr>()
+                .map(|ip| SocketAddr::new(ip, 52381))
+        })
+        .map_err(|_| "Enter the camera's IP address, optionally with its UDP port".to_owned())?;
+    let socket = UdpSocket::bind(if target.is_ipv4() {
+        "0.0.0.0:0"
+    } else {
+        "[::]:0"
+    })
+    .map_err(|error| error.to_string())?;
     let send = |command| {
-        let packet = visca_packet(SEQUENCE.fetch_add(1, Ordering::Relaxed), &visca_payload(command));
-        socket.send_to(&packet, target).map_err(|error| error.to_string())
+        let packet = visca_packet(
+            SEQUENCE.fetch_add(1, Ordering::Relaxed),
+            &visca_payload(command),
+        );
+        socket
+            .send_to(&packet, target)
+            .map_err(|error| error.to_string())
     };
     send(command)?;
     let stop = match command {
@@ -80,7 +94,9 @@ pub fn send(address: &str, command: Ptz) -> Result<(), String> {
 #[test]
 fn home_reaches_the_configured_udp_endpoint() {
     let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
-    socket.set_read_timeout(Some(std::time::Duration::from_secs(1))).unwrap();
+    socket
+        .set_read_timeout(Some(std::time::Duration::from_secs(1)))
+        .unwrap();
     send(&socket.local_addr().unwrap().to_string(), Ptz::Home).unwrap();
     let mut packet = [0; 32];
     let count = socket.recv(&mut packet).unwrap();

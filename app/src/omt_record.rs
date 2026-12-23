@@ -11,7 +11,8 @@ pub struct Mux<W> {
 
 fn size(out: &mut impl Write, n: usize) -> io::Result<()> {
     let n = n as u64;
-    let width = (1..=8).find(|width| n < (1u64 << (7 * width)) - 1)
+    let width = (1..=8)
+        .find(|width| n < (1u64 << (7 * width)) - 1)
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "Matroska element too large"))?;
     out.write_all(&(n | (1 << (7 * width))).to_be_bytes()[8 - width..])
 }
@@ -29,9 +30,18 @@ fn integer(out: &mut Vec<u8>, id: &[u8], n: u64) -> io::Result<()> {
 }
 
 impl<W: Write + Seek> Mux<W> {
-    pub fn new(mut output: W, width: u32, height: u32, fps: (u32, u32), audio: Option<(u32, u32)>) -> io::Result<Self> {
+    pub fn new(
+        mut output: W,
+        width: u32,
+        height: u32,
+        fps: (u32, u32),
+        audio: Option<(u32, u32)>,
+    ) -> io::Result<Self> {
         if fps.0 == 0 || fps.1 == 0 {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "OMT frame rate must be non-zero"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "OMT frame rate must be non-zero",
+            ));
         }
         let mut header = Vec::new();
         integer(&mut header, &[0x42, 0x86], 1)?;
@@ -58,7 +68,11 @@ impl<W: Write + Seek> Mux<W> {
         integer(&mut track, &[0xd7], 1)?;
         integer(&mut track, &[0x73, 0xc5], 1)?;
         integer(&mut track, &[0x83], 1)?;
-        integer(&mut track, &[0x23, 0xe3, 0x83], 1_000_000_000 * u64::from(fps.1) / u64::from(fps.0))?;
+        integer(
+            &mut track,
+            &[0x23, 0xe3, 0x83],
+            1_000_000_000 * u64::from(fps.1) / u64::from(fps.0),
+        )?;
         element(&mut track, &[0x86], b"V_MS/VFW/FOURCC")?;
         let mut bitmap = [0u8; 40];
         bitmap[..4].copy_from_slice(&40u32.to_le_bytes());
@@ -85,13 +99,23 @@ impl<W: Write + Seek> Mux<W> {
             element(&mut tracks, &[0xae], &track)?;
         }
         element(&mut output, &[0x16, 0x54, 0xae, 0x6b], &tracks)?;
-        Ok(Self { output, cluster: None, duration_offset, duration_ms: 0,
-            frame_ms: (1000 * u64::from(fps.1)).div_ceil(u64::from(fps.0)) })
+        Ok(Self {
+            output,
+            cluster: None,
+            duration_offset,
+            duration_ms: 0,
+            frame_ms: (1000 * u64::from(fps.1)).div_ceil(u64::from(fps.0)),
+        })
     }
 
     pub fn packet(&mut self, track: u8, millis: u64, bytes: &[u8]) -> io::Result<()> {
-        if track == 1 { self.duration_ms = self.duration_ms.max(millis.saturating_add(self.frame_ms)); }
-        if self.cluster.is_none_or(|base| millis >= base.saturating_add(1000)) {
+        if track == 1 {
+            self.duration_ms = self.duration_ms.max(millis.saturating_add(self.frame_ms));
+        }
+        if self
+            .cluster
+            .is_none_or(|base| millis >= base.saturating_add(1000))
+        {
             let mut time = Vec::new();
             integer(&mut time, &[0xe7], millis)?;
             self.output.write_all(&[0x1f, 0x43, 0xb6, 0x75, 0xff])?;
@@ -100,24 +124,33 @@ impl<W: Write + Seek> Mux<W> {
         }
         let base = self.cluster.unwrap_or(millis);
         let offset = millis as i128 - i128::from(base);
-        let offset = i16::try_from(offset).map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "OMT timestamps discontinuous"))?;
+        let offset = i16::try_from(offset).map_err(|_| {
+            io::Error::new(io::ErrorKind::InvalidData, "OMT timestamps discontinuous")
+        })?;
         self.output.write_all(&[0xa3])?;
         size(&mut self.output, bytes.len() + 4)?;
-        self.output.write_all(&[0x80 | track, offset.to_be_bytes()[0], offset.to_be_bytes()[1], 0x80])?;
+        self.output.write_all(&[
+            0x80 | track,
+            offset.to_be_bytes()[0],
+            offset.to_be_bytes()[1],
+            0x80,
+        ])?;
         self.output.write_all(bytes)
     }
 
     pub fn checkpoint(&mut self) -> io::Result<()> {
         let end = self.output.stream_position()?;
         self.output.seek(SeekFrom::Start(self.duration_offset))?;
-        self.output.write_all(&(self.duration_ms as f64).to_be_bytes())?;
+        self.output
+            .write_all(&(self.duration_ms as f64).to_be_bytes())?;
         self.output.seek(SeekFrom::Start(end))?;
         self.output.flush()
     }
 
     pub fn finish(mut self) -> io::Result<()> {
         self.output.seek(SeekFrom::Start(self.duration_offset))?;
-        self.output.write_all(&(self.duration_ms as f64).to_be_bytes())?;
+        self.output
+            .write_all(&(self.duration_ms as f64).to_be_bytes())?;
         self.output.flush()
     }
 }

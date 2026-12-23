@@ -29,25 +29,44 @@ pub struct Countdown {
 
 impl Default for Countdown {
     fn default() -> Self {
-        Self { duration_ms: 0, start_ms: 0, format: "HH:mm:ss".into(), reverse: false, reverse_display: false,
-            offset_ms: 0, running: false, paused: false, watch: None, redraw: false, value: None }
+        Self {
+            duration_ms: 0,
+            start_ms: 0,
+            format: "HH:mm:ss".into(),
+            reverse: false,
+            reverse_display: false,
+            offset_ms: 0,
+            running: false,
+            paused: false,
+            watch: None,
+            redraw: false,
+            value: None,
+        }
     }
 }
 
 impl Countdown {
     /// `CountdownRunning`: started and not paused.
     #[cfg(test)]
-    pub fn is_running(&self) -> bool { self.running && !self.paused }
+    pub fn is_running(&self) -> bool {
+        self.running && !self.paused
+    }
 
     fn watch_ms(&self, now: f64) -> f64 {
-        self.watch.map_or(0.0, |(counted, since)| counted + since.map_or(0.0, |since| (now - since).max(0.0) * 1000.0))
+        self.watch.map_or(0.0, |(counted, since)| {
+            counted + since.map_or(0.0, |since| (now - since).max(0.0) * 1000.0)
+        })
     }
 
     /// `Countdown::b` (0x06004edc): Duration − elapsed + 999 ms (or elapsed when counting up),
     /// plus the adjustment, kept within 0…Duration.
     pub fn current_ms(&self, now: f64) -> i64 {
         let elapsed = self.watch_ms(now) as i64;
-        let value = if self.reverse { elapsed } else { self.duration_ms - elapsed + 999 } + self.offset_ms;
+        let value = if self.reverse {
+            elapsed
+        } else {
+            self.duration_ms - elapsed + 999
+        } + self.offset_ms;
         value.clamp(0, self.duration_ms.max(0))
     }
 
@@ -68,7 +87,9 @@ impl Countdown {
         text
     }
 
-    fn show(&mut self, ms: i64) { self.value = Some(self.text(ms)); }
+    fn show(&mut self, ms: i64) {
+        self.value = Some(self.text(ms));
+    }
 
     /// `Countdown::d` (0x06004ee1): stop the timer and stopwatch; the adjustment is cleared with the
     /// stopwatch. With `update` the field shows 0 (or Duration when counting up); a stop by hand
@@ -76,10 +97,16 @@ impl Countdown {
     fn finish(&mut self, completed: bool, update: bool) {
         self.running = false;
         self.paused = false;
-        if self.watch.take().is_some() { self.offset_ms = 0; }
+        if self.watch.take().is_some() {
+            self.offset_ms = 0;
+        }
         let mut full = self.reverse;
-        if !completed && self.reverse_display { full = !full; }
-        if update { self.show(if full { self.duration_ms } else { 0 }); }
+        if !completed && self.reverse_display {
+            full = !full;
+        }
+        if update {
+            self.show(if full { self.duration_ms } else { 0 });
+        }
     }
 
     /// StartCountdown (0x06004ee2): resumes a paused countdown, otherwise restarts it from the top.
@@ -87,7 +114,9 @@ impl Countdown {
         if self.running {
             if self.paused {
                 self.paused = false;
-                if let Some((_, since)) = &mut self.watch { *since = Some(now); }
+                if let Some((_, since)) = &mut self.watch {
+                    *since = Some(now);
+                }
             }
             return;
         }
@@ -99,29 +128,42 @@ impl Countdown {
     }
 
     /// StopCountdown (0x06004edf): stop and reset what the field shows.
-    pub fn stop(&mut self) { self.finish(false, true); }
+    pub fn stop(&mut self) {
+        self.finish(false, true);
+    }
 
     /// PauseCountdown (0x06004ee4): pause a running countdown, otherwise start or resume it.
     pub fn pause(&mut self, now: f64) {
-        if self.running && !self.paused { self.hold(now); } else { self.start(now); }
+        if self.running && !self.paused {
+            self.hold(now);
+        } else {
+            self.start(now);
+        }
     }
 
     /// SuspendCountdown (0x06004ee5): pause only — never starts.
     pub fn suspend(&mut self, now: f64) {
-        if self.watch.is_some() && !self.paused { self.hold(now); }
+        if self.watch.is_some() && !self.paused {
+            self.hold(now);
+        }
     }
 
     fn hold(&mut self, now: f64) {
         self.paused = true;
         let counted = self.watch_ms(now);
-        if self.watch.is_some() { self.watch = Some((counted, None)); }
+        if self.watch.is_some() {
+            self.watch = Some((counted, None));
+        }
     }
 
     /// AdjustCountdown (0x06004ee3): add `ms` (the shortcut's Value is whole seconds × 1000).
     pub fn adjust(&mut self, ms: i64, now: f64) {
         self.offset_ms += ms;
         self.redraw = true;
-        if !self.running { let value = self.current_ms(now); self.show(value); }
+        if !self.running {
+            let value = self.current_ms(now);
+            self.show(value);
+        }
     }
 
     /// ChangeCountdown (0x06004edd): move the current value to `target`, kept within 0…Duration.
@@ -129,17 +171,25 @@ impl Countdown {
         let current = self.current_ms(now);
         let mut delta = target_ms - current;
         let over = current + delta - self.duration_ms;
-        if over > 0 { delta -= over; } else if current + delta < 0 { delta -= current + delta; }
+        if over > 0 {
+            delta -= over;
+        } else if current + delta < 0 {
+            delta -= current + delta;
+        }
         self.adjust(delta, now);
     }
 
     /// SetCountdown: a new Duration (`ozzzzzi::zz` 0x06003913 sets CountdownSettings.Duration).
-    pub fn set_duration(&mut self, ms: i64) { self.duration_ms = ms.max(0); }
+    pub fn set_duration(&mut self, ms: i64) {
+        self.duration_ms = ms.max(0);
+    }
 
     /// The original's 250 ms timer callback (`Countdown::a` 0x06004edb). Returns true when the
     /// countdown reaches 0 (or Duration when counting up) and stops.
     pub fn tick(&mut self, now: f64) -> bool {
-        if !self.running || (self.paused && !self.redraw) { return false; }
+        if !self.running || (self.paused && !self.redraw) {
+            return false;
+        }
         self.redraw = false;
         let value = self.current_ms(now);
         self.show(value);
@@ -155,9 +205,15 @@ impl Countdown {
 pub fn parse_time(text: &str) -> Option<i64> {
     let mut total = 0.0_f64;
     let parts: Vec<&str> = text.trim().split(':').collect();
-    if parts.is_empty() || parts.len() > 3 { return None; }
+    if parts.is_empty() || parts.len() > 3 {
+        return None;
+    }
     for part in &parts {
-        let value: f64 = part.trim().parse().ok().filter(|v: &f64| v.is_finite() && *v >= 0.0)?;
+        let value: f64 = part
+            .trim()
+            .parse()
+            .ok()
+            .filter(|v: &f64| v.is_finite() && *v >= 0.0)?;
         total = total * 60.0 + value;
     }
     Some((total * 1000.0).round() as i64)
@@ -167,7 +223,12 @@ pub fn parse_time(text: &str) -> Option<i64> {
 mod tests {
     use super::*;
 
-    fn ten_minutes() -> Countdown { Countdown { duration_ms: 600_000, ..Countdown::default() } }
+    fn ten_minutes() -> Countdown {
+        Countdown {
+            duration_ms: 600_000,
+            ..Countdown::default()
+        }
+    }
 
     #[test]
     fn counts_down_shows_the_ceiling_second_and_stops_at_zero() {
@@ -175,10 +236,17 @@ mod tests {
         countdown.start(100.0);
         assert_eq!(countdown.value.as_deref(), Some("00:10:00"));
         countdown.tick(100.5);
-        assert_eq!(countdown.value.as_deref(), Some("00:10:00"), "999 ms rounds the shown second up");
+        assert_eq!(
+            countdown.value.as_deref(),
+            Some("00:10:00"),
+            "999 ms rounds the shown second up"
+        );
         countdown.tick(101.0);
         assert_eq!(countdown.value.as_deref(), Some("00:09:59"));
-        assert!(!countdown.tick(700.5), "the shown second is rounded up, so 0 comes 999 ms after Duration");
+        assert!(
+            !countdown.tick(700.5),
+            "the shown second is rounded up, so 0 comes 999 ms after Duration"
+        );
         assert!(countdown.tick(701.0), "it completes at zero");
         assert_eq!(countdown.value.as_deref(), Some("00:00:00"));
         assert!(!countdown.is_running());
@@ -191,7 +259,11 @@ mod tests {
         countdown.tick(10.0);
         countdown.pause(10.0);
         countdown.tick(50.0);
-        assert_eq!(countdown.value.as_deref(), Some("00:09:50"), "paused at 10 s");
+        assert_eq!(
+            countdown.value.as_deref(),
+            Some("00:09:50"),
+            "paused at 10 s"
+        );
         countdown.pause(50.0);
         countdown.tick(55.0);
         assert_eq!(countdown.value.as_deref(), Some("00:09:45"));
@@ -215,7 +287,11 @@ mod tests {
         assert_eq!(countdown.value.as_deref(), Some("00:00:30"));
         countdown.change(3_600_000, 0.0);
         countdown.tick(0.0);
-        assert_eq!(countdown.value.as_deref(), Some("00:10:00"), "never above Duration");
+        assert_eq!(
+            countdown.value.as_deref(),
+            Some("00:10:00"),
+            "never above Duration"
+        );
         countdown.stop();
         assert_eq!(countdown.value.as_deref(), Some("00:00:00"));
         countdown.reverse_display = true;
@@ -225,10 +301,19 @@ mod tests {
 
     #[test]
     fn counting_up_and_minute_formats() {
-        let mut countdown = Countdown { duration_ms: 5_400_000, reverse: true, format: "mm:ss".into(), ..Countdown::default() };
+        let mut countdown = Countdown {
+            duration_ms: 5_400_000,
+            reverse: true,
+            format: "mm:ss".into(),
+            ..Countdown::default()
+        };
         countdown.start(0.0);
         countdown.tick(4_500.0);
-        assert_eq!(countdown.value.as_deref(), Some("75:00"), "minutes keep counting past an hour");
+        assert_eq!(
+            countdown.value.as_deref(),
+            Some("75:00"),
+            "minutes keep counting past an hour"
+        );
         assert!(countdown.tick(5_400.0));
         assert_eq!(countdown.value.as_deref(), Some("90:00"));
         assert_eq!(parse_time("00:10:00"), Some(600_000));

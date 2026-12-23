@@ -1,6 +1,6 @@
 //! Replay session metadata and event materialization.
-use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
 
 mod controller;
 pub(crate) mod engine;
@@ -9,7 +9,9 @@ pub(crate) mod ui;
 const MANIFEST: &str = "livemix-replay.json";
 pub const SEGMENT_MS: u64 = 4_000;
 
-pub(crate) fn fragmented_mp4(path: &str) -> bool { path.ends_with(".fmp4.mp4") }
+pub(crate) fn fragmented_mp4(path: &str) -> bool {
+    path.ends_with(".fmp4.mp4")
+}
 
 /// Limit of the per-angle sync offset, either way.
 pub const MAX_ANGLE_OFFSET_MS: i32 = 2_000;
@@ -52,9 +54,28 @@ pub struct Setup {
 
 impl Default for Setup {
     fn default() -> Self {
-        Self { folder: String::new(), camera_folders: Default::default(), compressed_omt: false, fragmented_mp4: false, hardware_encoding: false, size: None, fps: None, mbps: 25, codec: "h264".into(),
-            audio: 0, buffer_seconds: 120, delete_old: true, transition_ms: 0, match_speed: false,
-            show_live_sources: false, advanced: false, play_to_program: false, resume_on_speed: false, direct_capture: false, angle_offsets_ms: [0; 8] }
+        Self {
+            folder: String::new(),
+            camera_folders: Default::default(),
+            compressed_omt: false,
+            fragmented_mp4: false,
+            hardware_encoding: false,
+            size: None,
+            fps: None,
+            mbps: 25,
+            codec: "h264".into(),
+            audio: 0,
+            buffer_seconds: 120,
+            delete_old: true,
+            transition_ms: 0,
+            match_speed: false,
+            show_live_sources: false,
+            advanced: false,
+            play_to_program: false,
+            resume_on_speed: false,
+            direct_capture: false,
+            angle_offsets_ms: [0; 8],
+        }
     }
 }
 
@@ -79,22 +100,35 @@ pub struct FrameStamp {
 /// (`VMXWriter::a` 0x0600733a): every whole frame interval missing between two recorded frames is
 /// one dropped frame (vMix writes an empty entry for each). Half an interval of jitter is allowed.
 pub fn skipped_frames(frames: &[FrameStamp], fps: f32) -> u64 {
-    if !(fps.is_finite() && fps > 0.0) { return 0; }
+    if !(fps.is_finite() && fps > 0.0) {
+        return 0;
+    }
     let interval = 1000.0 / f64::from(fps);
-    frames.windows(2).map(|pair| {
-        let gap = pair[1].show_ms.saturating_sub(pair[0].show_ms) as f64;
-        ((gap + interval / 2.0) / interval).floor().max(1.0) as u64 - 1
-    }).sum()
+    frames
+        .windows(2)
+        .map(|pair| {
+            let gap = pair[1].show_ms.saturating_sub(pair[0].show_ms) as f64;
+            ((gap + interval / 2.0) / interval).floor().max(1.0) as u64 - 1
+        })
+        .sum()
 }
 
 pub fn camera_storage(requested: &str) -> std::io::Result<Option<PathBuf>> {
     let requested = requested.trim();
-    if requested.is_empty() { return Ok(None); }
+    if requested.is_empty() {
+        return Ok(None);
+    }
     let root = Path::new(requested);
-    if !root.is_absolute() || !root.is_dir()
-        || root.components().any(|part| matches!(part, std::path::Component::ParentDir))
+    if !root.is_absolute()
+        || !root.is_dir()
+        || root
+            .components()
+            .any(|part| matches!(part, std::path::Component::ParentDir))
     {
-        return Err(std::io::Error::new(std::io::ErrorKind::NotFound, "Choose an existing absolute folder"));
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            "Choose an existing absolute folder",
+        ));
     }
     let directory = root.join(STORAGE_DIR);
     std::fs::create_dir_all(&directory)?;
@@ -105,8 +139,15 @@ impl Segment {
     fn recording_folder<'a>(&'a self, session: &'a Path, angle: usize) -> Option<&'a Path> {
         match self.storage.get(angle)?.as_deref() {
             None => Some(session),
-            Some(directory) if directory.is_absolute() && directory.file_name()?.to_str()? == STORAGE_DIR
-                && !directory.components().any(|part| matches!(part, std::path::Component::ParentDir)) => Some(directory),
+            Some(directory)
+                if directory.is_absolute()
+                    && directory.file_name()?.to_str()? == STORAGE_DIR
+                    && !directory
+                        .components()
+                        .any(|part| matches!(part, std::path::Component::ParentDir)) =>
+            {
+                Some(directory)
+            }
             Some(_) => None,
         }
     }
@@ -114,33 +155,59 @@ impl Segment {
     pub fn path(&self, session: &Path, angle: usize) -> Option<PathBuf> {
         let name = self.files.get(angle)?.as_deref()?;
         let folder = self.recording_folder(session, angle)?;
-        if self.storage[angle].is_some() { media_path(folder, name) } else { indexed_path(folder, name) }
+        if self.storage[angle].is_some() {
+            media_path(folder, name)
+        } else {
+            indexed_path(folder, name)
+        }
     }
 
     pub fn direct_path(&self, session: &Path, angle: usize) -> Option<PathBuf> {
-        self.path(session, angle).filter(|path| path.extension().and_then(|ext| ext.to_str()) != Some("vdata"))
+        self.path(session, angle)
+            .filter(|path| path.extension().and_then(|ext| ext.to_str()) != Some("vdata"))
     }
 
     pub fn seek_time(&self, angle: usize, time: u64) -> u64 {
         let show = time.saturating_sub(self.start);
-        let Some(frames) = self.frames.get(angle).filter(|frames| !frames.is_empty()) else { return show; };
-        frames[frames.partition_point(|frame| frame.show_ms <= show).saturating_sub(1)].media_ms
+        let Some(frames) = self.frames.get(angle).filter(|frames| !frames.is_empty()) else {
+            return show;
+        };
+        frames[frames
+            .partition_point(|frame| frame.show_ms <= show)
+            .saturating_sub(1)]
+        .media_ms
     }
 
     pub fn show_time(&self, angle: usize, time: u64) -> u64 {
-        let position = self.frames.get(angle).filter(|frames| !frames.is_empty()).map_or(time, |frames| {
-            let frame = &frames[frames.partition_point(|frame| frame.media_ms <= time).saturating_sub(1)];
-            frame.show_ms.saturating_add(time.saturating_sub(frame.media_ms))
-        });
+        let position = self
+            .frames
+            .get(angle)
+            .filter(|frames| !frames.is_empty())
+            .map_or(time, |frames| {
+                let frame = &frames[frames
+                    .partition_point(|frame| frame.media_ms <= time)
+                    .saturating_sub(1)];
+                frame
+                    .show_ms
+                    .saturating_add(time.saturating_sub(frame.media_ms))
+            });
         self.start.saturating_add(position).min(self.end)
     }
 
     pub(crate) fn cut_end(&self, angle: usize, time: u64) -> u64 {
         let show = time.saturating_sub(self.start);
-        let Some(frames) = self.frames.get(angle).filter(|frames| !frames.is_empty()) else { return show; };
+        let Some(frames) = self.frames.get(angle).filter(|frames| !frames.is_empty()) else {
+            return show;
+        };
         let first = frames.partition_point(|frame| frame.show_ms < show);
         frames.get(first).map_or_else(
-            || frames.last().unwrap().media_ms.saturating_add(show.saturating_sub(frames.last().unwrap().show_ms)),
+            || {
+                frames
+                    .last()
+                    .unwrap()
+                    .media_ms
+                    .saturating_add(show.saturating_sub(frames.last().unwrap().show_ms))
+            },
             |frame| frame.media_ms,
         )
     }
@@ -231,15 +298,42 @@ pub struct UiState {
 
 impl Default for UiState {
     fn default() -> Self {
-        Self { list: 0, playlist: 0, angle: 0, clip: None, tag_page: 0, tag_edit: None, comment_edit: None,
-            shift: None, preview_mode: false, undocked: false, monitors: true, looped: false, dirty: false,
-            playlists: Default::default(), tags: vec![String::new(); TAGS], position: [None; 2],
-            cued: [false; 2], active: [false; 2], paused: [false; 2], clock: None, on_air: None, queue: false, frame_ms: 40.0 }
+        Self {
+            list: 0,
+            playlist: 0,
+            angle: 0,
+            clip: None,
+            tag_page: 0,
+            tag_edit: None,
+            comment_edit: None,
+            shift: None,
+            preview_mode: false,
+            undocked: false,
+            monitors: true,
+            looped: false,
+            dirty: false,
+            playlists: Default::default(),
+            tags: vec![String::new(); TAGS],
+            position: [None; 2],
+            cued: [false; 2],
+            active: [false; 2],
+            paused: [false; 2],
+            clock: None,
+            on_air: None,
+            queue: false,
+            frame_ms: 40.0,
+        }
     }
 }
 
 pub fn timecode(ms: u64) -> String {
-    format!("{:02}:{:02}:{:02}.{:03}", ms / 3_600_000, (ms / 60_000) % 60, (ms / 1000) % 60, ms % 1000)
+    format!(
+        "{:02}:{:02}:{:02}.{:03}",
+        ms / 3_600_000,
+        (ms / 60_000) % 60,
+        (ms / 1000) % 60,
+        ms % 1000
+    )
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -271,18 +365,30 @@ pub struct Session {
 
 impl Default for Session {
     fn default() -> Self {
-        Self { version: 1, next_id: 1, segments: Vec::new(), events: Vec::new(),
-            setup: Setup::default(), camera_names: Default::default(), format: None,
-            playlists: Default::default(), tags: Vec::new(), native: false }
+        Self {
+            version: 1,
+            next_id: 1,
+            segments: Vec::new(),
+            events: Vec::new(),
+            setup: Setup::default(),
+            camera_names: Default::default(),
+            format: None,
+            playlists: Default::default(),
+            tags: Vec::new(),
+            native: false,
+        }
     }
 }
 
 impl Session {
     pub fn open(folder: &Path) -> Result<Self, String> {
         let path = folder.join(MANIFEST);
-        if !path.is_file() { return native_session(folder); }
-        let mut session: Self = serde_json::from_slice(&std::fs::read(path).map_err(|err| err.to_string())?)
-            .map_err(|err| err.to_string())?;
+        if !path.is_file() {
+            return native_session(folder);
+        }
+        let mut session: Self =
+            serde_json::from_slice(&std::fs::read(path).map_err(|err| err.to_string())?)
+                .map_err(|err| err.to_string())?;
         if session.version != 1 {
             return Err("Unsupported LiveMix replay session version".into());
         }
@@ -290,13 +396,23 @@ impl Session {
         session.setup.buffer_seconds = session.setup.buffer_seconds.clamp(10, 3600);
         session.setup.transition_ms = session.setup.transition_ms.min(5000);
         session.setup.audio = session.setup.audio.min(9);
-        session.setup.fps = session.setup.fps.filter(|fps| fps.is_finite() && (1.0..=120.0).contains(fps));
-        session.setup.size = session.setup.size.filter(|[w, h]| (16..=7680).contains(w) && (16..=4320).contains(h));
-        session.segments.retain(|segment| segment.start < segment.end);
+        session.setup.fps = session
+            .setup
+            .fps
+            .filter(|fps| fps.is_finite() && (1.0..=120.0).contains(fps));
+        session.setup.size = session
+            .setup
+            .size
+            .filter(|[w, h]| (16..=7680).contains(w) && (16..=4320).contains(h));
+        session
+            .segments
+            .retain(|segment| segment.start < segment.end);
         session.segments.sort_by_key(|segment| segment.start);
         for segment in &mut session.segments {
             for frames in &mut segment.frames {
-                if !frames.windows(2).all(|pair| pair[0].show_ms <= pair[1].show_ms && pair[0].media_ms <= pair[1].media_ms) {
+                if !frames.windows(2).all(|pair| {
+                    pair[0].show_ms <= pair[1].show_ms && pair[0].media_ms <= pair[1].media_ms
+                }) {
                     frames.clear();
                 }
             }
@@ -313,45 +429,85 @@ impl Session {
                 clip.mix_ms = clip.mix_ms.min(5000);
             }
         }
-        let last = session.events.iter().map(|event| event.id)
-            .chain(session.playlists.iter().flatten().map(|clip| clip.id)).max().unwrap_or(0);
+        let last = session
+            .events
+            .iter()
+            .map(|event| event.id)
+            .chain(session.playlists.iter().flatten().map(|clip| clip.id))
+            .max()
+            .unwrap_or(0);
         session.next_id = session.next_id.max(last.saturating_add(1));
         Ok(session)
     }
 
     pub fn save(&self, folder: &Path) -> Result<(), String> {
-        if self.native { return Err("Imported replay sessions are read-only".into()); }
+        if self.native {
+            return Err("Imported replay sessions are read-only".into());
+        }
         let data = serde_json::to_vec_pretty(self).map_err(|err| err.to_string())?;
         let temp = folder.join("livemix-replay.pending");
-        std::fs::write(&temp, data).and_then(|_| std::fs::rename(temp, folder.join(MANIFEST)))
+        std::fs::write(&temp, data)
+            .and_then(|_| std::fs::rename(temp, folder.join(MANIFEST)))
             .map_err(|err| err.to_string())
     }
 
     pub fn new_event_with_angles(&mut self, start: u64, end: u64, provisional: [bool; 8]) -> u64 {
         let id = self.next_id;
         self.next_id = self.next_id.saturating_add(1);
-        let angles = std::array::from_fn(|angle| provisional[angle] || self.segments.iter()
-            .any(|segment| segment.end > start && segment.start < end && segment.files[angle].is_some()));
-        self.events.insert(0, Event { id, start, end, description: format!("Event {id}"), speed: 100, angles,
-            ..Default::default() });
+        let angles = std::array::from_fn(|angle| {
+            provisional[angle]
+                || self.segments.iter().any(|segment| {
+                    segment.end > start && segment.start < end && segment.files[angle].is_some()
+                })
+        });
+        self.events.insert(
+            0,
+            Event {
+                id,
+                start,
+                end,
+                description: format!("Event {id}"),
+                speed: 100,
+                angles,
+                ..Default::default()
+            },
+        );
         id
     }
 
     /// A highlight, or a playlist clip presented as a single-angle highlight, by identifier.
     pub fn find(&self, id: u64) -> Option<Event> {
-        if let Some(event) = self.events.iter().find(|event| event.id == id) { return Some(event.clone()); }
+        if let Some(event) = self.events.iter().find(|event| event.id == id) {
+            return Some(event.clone());
+        }
         let clip = self.playlists.iter().flatten().find(|clip| clip.id == id)?;
         let mut angles = [false; 8];
         *angles.get_mut(clip.angle)? = true;
-        Some(Event { id, start: clip.start, end: clip.end, description: clip.comment.clone(),
-            speed: clip.speed, angles, ..Default::default() })
+        Some(Event {
+            id,
+            start: clip.start,
+            end: clip.end,
+            description: clip.comment.clone(),
+            speed: clip.speed,
+            angles,
+            ..Default::default()
+        })
     }
 
     /// Stores interface edits: highlight fields, playlists (assigning identifiers) and tags.
-    pub fn merge(&mut self, events: &[Event], playlists: &mut [Vec<Clip>; PLAYLISTS], tags: &[String]) {
+    pub fn merge(
+        &mut self,
+        events: &[Event],
+        playlists: &mut [Vec<Clip>; PLAYLISTS],
+        tags: &[String],
+    ) {
         for edited in events {
-            let Some(event) = self.events.iter_mut().find(|event| event.id == edited.id) else { continue };
-            if edited.start < edited.end { (event.start, event.end) = (edited.start, edited.end); }
+            let Some(event) = self.events.iter_mut().find(|event| event.id == edited.id) else {
+                continue;
+            };
+            if edited.start < edited.end {
+                (event.start, event.end) = (edited.start, edited.end);
+            }
             event.description.clone_from(&edited.description);
             event.speed = edited.speed.clamp(1, 100);
             event.list = edited.list.min(EVENT_LISTS as u8 - 1);
@@ -367,7 +523,9 @@ impl Session {
             clip.speed = clip.speed.clamp(1, 100);
             clip.mix_ms = clip.mix_ms.min(5000);
             clip.angle = clip.angle.min(7);
-            if clip.end <= clip.start { clip.end = clip.start + 1; }
+            if clip.end <= clip.start {
+                clip.end = clip.start + 1;
+            }
         }
         self.playlists.clone_from(playlists);
         self.tags = tags.to_vec();
@@ -376,19 +534,32 @@ impl Session {
     pub fn prune(&mut self, folder: &Path, before: u64, mark: Option<u64>) -> bool {
         let mut changed = false;
         self.segments.retain(|segment| {
-            if segment.end >= before || mark.is_some_and(|start| segment.end > start)
-                || self.events.iter().any(|event| event.start < segment.end && event.end > segment.start)
-                || self.playlists.iter().flatten().any(|clip| clip.start < segment.end && clip.end > segment.start)
+            if segment.end >= before
+                || mark.is_some_and(|start| segment.end > start)
+                || self
+                    .events
+                    .iter()
+                    .any(|event| event.start < segment.end && event.end > segment.start)
+                || self
+                    .playlists
+                    .iter()
+                    .flatten()
+                    .any(|clip| clip.start < segment.end && clip.end > segment.start)
             {
                 return true;
             }
             for (angle, name) in segment.files.iter().enumerate() {
                 let Some(name) = name else { continue };
-                let Some(directory) = segment.recording_folder(folder, angle) else { continue };
-                let Some(file) = media_path(directory, name) else { continue };
+                let Some(directory) = segment.recording_folder(folder, angle) else {
+                    continue;
+                };
+                let Some(file) = media_path(directory, name) else {
+                    continue;
+                };
                 match std::fs::remove_file(file) {
                     Ok(()) => {}
-                    Err(error) if error.kind() == std::io::ErrorKind::NotFound && directory.is_dir() => {}
+                    Err(error)
+                        if error.kind() == std::io::ErrorKind::NotFound && directory.is_dir() => {}
                     Err(_) => return true,
                 }
             }
@@ -400,73 +571,169 @@ impl Session {
 }
 
 pub fn native_session(folder: &Path) -> Result<Session, String> {
-    let xml = ["replay2.xml", "replay.xml"].into_iter().map(|name| folder.join(name))
-        .find(|path| path.is_file()).ok_or("No supported replay session found in this folder")?;
+    let xml = ["replay2.xml", "replay.xml"]
+        .into_iter()
+        .map(|name| folder.join(name))
+        .find(|path| path.is_file())
+        .ok_or("No supported replay session found in this folder")?;
     let text = std::fs::read_to_string(xml).map_err(|error| error.to_string())?;
     let doc = roxmltree::Document::parse(&text).map_err(|error| error.to_string())?;
     let root = doc.root_element();
-    if !root.has_tag_name("replay") { return Err("Invalid legacy replay manifest".into()); }
-    let mut session = Session { native: true, ..Default::default() };
+    if !root.has_tag_name("replay") {
+        return Err("Invalid legacy replay manifest".into());
+    }
+    let mut session = Session {
+        native: true,
+        ..Default::default()
+    };
     session.setup.delete_old = false;
     if let Some(video) = root.children().find(|node| node.has_tag_name("video")) {
         let get = |key| video.attribute(key)?.parse::<u32>().ok();
         if let (Some(w), Some(h), Some(interval)) = (get("width"), get("height"), get("interval")) {
             if (83_333..=10_000_000).contains(&interval) && w > 0 && h > 0 {
-                session.format = Some(Format { size: [w, h], fps: 10_000_000.0 / interval as f32, codec: "native".into() });
+                session.format = Some(Format {
+                    size: [w, h],
+                    fps: 10_000_000.0 / interval as f32,
+                    codec: "native".into(),
+                });
             }
         }
     }
-    let ticks = |node: roxmltree::Node<'_, '_>, key| node.attribute(key).and_then(|value| value.parse::<u64>().ok()).map(|value| value / 10_000);
+    let ticks = |node: roxmltree::Node<'_, '_>, key| {
+        node.attribute(key)
+            .and_then(|value| value.parse::<u64>().ok())
+            .map(|value| value / 10_000)
+    };
     let mut camera_media = Vec::new();
-    for (angle, stream) in root.children().filter(|node| node.has_tag_name("stream")).take(8).enumerate() {
+    for (angle, stream) in root
+        .children()
+        .filter(|node| node.has_tag_name("stream"))
+        .take(8)
+        .enumerate()
+    {
         session.camera_names[angle] = stream.attribute("cameraName").unwrap_or("").to_owned();
-        for node in stream.children().filter(|node| node.has_tag_name("segment")) {
-            let (Some(start), Some(file)) = (ticks(node, "videoStartTime"), node.attribute("filename")) else { continue };
+        for node in stream
+            .children()
+            .filter(|node| node.has_tag_name("segment"))
+        {
+            let (Some(start), Some(file)) =
+                (ticks(node, "videoStartTime"), node.attribute("filename"))
+            else {
+                continue;
+            };
             let name = Path::new(file);
-            if name.components().count() != 1 || name.file_name().is_none() || file.contains(['\r', '\n', '\\', ':']) {
+            if name.components().count() != 1
+                || name.file_name().is_none()
+                || file.contains(['\r', '\n', '\\', ':'])
+            {
                 continue;
             }
-            let media = [PathBuf::from("data"), PathBuf::new()].into_iter().find_map(|parent| {
-                let path = parent.join(name);
-                if readable_media(&path) && folder.join(&path).is_file() { return Some(path); }
-                if path.extension().is_some() { return None; }
-                ["avi", "mpg", "mp4", "ts", "vdata"].into_iter().map(|ext| path.with_extension(ext))
-                    .find(|candidate| folder.join(candidate).is_file())
-            });
+            let media = [PathBuf::from("data"), PathBuf::new()]
+                .into_iter()
+                .find_map(|parent| {
+                    let path = parent.join(name);
+                    if readable_media(&path) && folder.join(&path).is_file() {
+                        return Some(path);
+                    }
+                    if path.extension().is_some() {
+                        return None;
+                    }
+                    ["avi", "mpg", "mp4", "ts", "vdata"]
+                        .into_iter()
+                        .map(|ext| path.with_extension(ext))
+                        .find(|candidate| folder.join(candidate).is_file())
+                });
             camera_media.push((angle, start, media));
         }
     }
     for node in root.descendants().filter(|node| node.has_tag_name("event")) {
-        let (Some(start), Some(end)) = (ticks(node, "inPoint"), ticks(node, "outPoint")) else { continue };
-        if end <= start { continue; }
-        let id = node.attribute("id").and_then(|value| value.parse::<u64>().ok()).unwrap_or(session.next_id);
-        session.next_id = session.next_id.max(id.saturating_add(1));
-        let angle = node.attribute("selectedAngle").and_then(|value| value.parse::<usize>().ok()).unwrap_or(0);
-        let mut angles = [false; 8];
-        for index in node.children().filter(|child| child.has_tag_name("selectedAngles"))
-            .filter_map(|child| child.text()?.parse::<usize>().ok()).chain(std::iter::once(angle))
-        {
-            if let Some(selected) = angles.get_mut(index) { *selected = true; }
+        let (Some(start), Some(end)) = (ticks(node, "inPoint"), ticks(node, "outPoint")) else {
+            continue;
+        };
+        if end <= start {
+            continue;
         }
-        let speed = node.attribute("speed").and_then(|value| value.parse::<u8>().ok())
-            .filter(|value| (1..=100).contains(value)).unwrap_or(100);
-        let description = node.children().find(|child| child.has_tag_name("description"))
-            .and_then(|child| child.text()).map(str::to_owned).unwrap_or_else(|| format!("Event {id}"));
-        session.events.push(Event { id, start, end, description, speed, angles, ..Default::default() });
+        let id = node
+            .attribute("id")
+            .and_then(|value| value.parse::<u64>().ok())
+            .unwrap_or(session.next_id);
+        session.next_id = session.next_id.max(id.saturating_add(1));
+        let angle = node
+            .attribute("selectedAngle")
+            .and_then(|value| value.parse::<usize>().ok())
+            .unwrap_or(0);
+        let mut angles = [false; 8];
+        for index in node
+            .children()
+            .filter(|child| child.has_tag_name("selectedAngles"))
+            .filter_map(|child| child.text()?.parse::<usize>().ok())
+            .chain(std::iter::once(angle))
+        {
+            if let Some(selected) = angles.get_mut(index) {
+                *selected = true;
+            }
+        }
+        let speed = node
+            .attribute("speed")
+            .and_then(|value| value.parse::<u8>().ok())
+            .filter(|value| (1..=100).contains(value))
+            .unwrap_or(100);
+        let description = node
+            .children()
+            .find(|child| child.has_tag_name("description"))
+            .and_then(|child| child.text())
+            .map(str::to_owned)
+            .unwrap_or_else(|| format!("Event {id}"));
+        session.events.push(Event {
+            id,
+            start,
+            end,
+            description,
+            speed,
+            angles,
+            ..Default::default()
+        });
     }
-    let origin = camera_media.iter().map(|item| item.1).chain(session.events.iter().map(|event| event.start)).min().unwrap_or(0);
-    let last_event = session.events.iter().map(|event| event.end).max().unwrap_or(0);
+    let origin = camera_media
+        .iter()
+        .map(|item| item.1)
+        .chain(session.events.iter().map(|event| event.start))
+        .min()
+        .unwrap_or(0);
+    let last_event = session
+        .events
+        .iter()
+        .map(|event| event.end)
+        .max()
+        .unwrap_or(0);
     let mut starts = camera_media.iter().map(|entry| entry.1).collect::<Vec<_>>();
     starts.sort_unstable();
     starts.dedup();
     for (index, &start) in starts.iter().enumerate() {
-        let end = starts.get(index + 1).copied().unwrap_or(last_event.max(start));
-        if end <= start { continue; }
-        let files = std::array::from_fn(|angle| camera_media.iter().find_map(|(camera, time, path)| {
-            (*camera == angle && *time == start).then(|| path.as_ref().map(|path| path.to_string_lossy().into_owned())).flatten()
-        }));
+        let end = starts
+            .get(index + 1)
+            .copied()
+            .unwrap_or(last_event.max(start));
+        if end <= start {
+            continue;
+        }
+        let files = std::array::from_fn(|angle| {
+            camera_media.iter().find_map(|(camera, time, path)| {
+                (*camera == angle && *time == start)
+                    .then(|| {
+                        path.as_ref()
+                            .map(|path| path.to_string_lossy().into_owned())
+                    })
+                    .flatten()
+            })
+        });
         if files.iter().any(Option::is_some) {
-            session.segments.push(Segment { start: start - origin, end: end - origin, files, ..Default::default() });
+            session.segments.push(Segment {
+                start: start - origin,
+                end: end - origin,
+                files,
+                ..Default::default()
+            });
         }
     }
     for event in &mut session.events {
@@ -477,24 +744,36 @@ pub fn native_session(folder: &Path) -> Result<Session, String> {
 }
 
 fn readable_media(path: &Path) -> bool {
-    path.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| {
-        ["mp4", "avi", "mkv", "mov", "ts", "mpg", "mpeg", "vdata"].iter().any(|format| ext.eq_ignore_ascii_case(format))
-    })
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| {
+            ["mp4", "avi", "mkv", "mov", "ts", "mpg", "mpeg", "vdata"]
+                .iter()
+                .any(|format| ext.eq_ignore_ascii_case(format))
+        })
 }
 
 pub fn indexed_path(folder: &Path, name: &str) -> Option<PathBuf> {
     let path = Path::new(name);
-    if !readable_media(path) || name.contains(['\r', '\n']) || path.components().any(|component| !matches!(component, std::path::Component::Normal(_))) {
+    if !readable_media(path)
+        || name.contains(['\r', '\n'])
+        || path
+            .components()
+            .any(|component| !matches!(component, std::path::Component::Normal(_)))
+    {
         return None;
     }
     Some(folder.join(path))
 }
 
-
 pub fn media_path(folder: &Path, name: &str) -> Option<PathBuf> {
     let path = Path::new(name);
-    if path.components().count() != 1 || path.file_name().is_none() || !matches!(path.extension()?.to_str()?, "mp4" | "mkv")
-        || !name.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.'))
+    if path.components().count() != 1
+        || path.file_name().is_none()
+        || !matches!(path.extension()?.to_str()?, "mp4" | "mkv")
+        || !name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.'))
     {
         return None;
     }
@@ -507,7 +786,9 @@ struct NativeRemux {
 
 impl Drop for NativeRemux {
     fn drop(&mut self) {
-        for file in &self.files { let _ = std::fs::remove_file(file); }
+        for file in &self.files {
+            let _ = std::fs::remove_file(file);
+        }
     }
 }
 
@@ -528,11 +809,19 @@ impl NativeRemux {
         } else {
             ffmpeg.args(["-map", "0:v:0", "-map", "0:a:0?"]);
         }
-        let result = ffmpeg.args(["-c:v", "copy", "-c:a", "aac"]).arg(&target).output()
+        let result = ffmpeg
+            .args(["-c:v", "copy", "-c:a", "aac"])
+            .arg(&target)
+            .output()
             .map_err(|error| format!("legacy MPEG replay needs FFmpeg: {error}"))?;
         if !result.status.success() {
-            return Err(format!("Could not decode legacy MPEG replay: {}",
-                String::from_utf8_lossy(&result.stderr).lines().last().unwrap_or("unknown MPEG error")));
+            return Err(format!(
+                "Could not decode legacy MPEG replay: {}",
+                String::from_utf8_lossy(&result.stderr)
+                    .lines()
+                    .last()
+                    .unwrap_or("unknown MPEG error")
+            ));
         }
         Ok(target)
     }
@@ -542,11 +831,27 @@ impl NativeRemux {
 pub(crate) fn wait_for_mp4(path: &Path, end_ms: u64) -> Result<(), String> {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
     loop {
-        let probe = crate::audio::ffprobe_command().args(["-v", "error", "-select_streams", "v:0",
-            "-show_entries", "stream=duration", "-of", "default=noprint_wrappers=1:nokey=1"]).arg(path).output()
+        let probe = crate::audio::ffprobe_command()
+            .args([
+                "-v",
+                "error",
+                "-select_streams",
+                "v:0",
+                "-show_entries",
+                "stream=duration",
+                "-of",
+                "default=noprint_wrappers=1:nokey=1",
+            ])
+            .arg(path)
+            .output()
             .map_err(|error| format!("Fragmented Replay needs FFprobe: {error}"))?;
-        if probe.status.success() && String::from_utf8_lossy(&probe.stdout).trim().parse::<f64>()
-            .is_ok_and(|seconds| seconds.is_finite() && seconds * 1000.0 + 0.01 >= end_ms as f64)
+        if probe.status.success()
+            && String::from_utf8_lossy(&probe.stdout)
+                .trim()
+                .parse::<f64>()
+                .is_ok_and(|seconds| {
+                    seconds.is_finite() && seconds * 1000.0 + 0.01 >= end_ms as f64
+                })
         {
             return Ok(());
         }
@@ -557,27 +862,51 @@ pub(crate) fn wait_for_mp4(path: &Path, end_ms: u64) -> Result<(), String> {
     }
 }
 
-pub fn event_media(folder: &Path, segments: &[Segment], event: &Event, angle: usize,
-    speed: u8, output: &Path) -> Result<(), String>
-{
+pub fn event_media(
+    folder: &Path,
+    segments: &[Segment],
+    event: &Event,
+    angle: usize,
+    speed: u8,
+    output: &Path,
+) -> Result<(), String> {
     let mut cursor = event.start;
     let mut native = NativeRemux { files: Vec::new() };
     let mut script = String::from("ffconcat version 1.0\n");
-    for segment in segments.iter().filter(|seg| seg.start < event.end && seg.end > event.start) {
+    for segment in segments
+        .iter()
+        .filter(|seg| seg.start < event.end && seg.end > event.start)
+    {
         if segment.start > cursor.saturating_add(100) {
             return Err("Replay media has a gap in this range".into());
         }
-        let path = segment.path(folder, angle)
-            .and_then(|path| path.canonicalize().ok()).ok_or("Camera media is missing for this range")?;
+        let path = segment
+            .path(folder, angle)
+            .and_then(|path| path.canonicalize().ok())
+            .ok_or("Camera media is missing for this range")?;
         let start = segment.seek_time(angle, cursor);
-        let end = segment.cut_end(angle, event.end.min(segment.end)).max(start.saturating_add(1));
-        let path = native.prepare(path, output)?.canonicalize().map_err(|error| error.to_string())?;
+        let end = segment
+            .cut_end(angle, event.end.min(segment.end))
+            .max(start.saturating_add(1));
+        let path = native
+            .prepare(path, output)?
+            .canonicalize()
+            .map_err(|error| error.to_string())?;
         let name = path.to_str().ok_or("Invalid replay filename")?;
-        let name = name.strip_prefix(r"\\?\").unwrap_or(name).replace('\\', "/");
-        if name.contains(['\r', '\n']) { return Err("Invalid replay path".into()); }
+        let name = name
+            .strip_prefix(r"\\?\")
+            .unwrap_or(name)
+            .replace('\\', "/");
+        if name.contains(['\r', '\n']) {
+            return Err("Invalid replay path".into());
+        }
         let name = name.replace('\'', "'\\''");
-        script.push_str(&format!("file '{name}'\ninpoint {:.3}\noutpoint {:.3}\nduration {:.3}\n",
-            start as f64 / 1000.0, end as f64 / 1000.0, end.saturating_sub(start) as f64 / 1000.0));
+        script.push_str(&format!(
+            "file '{name}'\ninpoint {:.3}\noutpoint {:.3}\nduration {:.3}\n",
+            start as f64 / 1000.0,
+            end as f64 / 1000.0,
+            end.saturating_sub(start) as f64 / 1000.0
+        ));
         cursor = segment.end.min(event.end);
     }
     if cursor < event.end {
@@ -595,17 +924,55 @@ pub fn event_media(folder: &Path, segments: &[Segment], event: &Event, angle: us
     atempo.push(format!("atempo={rate:.4}"));
     // concatdec_select removes preroll packets before the requested in-point after decoding.
     let video = format!("select=concatdec_select,setpts=(PTS-STARTPTS)/{speed:.4}");
-    let audio = format!("aselect=concatdec_select,asetpts=PTS-STARTPTS,{}", atempo.join(","));
-    let result = crate::stream::command().args(["-y", "-copyts", "-f", "concat", "-safe", "0",
-        "-segment_time_metadata", "1", "-i"]).arg(&playlist)
-        .args(["-map", "0:v:0", "-map", "0:a:0?", "-vf", &video, "-af", &audio,
-            "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac",
-            "-fps_mode", "vfr", "-movflags", "+faststart"])
-        .arg(output).output();
+    let audio = format!(
+        "aselect=concatdec_select,asetpts=PTS-STARTPTS,{}",
+        atempo.join(",")
+    );
+    let result = crate::stream::command()
+        .args([
+            "-y",
+            "-copyts",
+            "-f",
+            "concat",
+            "-safe",
+            "0",
+            "-segment_time_metadata",
+            "1",
+            "-i",
+        ])
+        .arg(&playlist)
+        .args([
+            "-map",
+            "0:v:0",
+            "-map",
+            "0:a:0?",
+            "-vf",
+            &video,
+            "-af",
+            &audio,
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-fps_mode",
+            "vfr",
+            "-movflags",
+            "+faststart",
+        ])
+        .arg(output)
+        .output();
     let _ = std::fs::remove_file(playlist);
     match result {
         Ok(result) if result.status.success() => Ok(()),
-        Ok(result) => Err(String::from_utf8_lossy(&result.stderr).lines().last().unwrap_or("Replay export failed").into()),
+        Ok(result) => Err(String::from_utf8_lossy(&result.stderr)
+            .lines()
+            .last()
+            .unwrap_or("Replay export failed")
+            .into()),
         Err(error) => Err(format!("Replay needs FFmpeg: {error}")),
     }
 }
@@ -617,7 +984,10 @@ pub enum Action {
     CancelMark,
     SaveEvent(Event),
     DeleteEvent(u64),
-    Play { event: u64, program: bool },
+    Play {
+        event: u64,
+        program: bool,
+    },
     Pause(usize),
     SetPlaying(usize, bool),
     Stop(usize),
@@ -631,9 +1001,17 @@ pub enum Action {
     /// Play a channel from its cue; the flag sends it to Program.
     TakeCue(usize, bool),
     /// Play highlights or playlist clips in order on a channel.
-    PlayQueue { items: Vec<QueueItem>, channel: usize, program: bool, looped: bool },
+    PlayQueue {
+        items: Vec<QueueItem>,
+        channel: usize,
+        program: bool,
+        looped: bool,
+    },
     Reverse,
-    Export { event: u64, angle: usize },
+    Export {
+        event: u64,
+        angle: usize,
+    },
 }
 
 #[cfg(test)]
@@ -642,7 +1020,15 @@ mod skipped_frame_tests {
 
     #[test]
     fn missing_frame_intervals_count_as_skipped() {
-        let stamps = |times: &[u64]| times.iter().map(|&show_ms| FrameStamp { show_ms, media_ms: show_ms }).collect::<Vec<_>>();
+        let stamps = |times: &[u64]| {
+            times
+                .iter()
+                .map(|&show_ms| FrameStamp {
+                    show_ms,
+                    media_ms: show_ms,
+                })
+                .collect::<Vec<_>>()
+        };
         // 25 fps = 40 ms: steady frames with a little jitter skip nothing.
         assert_eq!(skipped_frames(&stamps(&[0, 40, 81, 119, 160]), 25.0), 0);
         // A 120 ms hole is two missing frames; a 59 ms one still rounds to a single interval.
@@ -669,16 +1055,38 @@ mod tests {
 
     #[test]
     fn indexed_marks_hold_the_previous_picture_across_asymmetric_drops() {
-        let mut segment = Segment { start: 4000, end: 8000, ..Default::default() };
+        let mut segment = Segment {
+            start: 4000,
+            end: 8000,
+            ..Default::default()
+        };
         segment.frames[0] = vec![
-            FrameStamp { show_ms: 10, media_ms: 0 },
-            FrameStamp { show_ms: 40, media_ms: 30 },
-            FrameStamp { show_ms: 200, media_ms: 190 },
+            FrameStamp {
+                show_ms: 10,
+                media_ms: 0,
+            },
+            FrameStamp {
+                show_ms: 40,
+                media_ms: 30,
+            },
+            FrameStamp {
+                show_ms: 200,
+                media_ms: 190,
+            },
         ];
         segment.frames[1] = vec![
-            FrameStamp { show_ms: 40, media_ms: 0 },
-            FrameStamp { show_ms: 120, media_ms: 80 },
-            FrameStamp { show_ms: 200, media_ms: 160 },
+            FrameStamp {
+                show_ms: 40,
+                media_ms: 0,
+            },
+            FrameStamp {
+                show_ms: 120,
+                media_ms: 80,
+            },
+            FrameStamp {
+                show_ms: 200,
+                media_ms: 160,
+            },
         ];
         assert_eq!(segment.seek_time(0, 4140), 30);
         assert_eq!(segment.seek_time(1, 4140), 80);
@@ -694,29 +1102,54 @@ mod tests {
             "events":[{"id":3,"start":500,"end":900,"description":"Goal","speed":100,
             "angles":[true,false,false,false,false,false,false,false]}]}"#;
         let mut session: Session = serde_json::from_str(old).unwrap();
-        assert_eq!((session.events[0].list, session.events[0].selected), (0, [false; 8]));
+        assert_eq!(
+            (session.events[0].list, session.events[0].selected),
+            (0, [false; 8])
+        );
         let mut events = session.events.clone();
         events[0].start = 600;
         events[0].selected[0] = true;
         events[0].comments[0] = "Goal · Wide".into();
         let mut playlists: [Vec<Clip>; PLAYLISTS] = Default::default();
-        playlists[2].push(Clip { angle: 0, start: 1000, end: 3000, speed: 50, mix_ms: 400, ..Default::default() });
+        playlists[2].push(Clip {
+            angle: 0,
+            start: 1000,
+            end: 3000,
+            speed: 50,
+            mix_ms: 400,
+            ..Default::default()
+        });
         session.merge(&events, &mut playlists, &[]);
         let id = playlists[2][0].id;
         assert_eq!((id, session.next_id, session.events[0].start), (4, 5, 600));
         let clip = session.find(id).unwrap();
-        assert_eq!((clip.start, clip.end, clip.speed, clip.angles[0], clip.angles[1]), (1000, 3000, 50, true, false));
+        assert_eq!(
+            (
+                clip.start,
+                clip.end,
+                clip.speed,
+                clip.angles[0],
+                clip.angles[1]
+            ),
+            (1000, 3000, 50, true, false)
+        );
         session.events.clear();
-        let folder = std::env::temp_dir().join(format!("livemix-replay-playlist-{}", crate::replay_stamp()));
-        assert!(!session.prune(&folder, 10_000, None), "A playlist clip must keep its recording");
-        let stored: Session = serde_json::from_str(&serde_json::to_string(&session).unwrap()).unwrap();
+        let folder =
+            std::env::temp_dir().join(format!("livemix-replay-playlist-{}", crate::replay_stamp()));
+        assert!(
+            !session.prune(&folder, 10_000, None),
+            "A playlist clip must keep its recording"
+        );
+        let stored: Session =
+            serde_json::from_str(&serde_json::to_string(&session).unwrap()).unwrap();
         assert_eq!(stored.playlists[2], session.playlists[2]);
         assert_eq!(timecode(3_723_045), "01:02:03.045");
     }
 
     #[test]
     fn native_manifest_loads_markers_and_existing_media_read_only() {
-        let root = std::env::temp_dir().join(format!("livemix-native-replay-{}", crate::replay_stamp()));
+        let root =
+            std::env::temp_dir().join(format!("livemix-native-replay-{}", crate::replay_stamp()));
         std::fs::create_dir_all(root.join("data")).unwrap();
         std::fs::write(root.join("data/first.avi"), []).unwrap();
         std::fs::write(root.join("data/second.avi"), []).unwrap();
@@ -732,25 +1165,68 @@ mod tests {
         assert_eq!(session.segments.len(), 2);
         assert_eq!(session.segments[0].end, 1000);
         let event = &session.events[0];
-        assert_eq!((event.id, event.start, event.end, event.speed), (9, 750, 1250, 50));
+        assert_eq!(
+            (event.id, event.start, event.end, event.speed),
+            (9, 750, 1250, 50)
+        );
         assert_eq!(event.description, "Goal");
         assert!(session.save(&root).is_err());
-        assert_eq!(std::fs::read_to_string(root.join("replay2.xml")).unwrap(), xml);
+        assert_eq!(
+            std::fs::read_to_string(root.join("replay2.xml")).unwrap(),
+            xml
+        );
         std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     #[ignore = "requires FFmpeg with MPEG and libx264"]
     fn native_mpeg_tracks_prepare_an_event_with_audio() {
-        let root = std::env::temp_dir().join(format!("livemix-native-mpeg-{}", crate::replay_stamp()));
+        let root =
+            std::env::temp_dir().join(format!("livemix-native-mpeg-{}", crate::replay_stamp()));
         std::fs::create_dir_all(root.join("data")).unwrap();
         let sources = [
-            (["-f", "lavfi", "-i", "color=red:s=160x90:r=25", "-t", "1", "-c:v", "mpeg2video", "-f", "mpeg"], "sample.vdata"),
-            (["-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000", "-t", "1", "-c:a", "mp2", "-f", "mpeg"], "sample.adata"),
+            (
+                [
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "color=red:s=160x90:r=25",
+                    "-t",
+                    "1",
+                    "-c:v",
+                    "mpeg2video",
+                    "-f",
+                    "mpeg",
+                ],
+                "sample.vdata",
+            ),
+            (
+                [
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "sine=frequency=440:sample_rate=48000",
+                    "-t",
+                    "1",
+                    "-c:a",
+                    "mp2",
+                    "-f",
+                    "mpeg",
+                ],
+                "sample.adata",
+            ),
         ];
         for (args, name) in sources {
-            let output = crate::stream::command().args(args).arg(root.join("data").join(name)).output().unwrap();
-            assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+            let output = crate::stream::command()
+                .args(args)
+                .arg(root.join("data").join(name))
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
         }
         let xml = r#"<replay><video width="160" height="90" interval="400000"/>
             <stream cameraName="Main"><segment filename="sample" videoStartTime="10000000"/></stream>
@@ -758,9 +1234,21 @@ mod tests {
         std::fs::write(root.join("replay2.xml"), xml).unwrap();
         let session = Session::open(&root).unwrap();
         let target = root.join("prepared.mp4");
-        event_media(&root, &session.segments, &session.events[0], 0, 100, &target).unwrap();
-        let decoded = crate::stream::command().arg("-i").arg(&target)
-            .args(["-map", "0:a:0", "-f", "s16le", "pipe:1"]).output().unwrap();
+        event_media(
+            &root,
+            &session.segments,
+            &session.events[0],
+            0,
+            100,
+            &target,
+        )
+        .unwrap();
+        let decoded = crate::stream::command()
+            .arg("-i")
+            .arg(&target)
+            .args(["-map", "0:a:0", "-f", "s16le", "pipe:1"])
+            .output()
+            .unwrap();
         assert!(decoded.status.success() && !decoded.stdout.is_empty());
         assert!(!root.join("livemix-replay.json").exists());
         std::fs::remove_dir_all(root).unwrap();
@@ -769,26 +1257,78 @@ mod tests {
     #[test]
     #[ignore = "requires FFmpeg with libx264"]
     fn replay_trims_across_segments_and_stretches_audio_with_video() {
-        let root = std::env::temp_dir().join(format!("livemix-replay-trim-{}", crate::replay_stamp()));
+        let root =
+            std::env::temp_dir().join(format!("livemix-replay-trim-{}", crate::replay_stamp()));
         std::fs::create_dir_all(&root).unwrap();
-        let segments = (0..2).map(|index| {
-            let name = format!("camera-{index}.mp4");
-            let result = crate::stream::command().args(["-f", "lavfi", "-i", "color=red:s=160x90:r=25",
-                "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000", "-t", "1",
-                "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac"]).arg(root.join(&name)).output().unwrap();
-            assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
-            let mut files = std::array::from_fn(|_| None);
-            files[0] = Some(name);
-            Segment { start: index * 1000, end: (index + 1) * 1000, files, ..Default::default() }
-        }).collect::<Vec<_>>();
-        let event = Event { id: 1, start: 760, end: 1240, description: String::new(), speed: 50, angles: [true; 8], ..Default::default() };
+        let segments = (0..2)
+            .map(|index| {
+                let name = format!("camera-{index}.mp4");
+                let result = crate::stream::command()
+                    .args([
+                        "-f",
+                        "lavfi",
+                        "-i",
+                        "color=red:s=160x90:r=25",
+                        "-f",
+                        "lavfi",
+                        "-i",
+                        "sine=frequency=440:sample_rate=48000",
+                        "-t",
+                        "1",
+                        "-c:v",
+                        "libx264",
+                        "-pix_fmt",
+                        "yuv420p",
+                        "-c:a",
+                        "aac",
+                    ])
+                    .arg(root.join(&name))
+                    .output()
+                    .unwrap();
+                assert!(
+                    result.status.success(),
+                    "{}",
+                    String::from_utf8_lossy(&result.stderr)
+                );
+                let mut files = std::array::from_fn(|_| None);
+                files[0] = Some(name);
+                Segment {
+                    start: index * 1000,
+                    end: (index + 1) * 1000,
+                    files,
+                    ..Default::default()
+                }
+            })
+            .collect::<Vec<_>>();
+        let event = Event {
+            id: 1,
+            start: 760,
+            end: 1240,
+            description: String::new(),
+            speed: 50,
+            angles: [true; 8],
+            ..Default::default()
+        };
         let target = root.join("result.mp4");
         event_media(&root, &segments, &event, 0, 50, &target).unwrap();
-        let decoded = crate::stream::command().arg("-i").arg(&target).args(["-map", "0:a:0", "-ac", "2",
-            "-ar", "48000", "-f", "s16le", "pipe:1"]).output().unwrap();
-        assert!(decoded.status.success(), "{}", String::from_utf8_lossy(&decoded.stderr));
+        let decoded = crate::stream::command()
+            .arg("-i")
+            .arg(&target)
+            .args([
+                "-map", "0:a:0", "-ac", "2", "-ar", "48000", "-f", "s16le", "pipe:1",
+            ])
+            .output()
+            .unwrap();
+        assert!(
+            decoded.status.success(),
+            "{}",
+            String::from_utf8_lossy(&decoded.stderr)
+        );
         let seconds = decoded.stdout.len() as f64 / (4.0 * 48_000.0);
-        assert!((0.82..1.12).contains(&seconds), "Expected about 0.96 seconds of audio, got {seconds}");
+        assert!(
+            (0.82..1.12).contains(&seconds),
+            "Expected about 0.96 seconds of audio, got {seconds}"
+        );
         std::fs::remove_dir_all(root).unwrap();
     }
 }

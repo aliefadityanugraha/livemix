@@ -1,38 +1,63 @@
 //! Video I/O using FFmpeg's AVFoundation and VideoToolbox backends on macOS.
+pub(crate) use crate::ffmpeg_media::publish;
+use crate::ffmpeg_media::read_video;
 pub use crate::media_common::*;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-pub(crate) use crate::ffmpeg_media::publish;
-use crate::ffmpeg_media::read_video;
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, Mutex};
-use std::time::SystemTime;
 #[cfg(test)]
 use std::time::Duration;
+use std::time::SystemTime;
 
 pub fn blackmagic_driver_installed() -> bool {
     !crate::decklink::devices_cached().is_empty()
         || Path::new("/Library/Frameworks/DeckLinkAPI.framework").exists()
-        || Path::new("/Library/Application Support/Blackmagic Design/Blackmagic DeckLink/DeckLinkAPI.bundle").exists()
+        || Path::new(
+            "/Library/Application Support/Blackmagic Design/Blackmagic DeckLink/DeckLinkAPI.bundle",
+        )
+        .exists()
 }
 
 fn avfoundation_devices() -> Vec<(String, String)> {
-    let Ok(list) = crate::stream::command().args(["-hide_banner", "-f", "avfoundation", "-list_devices", "true", "-i", ""])
-        .stdin(Stdio::null()).output() else { return Vec::new() };
+    let Ok(list) = crate::stream::command()
+        .args([
+            "-hide_banner",
+            "-f",
+            "avfoundation",
+            "-list_devices",
+            "true",
+            "-i",
+            "",
+        ])
+        .stdin(Stdio::null())
+        .output()
+    else {
+        return Vec::new();
+    };
     let output = String::from_utf8_lossy(&list.stderr);
-    output.lines().skip_while(|line| !line.contains("video devices:"))
+    output
+        .lines()
+        .skip_while(|line| !line.contains("video devices:"))
         .take_while(|line| !line.contains("audio devices:"))
         .filter_map(|line| {
             let (index, name) = line.rsplit_once('[')?.1.split_once(']')?;
             index.parse::<usize>().ok()?;
             Some((index.to_owned(), name.trim().to_owned()))
-        }).collect()
+        })
+        .collect()
 }
 
 pub fn list_devices() -> Vec<DeviceInfo> {
-    avfoundation_devices().into_iter().filter(|(_, name)| !name.starts_with("Capture screen"))
-        .map(|(index, name)| DeviceInfo { blackmagic: is_blackmagic(&name), name, link: format!("avfoundation:{index}") })
+    avfoundation_devices()
+        .into_iter()
+        .filter(|(_, name)| !name.starts_with("Capture screen"))
+        .map(|(index, name)| DeviceInfo {
+            blackmagic: is_blackmagic(&name),
+            name,
+            link: format!("avfoundation:{index}"),
+        })
         .collect()
 }
 
@@ -67,13 +92,16 @@ pub fn start_with_pause(src: Source, paused: bool) -> Arc<Shared> {
         Source::Photos(folder, secs) => run_pictures(worker, folder, false, 0.0, secs),
         Source::Desktop(target) => {
             let wanted = parse_desktop_monitor(&target).unwrap_or(0);
-            let screens: Vec<_> = avfoundation_devices().into_iter()
+            let screens: Vec<_> = avfoundation_devices()
+                .into_iter()
                 .filter(|(_, name)| name.starts_with("Capture screen"))
                 .collect();
             if let Some((index, _)) = screens.get(wanted).or_else(|| screens.first()) {
                 capture(&worker, index, None);
             } else {
-                worker.set_status("No AVFoundation screen found. Check FFmpeg and Screen Recording permissions.");
+                worker.set_status(
+                    "No AVFoundation screen found. Check FFmpeg and Screen Recording permissions.",
+                );
             }
         }
         Source::Device(link, mode, _) => match link.strip_prefix("avfoundation:") {
@@ -81,7 +109,9 @@ pub fn start_with_pause(src: Source, paused: bool) -> Arc<Shared> {
             _ => worker.set_status("Select a camera available on this Mac"),
         },
         Source::File(path) => crate::ffmpeg_media::play(&worker, &path, 0),
-        Source::FfmpegFile(path, deinterlace, hardware) => crate::ffmpeg_media::play_configured(&worker, &path, deinterlace, hardware, None),
+        Source::FfmpegFile(path, deinterlace, hardware) => {
+            crate::ffmpeg_media::play_configured(&worker, &path, deinterlace, hardware, None)
+        }
     });
     shared
 }
@@ -91,9 +121,19 @@ pub fn start_for_gl(src: Source, paused: bool) -> Arc<Shared> {
 }
 
 fn capture(shared: &Shared, index: &str, mode: Option<CamMode>) {
-    let rate = mode.as_ref().map_or_else(|| "30".into(), |m| format!("{}/{}", m.fps_n, m.fps_d.max(1)));
+    let rate = mode.as_ref().map_or_else(
+        || "30".into(),
+        |m| format!("{}/{}", m.fps_n, m.fps_d.max(1)),
+    );
     let mut cmd = crate::stream::command();
-    cmd.args(["-f", "avfoundation", "-framerate", &rate, "-pixel_format", "uyvy422"]);
+    cmd.args([
+        "-f",
+        "avfoundation",
+        "-framerate",
+        &rate,
+        "-pixel_format",
+        "uyvy422",
+    ]);
     if let Some(mode) = mode {
         cmd.args(["-video_size", &format!("{}x{}", mode.w, mode.h)]);
     }
@@ -101,20 +141,29 @@ fn capture(shared: &Shared, index: &str, mode: Option<CamMode>) {
     let max_height = AUTO_CAM_MAX_H.load(Relaxed).max(240);
     cmd.args(["-vf", &format!("scale=-2:'min(ih,{max_height})'")]);
     if !read_video(shared, cmd) && !shared.stop.load(Relaxed) {
-        shared.set_status("Could not open AVFoundation video. Check the device, FFmpeg and macOS permissions.");
+        shared.set_status(
+            "Could not open AVFoundation video. Check the device, FFmpeg and macOS permissions.",
+        );
     }
 }
 
-pub(crate) fn record_thread(path: String, rx: Receiver<RecFrame>, error: Arc<Mutex<String>>,
-    status: Arc<Mutex<String>>, opts: RecOpts, index: Option<ReplayIndex>)
-{
+pub(crate) fn record_thread(
+    path: String,
+    rx: Receiver<RecFrame>,
+    error: Arc<Mutex<String>>,
+    status: Arc<Mutex<String>>,
+    opts: RecOpts,
+    index: Option<ReplayIndex>,
+) {
     if let Err(message) = crate::ffmpeg_media::record(&path, rx, &status, opts, index.as_ref()) {
         *error.lock().unwrap() = message;
     }
 }
 
 pub fn storage_folder() -> PathBuf {
-    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
     let folder = home.join("Documents/LiveMixStorage");
     let _ = std::fs::create_dir_all(&folder);
     folder
@@ -123,9 +172,18 @@ pub fn storage_folder() -> PathBuf {
 fn select_file(script: &str, argument: Option<&str>) -> Option<String> {
     let mut command = Command::new("/usr/bin/osascript");
     command.args(["-e", script]);
-    if let Some(argument) = argument { command.args(["--", argument]); }
+    if let Some(argument) = argument {
+        command.args(["--", argument]);
+    }
     let result = command.output().ok()?;
-    result.status.success().then(|| String::from_utf8_lossy(&result.stdout).trim_end_matches(['\r', '\n']).to_owned())
+    result
+        .status
+        .success()
+        .then(|| {
+            String::from_utf8_lossy(&result.stdout)
+                .trim_end_matches(['\r', '\n'])
+                .to_owned()
+        })
         .filter(|p| !p.is_empty())
 }
 
@@ -149,7 +207,8 @@ pub fn browse(kind: PickKind) -> Receiver<Option<String>> {
     rx
 }
 
-const SAVE: &str = "on run argv\nreturn POSIX path of (choose file name default name (item 1 of argv))\nend run";
+const SAVE: &str =
+    "on run argv\nreturn POSIX path of (choose file name default name (item 1 of argv))\nend run";
 
 pub fn save_picture_dialog(default_name: String, filter: u32) -> Receiver<Option<(String, u32)>> {
     let (tx, rx) = channel();
@@ -157,7 +216,12 @@ pub fn save_picture_dialog(default_name: String, filter: u32) -> Receiver<Option
         let extension = ["png", "jpg", "bmp"][filter.min(2) as usize];
         let name = format!("{default_name}.{extension}");
         let path = select_file(SAVE, Some(&name)).map(|path| {
-            match Path::new(&path).extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref() {
+            match Path::new(&path)
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(str::to_ascii_lowercase)
+                .as_deref()
+            {
                 Some("png") => (path, 0),
                 Some("jpg" | "jpeg") => (path, 1),
                 Some("bmp") => (path, 2),
@@ -170,7 +234,9 @@ pub fn save_picture_dialog(default_name: String, filter: u32) -> Receiver<Option
 }
 
 fn local_time() -> (libc::tm, u32) {
-    let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default();
+    let now = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap_or_default();
     let seconds = now.as_secs() as libc::time_t;
     let time = unsafe {
         let mut time = std::mem::zeroed();
@@ -190,12 +256,18 @@ fn formatted_time(pattern: &std::ffi::CStr) -> String {
     let mut output = [0_i8; 80];
     unsafe {
         libc::strftime(output.as_mut_ptr(), output.len(), pattern.as_ptr(), &time);
-        std::ffi::CStr::from_ptr(output.as_ptr()).to_string_lossy().into_owned()
+        std::ffi::CStr::from_ptr(output.as_ptr())
+            .to_string_lossy()
+            .into_owned()
     }
 }
 
-pub fn recording_name(base: &str) -> String { format!("{base} - {}", formatted_time(c"%d %B %Y - %I-%M-%S %p")) }
-pub fn snapshot_name(prefix: &str) -> String { format!("{prefix}{}", formatted_time(c"%d %B %Y %H-%M-%S")) }
+pub fn recording_name(base: &str) -> String {
+    format!("{base} - {}", formatted_time(c"%d %B %Y - %I-%M-%S %p"))
+}
+pub fn snapshot_name(prefix: &str) -> String {
+    format!("{prefix}{}", formatted_time(c"%d %B %Y %H-%M-%S"))
+}
 
 pub fn list_windows() -> Vec<WindowInfo> {
     Vec::new()
@@ -203,7 +275,12 @@ pub fn list_windows() -> Vec<WindowInfo> {
 
 pub fn monitors() -> Vec<[i32; 4]> {
     #[repr(C)]
-    struct Bounds { x: f64, y: f64, w: f64, h: f64 }
+    struct Bounds {
+        x: f64,
+        y: f64,
+        w: f64,
+        h: f64,
+    }
     #[link(name = "CoreGraphics", kind = "framework")]
     extern "C" {
         fn CGGetActiveDisplayList(max: u32, displays: *mut u32, count: *mut u32) -> i32;
@@ -211,33 +288,51 @@ pub fn monitors() -> Vec<[i32; 4]> {
     }
     let mut displays = [0; 32];
     let mut count = 0;
-    if unsafe { CGGetActiveDisplayList(displays.len() as u32, displays.as_mut_ptr(), &mut count) } != 0 {
+    if unsafe { CGGetActiveDisplayList(displays.len() as u32, displays.as_mut_ptr(), &mut count) }
+        != 0
+    {
         return Vec::new();
     }
-    displays.iter().take(count as usize).map(|id| {
-        let b = unsafe { CGDisplayBounds(*id) };
-        [b.x as i32, b.y as i32, b.w as i32, b.h as i32]
-    }).collect()
+    displays
+        .iter()
+        .take(count as usize)
+        .map(|id| {
+            let b = unsafe { CGDisplayBounds(*id) };
+            [b.x as i32, b.y as i32, b.w as i32, b.h as i32]
+        })
+        .collect()
 }
 
 #[test]
 #[ignore = "requires FFmpeg and FFprobe"]
 fn ffmpeg_video_roundtrip() {
     use std::time::Instant;
-    let path = std::env::temp_dir().join(format!("livemix-mac-roundtrip-{}.mp4", std::process::id()));
+    let path =
+        std::env::temp_dir().join(format!("livemix-mac-roundtrip-{}.mp4", std::process::id()));
     let path = path.to_string_lossy().into_owned();
-    let (recorder, writer) = Recorder::spawn_writer(path.clone(), RecOpts {
-        hw: false, fps: 25.0, ..Default::default()
-    });
+    let (recorder, writer) = Recorder::spawn_writer(
+        path.clone(),
+        RecOpts {
+            hw: false,
+            fps: 25.0,
+            ..Default::default()
+        },
+    );
     let error = recorder.error.clone();
     let origin = Instant::now();
     for i in 0..12 {
-        recorder.tx.send(RecFrame {
-            timeline_origin: None,
-            audio: crate::audio::test_tone(1920),
-            pixels: Arc::new([180, 55, 20, 255].repeat(64 * 48)),
-            w: 64, h: 48, bgra: false, captured_at: origin + Duration::from_millis(i * 40),
-        }).unwrap();
+        recorder
+            .tx
+            .send(RecFrame {
+                timeline_origin: None,
+                audio: crate::audio::test_tone(1920),
+                pixels: Arc::new([180, 55, 20, 255].repeat(64 * 48)),
+                w: 64,
+                h: 48,
+                bgra: false,
+                captured_at: origin + Duration::from_millis(i * 40),
+            })
+            .unwrap();
     }
     drop(recorder);
     writer.join().unwrap();
@@ -250,7 +345,11 @@ fn ffmpeg_video_roundtrip() {
         std::thread::sleep(Duration::from_millis(20));
     }
     std::thread::sleep(Duration::from_millis(100));
-    assert_eq!(shared.seq.load(Relaxed), 1, "paused clip must show and hold its first frame");
+    assert_eq!(
+        shared.seq.load(Relaxed),
+        1,
+        "paused clip must show and hold its first frame"
+    );
     shared.stop.store(true, Relaxed);
     let frame = shared.frame.lock().unwrap().take();
     let _ = std::fs::remove_file(path);

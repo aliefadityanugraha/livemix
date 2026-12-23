@@ -4,68 +4,68 @@
 // (`--report`, `--selftest`, `--gt-report`) attach to the console that started them instead.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
-mod model;
-mod settings_xml;
-#[cfg(windows)]
-mod directshow;
-mod locale;
-mod render;
-mod ffmpeg_media;
-mod replay;
-mod slides;
-mod web_input;
+mod audio;
+mod automation;
+mod clap;
 mod colour_fx;
-mod media_common;
-#[cfg(target_os = "macos")]
-#[path = "media_macos.rs"]
-mod media;
-#[cfg(windows)]
-mod media;
-mod program;
-mod performance;
-mod gt;
-mod timing;
+mod controls;
 mod countdown;
-mod preset;
 #[cfg(target_os = "macos")]
 #[path = "decklink_macos.rs"]
+mod decklink;
+#[cfg(windows)]
 mod decklink;
 #[cfg(target_os = "macos")]
 mod decklink_keyer_macos;
 mod decklink_pixels;
 #[cfg(windows)]
-mod decklink;
-mod scopes;
-mod stream;
+mod directshow;
+mod dsp;
+#[cfg(windows)]
+mod dx_interop;
+mod ffmpeg_media;
+mod gt;
 #[cfg(test)]
 mod livecheck;
-mod selftest;
+mod locale;
 mod master_audio;
-mod clap;
-mod video_call;
-mod reconnect;
-mod rhai_script;
+#[cfg(target_os = "macos")]
+#[path = "media_macos.rs"]
+mod media;
+#[cfg(windows)]
+mod media;
+mod media_common;
+mod midi;
+mod model;
 mod ndi;
 mod omt;
 mod omt_record;
-mod srt;
-mod audio;
-mod dsp;
+mod performance;
+mod preset;
+mod program;
 mod ptz;
-mod automation;
-mod midi;
-mod controls;
+mod reconnect;
+mod render;
+mod replay;
+mod rhai_script;
+mod scopes;
+mod selftest;
+mod settings_xml;
 mod shortcut_ops;
-#[cfg(windows)]
-mod dx_interop;
+mod slides;
+mod srt;
+mod stream;
+mod timing;
+mod video_call;
+mod web_input;
 
 use eframe::glow::HasContext;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use eframe::egui::{self, Color32, RichText, Sense, Stroke, Vec2};
-use model::*;
 use locale::tr;
+use model::*;
 /// Photos: one tick per second (frmmain::g @0x24d8b0 on the 1000 ms timer → ozzzzzg::a → na::a
 /// @0x14a98c), next picture every `d` = 2 ticks (na::.ctor @0x14a6b8) → 2 s per picture.
 const PHOTO_SECS: f32 = 2.0;
@@ -73,25 +73,25 @@ const PHOTO_SECS: f32 = 2.0;
 use model::FULL;
 use render::*;
 mod app;
-mod startup;
-mod disk_speed;
 mod cammatch;
-mod slowframe;
-mod outputs;
 mod desk;
-mod production_clock;
+mod disk_speed;
 mod hyperdeck;
+mod mixer;
+mod outputs;
+mod production_clock;
+mod settings;
+mod slowframe;
 mod sony_remote;
 mod sources;
-mod mixer;
-mod settings;
+mod startup;
 mod ui;
 use desk::*;
 use mixer::*;
+use replay::ui::*;
 use settings::*;
 use sources::*;
 use ui::*;
-use replay::ui::*;
 
 /// Ask the NVIDIA Optimus and AMD switchable-graphics drivers to run LiveMix's OpenGL on the
 /// dedicated GPU of a hybrid laptop. The operator's choice in Windows Graphics settings still wins.
@@ -117,7 +117,9 @@ fn attach_parent_console() {
     const OUTPUT: u32 = -11i32 as u32;
     const ERROR: u32 = -12i32 as u32;
     unsafe {
-        if AttachConsole(u32::MAX) == 0 { return; }
+        if AttachConsole(u32::MAX) == 0 {
+            return;
+        }
         for (which, name) in [(OUTPUT, "CONOUT$"), (ERROR, "CONOUT$")] {
             let current = GetStdHandle(which);
             if current.is_null() || current as isize == -1 {
@@ -132,17 +134,34 @@ fn attach_parent_console() {
 fn main() -> eframe::Result<()> {
     let args: Vec<String> = std::env::args().collect();
     #[cfg(windows)]
-    if args.iter().any(|arg| matches!(arg.as_str(), "--report" | "--selftest" | "--gt-report")) {
+    if args
+        .iter()
+        .any(|arg| matches!(arg.as_str(), "--report" | "--selftest" | "--gt-report"))
+    {
         attach_parent_console();
     }
-    if let Some(path) = args.iter().position(|arg| arg == "--gt-report").and_then(|at| args.get(at + 1)) {
+    if let Some(path) = args
+        .iter()
+        .position(|arg| arg == "--gt-report")
+        .and_then(|at| args.get(at + 1))
+    {
         // livemix --gt-report <file or folder>: list the GT features LiveMix does not support.
         match gt::report(std::path::Path::new(path)) {
-            Ok(text) => { print!("{text}"); std::process::exit(0); }
-            Err(error) => { eprintln!("{error}"); std::process::exit(2); }
+            Ok(text) => {
+                print!("{text}");
+                std::process::exit(0);
+            }
+            Err(error) => {
+                eprintln!("{error}");
+                std::process::exit(2);
+            }
         }
     }
-    if let Some(file) = args.iter().position(|arg| arg == "--scan-clap").and_then(|at| args.get(at + 1)) {
+    if let Some(file) = args
+        .iter()
+        .position(|arg| arg == "--scan-clap")
+        .and_then(|at| args.get(at + 1))
+    {
         // livemix --scan-clap <file>: describe a CLAP plug-in file as JSON, in a process of its own.
         std::process::exit(clap::scan_command(std::path::Path::new(file)));
     }
@@ -151,7 +170,11 @@ fn main() -> eframe::Result<()> {
         print!("{}", selftest::report());
         std::process::exit(0);
     }
-    if let Some(folder) = args.iter().position(|arg| arg == "--selftest").and_then(|at| args.get(at + 1)) {
+    if let Some(folder) = args
+        .iter()
+        .position(|arg| arg == "--selftest")
+        .and_then(|at| args.get(at + 1))
+    {
         // livemix --selftest <folder>: synthetic checks of the FFmpeg toolchain; exit code 1 on failure.
         std::process::exit(selftest::run(std::path::Path::new(folder)));
     }
@@ -179,7 +202,11 @@ fn main() -> eframe::Result<()> {
         options,
         Box::new(move |cc| {
             if screenshot.is_some() {
-                return Ok(Box::new(startup::initialize(&cc.egui_ctx, cc.gl.as_deref(), screenshot)));
+                return Ok(Box::new(startup::initialize(
+                    &cc.egui_ctx,
+                    cc.gl.as_deref(),
+                    screenshot,
+                )));
             }
             Ok(Box::new(startup::Startup::new(&cc.egui_ctx, &icon)))
         }),
@@ -209,11 +236,40 @@ fn apply_style(ctx: &egui::Context, theme: InterfaceTheme) {
     style.spacing.button_padding = Vec2::new(6.0, 3.0);
     if theme != InterfaceTheme::Classic {
         let palette = match theme {
-            InterfaceTheme::Graphite => [[25, 25, 27], [35, 35, 38], [18, 18, 20], [48, 48, 53], [65, 65, 72], [140, 189, 174]],
-            InterfaceTheme::Slate => [[21, 31, 33], [29, 44, 46], [14, 23, 25], [39, 56, 58], [53, 76, 79], [109, 199, 191]],
-            InterfaceTheme::Midnight => [[20, 17, 32], [31, 25, 49], [14, 11, 24], [45, 36, 65], [65, 51, 93], [182, 147, 255]],
-            _ => [[17, 23, 33], [24, 32, 45], [13, 19, 28], [35, 45, 60], [49, 65, 86], [111, 167, 246]],
-        }.map(|[r, g, b]| Color32::from_rgb(r, g, b));
+            InterfaceTheme::Graphite => [
+                [25, 25, 27],
+                [35, 35, 38],
+                [18, 18, 20],
+                [48, 48, 53],
+                [65, 65, 72],
+                [140, 189, 174],
+            ],
+            InterfaceTheme::Slate => [
+                [21, 31, 33],
+                [29, 44, 46],
+                [14, 23, 25],
+                [39, 56, 58],
+                [53, 76, 79],
+                [109, 199, 191],
+            ],
+            InterfaceTheme::Midnight => [
+                [20, 17, 32],
+                [31, 25, 49],
+                [14, 11, 24],
+                [45, 36, 65],
+                [65, 51, 93],
+                [182, 147, 255],
+            ],
+            _ => [
+                [17, 23, 33],
+                [24, 32, 45],
+                [13, 19, 28],
+                [35, 45, 60],
+                [49, 65, 86],
+                [111, 167, 246],
+            ],
+        }
+        .map(|[r, g, b]| Color32::from_rgb(r, g, b));
         let [panel, window, extreme, button, hovered, accent] = palette;
         let edge = hovered.gamma_multiply(0.8);
         v.panel_fill = panel;
@@ -237,7 +293,12 @@ fn apply_style(ctx: &egui::Context, theme: InterfaceTheme) {
         };
         v.selection.bg_fill = accent.gamma_multiply(0.43);
         v.selection.stroke = Stroke::new(1.0_f32, accent);
-        for widget in [&mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open] {
+        for widget in [
+            &mut v.widgets.inactive,
+            &mut v.widgets.hovered,
+            &mut v.widgets.active,
+            &mut v.widgets.open,
+        ] {
             widget.corner_radius = egui::CornerRadius::same(6);
             widget.expansion = 0.0;
         }
@@ -288,7 +349,11 @@ impl Drop for Feed {
     }
 }
 
-type StreamGroup = (([u32; 2], f64), Vec<(usize, stream::Destination)>, stream::Output);
+type StreamGroup = (
+    ([u32; 2], f64),
+    Vec<(usize, stream::Destination)>,
+    stream::Output,
+);
 
 /// Video Delay (frmInput tVideoDelay): keeps the source picture for `seconds` at the chosen
 /// resolution and shows the oldest frame that is old enough.
@@ -305,15 +370,29 @@ struct DelayFeed {
 
 impl DelayFeed {
     fn new(size: [usize; 2]) -> Self {
-        Self { frames: Default::default(), tex: None, last: -1.0, source: 0,
-            seconds: 1.0, size }
+        Self {
+            frames: Default::default(),
+            tex: None,
+            last: -1.0,
+            source: 0,
+            seconds: 1.0,
+            size,
+        }
     }
 
     /// Stores one frame of the source, scaled to the buffer resolution (nearest neighbour).
     fn capture(&mut self, rgba: &[u8], w: usize, h: usize, now: f64) {
         let [tw, th] = self.size;
-        if w == 0 || h == 0 || tw == 0 || th == 0 { return; }
-        if self.frames.back().is_some_and(|frame| now - frame.0 < 1.0 / 30.0) { return; }
+        if w == 0 || h == 0 || tw == 0 || th == 0 {
+            return;
+        }
+        if self
+            .frames
+            .back()
+            .is_some_and(|frame| now - frame.0 < 1.0 / 30.0)
+        {
+            return;
+        }
         let mut scaled = vec![0u8; tw * th * 4];
         for y in 0..th {
             let sy = (y * h / th).min(h - 1);
@@ -338,18 +417,27 @@ impl DelayFeed {
         while self.frames.get(1).is_some_and(|frame| frame.0 <= target) {
             self.frames.pop_front();
         }
-        self.frames.front().map(|frame| frame.0)
+        self.frames
+            .front()
+            .map(|frame| frame.0)
             .filter(|time| *time <= target)
     }
 }
 
 /// Applies a Telestrator stroke received from the web page to the first Telestrator input.
 fn apply_telestroke(s: &mut Switcher, message: automation::StrokeMessage) {
-    let Some(id) = s.inputs.iter()
+    let Some(id) = s
+        .inputs
+        .iter()
         .find(|input| matches!(input.kind, Kind::Telestrator { .. }))
-        .map(|input| input.id) else { return };
+        .map(|input| input.id)
+    else {
+        return;
+    };
     let Some(input) = s.input_mut(id) else { return };
-    let Kind::Telestrator { strokes } = &mut input.kind else { return };
+    let Kind::Telestrator { strokes } = &mut input.kind else {
+        return;
+    };
     if message.clear {
         strokes.clear();
         return;
@@ -361,11 +449,19 @@ fn apply_telestroke(s: &mut Switcher, message: automation::StrokeMessage) {
     if message.points.is_empty() {
         return;
     }
-    let points: Vec<[f32; 2]> = message.points.iter().take(4096)
-        .map(|point| [point[0].clamp(0.0, 1.0), point[1].clamp(0.0, 1.0)]).collect();
+    let points: Vec<[f32; 2]> = message
+        .points
+        .iter()
+        .take(4096)
+        .map(|point| [point[0].clamp(0.0, 1.0), point[1].clamp(0.0, 1.0)])
+        .collect();
     let colour = message.colour.unwrap_or([255, 60, 60]);
     let width = message.width.unwrap_or(0.006).clamp(0.001, 0.05);
-    strokes.push(Telestroke { points, colour, width });
+    strokes.push(Telestroke {
+        points,
+        colour,
+        width,
+    });
 }
 
 struct LastAutosave {
@@ -377,12 +473,21 @@ struct LastAutosave {
 
 impl LastAutosave {
     fn new(s: &Switcher, enabled: bool) -> Self {
-        Self { startup: s.preset_text(), last: Instant::now(), worker: None, enabled }
+        Self {
+            startup: s.preset_text(),
+            last: Instant::now(),
+            worker: None,
+            enabled,
+        }
     }
 
     fn snapshot(&self, s: &Switcher) -> Result<Option<String>, String> {
-        if !self.enabled || s.inputs.is_empty()
-            || (s.inputs.len() == 2 && s.inputs.iter().all(|input| matches!(input.kind, Kind::Blank)))
+        if !self.enabled
+            || s.inputs.is_empty()
+            || (s.inputs.len() == 2
+                && s.inputs
+                    .iter()
+                    .all(|input| matches!(input.kind, Kind::Blank)))
             || (s.preset_file.is_none() && s.preset_text() == self.startup)
         {
             return Ok(None);
@@ -392,19 +497,33 @@ impl LastAutosave {
 
     fn finish(&mut self, s: &mut Switcher) {
         if let Some(worker) = self.worker.take() {
-            let result = worker.join().unwrap_or_else(|_| Err("Recovery writer stopped".into()));
-            if let Err(error) = result { s.notice(&format!("Could not save Last: {error}")); }
+            let result = worker
+                .join()
+                .unwrap_or_else(|_| Err("Recovery writer stopped".into()));
+            if let Err(error) = result {
+                s.notice(&format!("Could not save Last: {error}"));
+            }
         }
     }
 
     fn tick(&mut self, s: &mut Switcher) {
-        if self.worker.as_ref().is_some_and(|worker| worker.is_finished()) { self.finish(s); }
-        if self.worker.is_some() || self.last.elapsed() < std::time::Duration::from_secs(60) { return; }
+        if self
+            .worker
+            .as_ref()
+            .is_some_and(|worker| worker.is_finished())
+        {
+            self.finish(s);
+        }
+        if self.worker.is_some() || self.last.elapsed() < std::time::Duration::from_secs(60) {
+            return;
+        }
         self.last = Instant::now();
         match self.snapshot(s) {
             Ok(Some(xml)) => {
                 let path = Switcher::recovery_preset_path();
-                self.worker = Some(std::thread::spawn(move || preset::write_file(&path, xml.as_bytes())));
+                self.worker = Some(std::thread::spawn(move || {
+                    preset::write_file(&path, xml.as_bytes())
+                }));
             }
             Ok(None) => {}
             Err(error) => s.notice(&format!("Could not prepare Last: {error}")),
@@ -548,7 +667,9 @@ struct NetworkThumbnail {
 
 impl Drop for NetworkThumbnail {
     fn drop(&mut self) {
-        self.shared.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        self.shared
+            .stop
+            .store(true, std::sync::atomic::Ordering::Relaxed);
     }
 }
 
@@ -623,7 +744,11 @@ type ReplayResult = Result<std::path::PathBuf, String>;
 type ReplayJob = std::sync::mpsc::Receiver<ReplayResult>;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum ReplayMotion { Still, Forward, Reverse }
+enum ReplayMotion {
+    Still,
+    Forward,
+    Reverse,
+}
 
 struct IndexedReplay {
     angle: usize,
@@ -701,101 +826,194 @@ struct ReplayCapture {
 
 impl ReplayCapture {
     fn frame_ms(&self, fallback: f32) -> f64 {
-        1000.0 / f64::from(self.session.format.as_ref().map_or(fallback, |format| format.fps)).max(1.0)
+        1000.0
+            / f64::from(
+                self.session
+                    .format
+                    .as_ref()
+                    .map_or(fallback, |format| format.fps),
+            )
+            .max(1.0)
     }
 
     fn position(&self, now: f64) -> u64 {
-        self.clock.map_or(0, |(wall, start)| start + ((now - wall).max(0.0) * 1000.0).round() as u64)
+        self.clock.map_or(0, |(wall, start)| {
+            start + ((now - wall).max(0.0) * 1000.0).round() as u64
+        })
     }
 
     fn mark_event(&mut self, start: u64, end: u64, now: u64) -> u64 {
         let mut angles = [false; 8];
         for segment in &self.finalizing {
             if segment.start < end && segment.end > start {
-                for track in &segment.tracks { angles[track.angle] = true; }
+                for track in &segment.tracks {
+                    angles[track.angle] = true;
+                }
             }
         }
-        if self.current.first().is_some_and(|track| self.position(track.started) < end)
+        if self
+            .current
+            .first()
+            .is_some_and(|track| self.position(track.started) < end)
             && now >= end
         {
-            for track in &self.current { angles[track.angle] = true; }
+            for track in &self.current {
+                angles[track.angle] = true;
+            }
         }
         let id = self.session.new_event_with_angles(start, end, angles);
-        if angles.contains(&true) { self.provisional.push(id); }
+        if angles.contains(&true) {
+            self.provisional.push(id);
+        }
         id
     }
 
     fn save(&self) -> Result<(), String> {
-        self.session.save(self.folder.as_deref().ok_or("No replay session")?)
+        self.session
+            .save(self.folder.as_deref().ok_or("No replay session")?)
     }
 
     fn active_readable_segment(&self, angle: usize, end: u64) -> Option<replay::Segment> {
-        let track = self.current.iter().find(|track| track.angle == angle && track.readable_while_recording())?;
+        let track = self
+            .current
+            .iter()
+            .find(|track| track.angle == angle && track.readable_while_recording())?;
         let start = self.position(track.started);
-        if end <= start { return None; }
+        if end <= start {
+            return None;
+        }
         let index = track.index.as_ref()?.try_lock().ok()?;
         let show_time = |at: Instant| at.saturating_duration_since(track.origin).as_millis() as u64;
         // Leave a small lead for embedded audio and avoid reading the last packet while it is being written.
-        if start.saturating_add(show_time(index.last()?.0)).saturating_sub(80) < end { return None; }
-        let mut segment = replay::Segment { start, end, ..Default::default() };
+        if start
+            .saturating_add(show_time(index.last()?.0))
+            .saturating_sub(80)
+            < end
+        {
+            return None;
+        }
+        let mut segment = replay::Segment {
+            start,
+            end,
+            ..Default::default()
+        };
         segment.files[angle] = Some(track.file.clone());
         segment.storage[angle] = track.storage.clone();
-        segment.frames[angle] = index.iter().map(|&(at, media_ms)| replay::FrameStamp { show_ms: show_time(at), media_ms }).collect();
+        segment.frames[angle] = index
+            .iter()
+            .map(|&(at, media_ms)| replay::FrameStamp {
+                show_ms: show_time(at),
+                media_ms,
+            })
+            .collect();
         Some(segment)
     }
 
-    fn job(&self, event: u64, angle: usize, speed: u8, export: bool, start: Option<u64>, offset_ms: i32) -> Result<ReplayJob, String> {
-        let mut event = self.session.find(event)
-            .filter(|event| event.angles.get(angle) == Some(&true)).ok_or("Select an angle available in this event")?;
+    fn job(
+        &self,
+        event: u64,
+        angle: usize,
+        speed: u8,
+        export: bool,
+        start: Option<u64>,
+        offset_ms: i32,
+    ) -> Result<ReplayJob, String> {
+        let mut event = self
+            .session
+            .find(event)
+            .filter(|event| event.angles.get(angle) == Some(&true))
+            .ok_or("Select an angle available in this event")?;
         if let Some(start) = start {
-            if !(event.start..event.end).contains(&start) { return Err("Cue is outside the event".into()); }
+            if !(event.start..event.end).contains(&start) {
+                return Err("Cue is outside the event".into());
+            }
             event.start = start;
         }
         if offset_ms != 0 {
             // Read the pictures this angle recorded `offset_ms` earlier, within what it recorded.
-            let recorded = self.session.segments.iter().filter(|segment| segment.files[angle].is_some());
-            let first = recorded.clone().map(|segment| segment.start).min().unwrap_or(0);
-            let last = recorded.map(|segment| segment.end).max().unwrap_or(u64::MAX);
+            let recorded = self
+                .session
+                .segments
+                .iter()
+                .filter(|segment| segment.files[angle].is_some());
+            let first = recorded
+                .clone()
+                .map(|segment| segment.start)
+                .min()
+                .unwrap_or(0);
+            let last = recorded
+                .map(|segment| segment.end)
+                .max()
+                .unwrap_or(u64::MAX);
             let length = event.end - event.start;
-            event.start = replay::shifted(event.start, offset_ms).clamp(first, last.saturating_sub(1).max(first));
+            event.start = replay::shifted(event.start, offset_ms)
+                .clamp(first, last.saturating_sub(1).max(first));
             event.end = (event.start + length).min(last).max(event.start + 1);
         }
         let folder = self.folder.clone().ok_or("Open a replay session first")?;
-        let mut segments = self.session.segments.iter()
-            .filter(|segment| segment.start < event.end && segment.end > event.start).cloned().collect::<Vec<_>>();
-        let active = (!export).then(|| self.active_readable_segment(angle, event.end)).flatten();
-        if let Some(segment) = &active { segments.push(segment.clone()); }
+        let mut segments = self
+            .session
+            .segments
+            .iter()
+            .filter(|segment| segment.start < event.end && segment.end > event.start)
+            .cloned()
+            .collect::<Vec<_>>();
+        let active = (!export)
+            .then(|| self.active_readable_segment(angle, event.end))
+            .flatten();
+        if let Some(segment) = &active {
+            segments.push(segment.clone());
+        }
         let native = self.session.native;
         let (send, receive) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let stamp = replay_stamp();
             let target = if native {
-                media::storage_folder().join("Imported Replay").join(format!("session-{stamp}"))
+                media::storage_folder()
+                    .join("Imported Replay")
+                    .join(format!("session-{stamp}"))
             } else {
                 folder.join(if export { "export" } else { "playback" })
             };
             let output = if export {
-                target.join(format!("Event-{}-Camera-{}-{stamp}.mp4", event.id, angle + 1))
+                target.join(format!(
+                    "Event-{}-Camera-{}-{stamp}.mp4",
+                    event.id,
+                    angle + 1
+                ))
             } else {
-                target.join(format!("Event-{}-{}-{}-Camera-{}-{speed}.mp4", event.id, event.start, event.end, angle + 1))
+                target.join(format!(
+                    "Event-{}-{}-{}-Camera-{}-{speed}.mp4",
+                    event.id,
+                    event.start,
+                    event.end,
+                    angle + 1
+                ))
             };
             let pending = target.join(format!("render-{stamp}.mp4"));
-            let result = std::fs::create_dir_all(target).map_err(|error| error.to_string()).and_then(|_| {
-                if output.is_file() { return Ok(()); }
-                if let Some(segment) = &active {
-                    let name = segment.files[angle].as_deref().unwrap();
-                    if replay::fragmented_mp4(name) {
-                        let path = segment.path(&folder, angle).ok_or("Active Replay MP4 unavailable")?;
-                        replay::wait_for_mp4(&path, segment.cut_end(angle, event.end))?;
+            let result = std::fs::create_dir_all(target)
+                .map_err(|error| error.to_string())
+                .and_then(|_| {
+                    if output.is_file() {
+                        return Ok(());
                     }
-                }
-                replay::event_media(&folder, &segments, &event, angle, speed, &pending)?;
-                if !output.is_file() {
-                    std::fs::rename(&pending, &output).or_else(|error| if output.is_file() { Ok(()) } else { Err(error) })
-                        .map_err(|error| error.to_string())?;
-                }
-                Ok(())
-            });
+                    if let Some(segment) = &active {
+                        let name = segment.files[angle].as_deref().unwrap();
+                        if replay::fragmented_mp4(name) {
+                            let path = segment
+                                .path(&folder, angle)
+                                .ok_or("Active Replay MP4 unavailable")?;
+                            replay::wait_for_mp4(&path, segment.cut_end(angle, event.end))?;
+                        }
+                    }
+                    replay::event_media(&folder, &segments, &event, angle, speed, &pending)?;
+                    if !output.is_file() {
+                        std::fs::rename(&pending, &output)
+                            .or_else(|error| if output.is_file() { Ok(()) } else { Err(error) })
+                            .map_err(|error| error.to_string())?;
+                    }
+                    Ok(())
+                });
             let _ = std::fs::remove_file(&pending);
             let _ = send.send(result.map(|_| output));
         });
@@ -807,35 +1025,67 @@ fn poll_replay_job(job: &ReplayJob) -> Option<Result<std::path::PathBuf, String>
     match job.try_recv() {
         Ok(result) => Some(result),
         Err(std::sync::mpsc::TryRecvError::Empty) => None,
-        Err(std::sync::mpsc::TryRecvError::Disconnected) => Some(Err("Replay worker stopped unexpectedly".into())),
+        Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+            Some(Err("Replay worker stopped unexpectedly".into()))
+        }
     }
 }
 
 fn replay_stamp() -> u128 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos()
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos()
 }
 
 impl ComposedRecording {
     fn new(folder: &str, name: &str, channel: usize, started: f64, opts: media::RecOpts) -> Self {
-        let path = rec_dir(folder).join(format!("{}.{}", media::recording_name(name), opts.format.extension()));
-        let recorder = Arc::new(media::Recorder::start_opts(path.to_string_lossy().into_owned(), opts));
-        Self { recorder, channel, route_override: None, audio_override: None, capture: None, started }
+        let path = rec_dir(folder).join(format!(
+            "{}.{}",
+            media::recording_name(name),
+            opts.format.extension()
+        ));
+        let recorder = Arc::new(media::Recorder::start_opts(
+            path.to_string_lossy().into_owned(),
+            opts,
+        ));
+        Self {
+            recorder,
+            channel,
+            route_override: None,
+            audio_override: None,
+            capture: None,
+            started,
+        }
     }
 
     fn route(&self, settings: &Settings) -> OutputRoute {
-        self.route_override.unwrap_or(settings.outputs[self.channel])
+        self.route_override
+            .unwrap_or(settings.outputs[self.channel])
     }
 }
 
 /// Recording folder: the one chosen in a setup window, or Documents\LiveMixStorage.
 fn rec_dir(folder: &str) -> std::path::PathBuf {
-    let p = if folder.trim().is_empty() { media::storage_folder() } else { std::path::PathBuf::from(folder.trim()) };
+    let p = if folder.trim().is_empty() {
+        media::storage_folder()
+    } else {
+        std::path::PathBuf::from(folder.trim())
+    };
     let _ = std::fs::create_dir_all(&p);
     p
 }
 
 fn safe_name(s: &str) -> String {
-    s.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' { c } else { '_' }).collect()
+    s.chars()
+        .map(|c| {
+            if c.is_alphanumeric() || c == ' ' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
 }
 
 /// What a keyboard shortcut does (function names from the original's shortcut list).
@@ -850,7 +1100,12 @@ impl eframe::App for App {
         }
         let now = Instant::now();
         self.performance.update(now, || {
-            self.program.lock().unwrap().target.as_ref().map_or(0, program::Target::transfer_bytes)
+            self.program
+                .lock()
+                .unwrap()
+                .target
+                .as_ref()
+                .map_or(0, program::Target::transfer_bytes)
         });
         self.probe.mark("performance");
         let render_started = Instant::now();
@@ -858,12 +1113,22 @@ impl eframe::App for App {
         // Project format and performance settings used by the engine and the camera readers.
         let rate = self.s.cfg.rate();
         set_output_fps(rate);
-        media::AUTO_CAM_MAX_H.store(self.s.cfg.auto_cam_max_h, std::sync::atomic::Ordering::Relaxed);
-        media::CAPTURE_LOW_LATENCY.store(self.s.cfg.low_latency_capture, std::sync::atomic::Ordering::Relaxed);
+        media::AUTO_CAM_MAX_H.store(
+            self.s.cfg.auto_cam_max_h,
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        media::CAPTURE_LOW_LATENCY.store(
+            self.s.cfg.low_latency_capture,
+            std::sync::atomic::Ordering::Relaxed,
+        );
         let previous_picture = self.video_clock.picture_time;
         let video_due = self.video_clock.advance(t, f64::from(rate));
         if video_due {
-            let dt = if self.frame == 0 { 1.0 / rate } else { (t - previous_picture).max(0.0) as f32 };
+            let dt = if self.frame == 0 {
+                1.0 / rate
+            } else {
+                (t - previous_picture).max(0.0) as f32
+            };
             self.s.tick(t, dt);
             self.s.ui_frame += 1;
         }
@@ -879,19 +1144,54 @@ impl eframe::App for App {
                 let _ = self.s.automation.start(&command);
             }
         }
-        if let Some(stroke) = self.s.remote.as_ref().and_then(automation::Remote::receive_stroke) {
+        if let Some(stroke) = self
+            .s
+            .remote
+            .as_ref()
+            .and_then(automation::Remote::receive_stroke)
+        {
             apply_telestroke(&mut self.s, stroke);
         }
         automation::State::tick(&mut self.s, now);
         if self.s.remote.is_some() {
             let mut outputs: Vec<(&'static str, u64)> = Vec::new();
-            outputs.extend(self.recordings.iter().flatten().map(|r| ("recording", r.recorder.dropped_frames())));
-            outputs.extend(self.multi_outputs.iter().flatten().map(|r| ("multiCorder", r.recorder.dropped_frames())));
-            outputs.extend(self.multi.values().map(|r| ("multiCorder", r.dropped_frames())));
-            outputs.extend(self.stream_outputs.iter().flatten().map(|(_, _, output)| ("streaming", output.dropped())));
-            outputs.extend(self.srt_outputs.iter().flatten().map(|(_, output)| ("srt", output.dropped())));
-            let stats = automation::Stats { render_ms: self.performance.status.render_ms, cpu: self.performance.status.process_cpu, outputs };
-            if let Some(remote) = &self.s.remote { remote.publish(&self.s, now, &stats); }
+            outputs.extend(
+                self.recordings
+                    .iter()
+                    .flatten()
+                    .map(|r| ("recording", r.recorder.dropped_frames())),
+            );
+            outputs.extend(
+                self.multi_outputs
+                    .iter()
+                    .flatten()
+                    .map(|r| ("multiCorder", r.recorder.dropped_frames())),
+            );
+            outputs.extend(
+                self.multi
+                    .values()
+                    .map(|r| ("multiCorder", r.dropped_frames())),
+            );
+            outputs.extend(
+                self.stream_outputs
+                    .iter()
+                    .flatten()
+                    .map(|(_, _, output)| ("streaming", output.dropped())),
+            );
+            outputs.extend(
+                self.srt_outputs
+                    .iter()
+                    .flatten()
+                    .map(|(_, output)| ("srt", output.dropped())),
+            );
+            let stats = automation::Stats {
+                render_ms: self.performance.status.render_ms,
+                cpu: self.performance.status.process_cpu,
+                outputs,
+            };
+            if let Some(remote) = &self.s.remote {
+                remote.publish(&self.s, now, &stats);
+            }
         }
         self.probe.mark("tick");
         self.handle_requests(ctx);
@@ -926,8 +1226,13 @@ impl eframe::App for App {
         self.update_replay(t);
         self.probe.mark("replay");
         timing::update(&mut self.s.inputs, &mut self.timing, t);
-        for input in &mut self.s.inputs { input.tick_countdowns(t); }
-        if self.replay.close_after_recording && self.replay.finalizing.is_empty() && self.replay.current.is_empty() {
+        for input in &mut self.s.inputs {
+            input.tick_countdowns(t);
+        }
+        if self.replay.close_after_recording
+            && self.replay.finalizing.is_empty()
+            && self.replay.current.is_empty()
+        {
             self.replay.close_after_recording = false;
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
@@ -968,10 +1273,20 @@ impl eframe::App for App {
             let master = self.s.program_audio_level;
             let mut monitor = self.audio_monitor.is_enabled();
             let hp_starting = self.audio_monitor.is_enabled() && !self.audio_monitor.is_active();
-            mixer_panel(ctx, &mut self.s, master, &mut monitor, hp_starting, &mut self.mixer);
+            mixer_panel(
+                ctx,
+                &mut self.s,
+                master,
+                &mut monitor,
+                hp_starting,
+                &mut self.mixer,
+            );
             if monitor && !self.audio_monitor.is_enabled() {
                 let repaint = ctx.clone();
-                self.audio_monitor.start(&self.s.cfg.headphones_device, move || repaint.request_repaint());
+                self.audio_monitor
+                    .start(&self.s.cfg.headphones_device, move || {
+                        repaint.request_repaint()
+                    });
             } else if !monitor {
                 self.audio_monitor.stop();
             }
@@ -984,8 +1299,16 @@ impl eframe::App for App {
         let encoder = if self.recordings.iter().all(Option::is_none) {
             "Start recording to identify the encoder".into()
         } else {
-            self.recordings.iter().enumerate().filter_map(|(index, recording)| recording.as_ref()
-                .map(|r| format!("{}: {}", index + 1, r.recorder.diagnostics()))).collect::<Vec<_>>().join("\n")
+            self.recordings
+                .iter()
+                .enumerate()
+                .filter_map(|(index, recording)| {
+                    recording
+                        .as_ref()
+                        .map(|r| format!("{}: {}", index + 1, r.recorder.diagnostics()))
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
         };
         let program_path = {
             let capture = self.program.lock().unwrap();
@@ -993,8 +1316,10 @@ impl eframe::App for App {
                 format!("Window capture via system memory ({error})")
             } else if let Some(target) = &capture.target {
                 let (frames, bytes) = target.readback_stats();
-                let report = format!("{frames} frames submitted for OpenGL readback ({:.1} MiB)",
-                    bytes as f64 / 1_048_576.0);
+                let report = format!(
+                    "{frames} frames submitted for OpenGL readback ({:.1} MiB)",
+                    bytes as f64 / 1_048_576.0
+                );
                 #[cfg(windows)]
                 let report = match target.interop_error() {
                     Some(reason) => format!("{report} | D3D11 interop: {reason}"),
@@ -1010,15 +1335,32 @@ impl eframe::App for App {
                 report
             }
         };
-        let mut readers: Vec<_> = self.media.values().filter_map(|feed| {
-            feed.shared.as_ref()?.video_adapter.lock().ok()?.clone()
-        }).collect();
+        let mut readers: Vec<_> = self
+            .media
+            .values()
+            .filter_map(|feed| feed.shared.as_ref()?.video_adapter.lock().ok()?.clone())
+            .collect();
         readers.sort_unstable();
         readers.dedup();
-        let adapters = if readers.is_empty() { self.graphics_adapter.clone() } else {
-            format!("{} | File reader devices: {}", self.graphics_adapter, readers.join(", "))
+        let adapters = if readers.is_empty() {
+            self.graphics_adapter.clone()
+        } else {
+            format!(
+                "{} | File reader devices: {}",
+                self.graphics_adapter,
+                readers.join(", ")
+            )
         };
-        dialogs(ctx, &mut self.s, &adapters, &encoder, &program_path, &mut self.mixer, &mut self.controls, &mut self.last_autosave);
+        dialogs(
+            ctx,
+            &mut self.s,
+            &adapters,
+            &encoder,
+            &program_path,
+            &mut self.mixer,
+            &mut self.controls,
+            &mut self.last_autosave,
+        );
         self.last_autosave.tick(&mut self.s);
         self.controls.feedback(&self.s);
         self.audio_mixer_windows(ctx);
@@ -1035,7 +1377,10 @@ impl eframe::App for App {
                 ctx.data_mut(|data| data.remove::<u32>(egui::Id::new(("fs-started", slot))));
             }
         }
-        let browser = self.s.input_preview.and_then(|id| self.media.get(&id))
+        let browser = self
+            .s
+            .input_preview
+            .and_then(|id| self.media.get(&id))
             .and_then(|feed| feed.shared.as_deref());
         input_preview_window(ctx, &mut self.s, picture_time, browser);
         self.probe.mark("windows");
@@ -1050,17 +1395,27 @@ impl eframe::App for App {
             ctx.request_repaint_after_secs(wait);
         } else {
             // Repaint at the next project deadline. UI events can still wake egui earlier.
-            let remaining = (self.video_clock.next_deadline() - t - render_started.elapsed().as_secs_f64()).max(0.0) as f32;
+            let remaining =
+                (self.video_clock.next_deadline() - t - render_started.elapsed().as_secs_f64())
+                    .max(0.0) as f32;
             ctx.request_repaint_after_secs(remaining);
         }
     }
 
     fn on_exit(&mut self, gl: Option<&eframe::glow::Context>) {
         self.last_autosave.flush(&mut self.s);
-        for (_, _, sink) in self.stream_outputs.iter().flatten() { sink.stop(); }
-        for (_, sink) in self.ndi_outputs.iter().flatten() { sink.stop(); }
-        for (_, sink) in self.omt_outputs.iter().flatten() { sink.stop(); }
-        for (_, sink) in self.srt_outputs.iter().flatten() { sink.stop(); }
+        for (_, _, sink) in self.stream_outputs.iter().flatten() {
+            sink.stop();
+        }
+        for (_, sink) in self.ndi_outputs.iter().flatten() {
+            sink.stop();
+        }
+        for (_, sink) in self.omt_outputs.iter().flatten() {
+            sink.stop();
+        }
+        for (_, sink) in self.srt_outputs.iter().flatten() {
+            sink.stop();
+        }
         for (_, sink) in self.decklink_outputs.iter().flatten() {
             sink.stop();
         }
@@ -1112,16 +1467,29 @@ mod position_tests {
     fn half_zoom_with_pan_lands_in_the_top_left_quarter() {
         // MatrixPosition: scale by zoom, move by pan × half the size, Pan Y up.
         let r = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(1920.0, 1080.0));
-        let p = Position { zoom: 0.5, pan_x: -0.5, pan_y: 0.5, ..Position::default() };
+        let p = Position {
+            zoom: 0.5,
+            pan_x: -0.5,
+            pan_y: 0.5,
+            ..Position::default()
+        };
         let q = place_rect(r, &p);
-        assert_eq!(q, egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(960.0, 540.0)));
+        assert_eq!(
+            q,
+            egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(960.0, 540.0))
+        );
     }
 
     #[test]
     fn layers_are_cleared_when_their_input_closes() {
         let mut s = Switcher::demo();
         let (a, b) = (s.inputs[1].id, s.inputs[2].id);
-        s.input_mut(a).unwrap().layers[0] = Layer { on: true, input: Some(b), place: Position::default(), ..Layer::default() };
+        s.input_mut(a).unwrap().layers[0] = Layer {
+            on: true,
+            input: Some(b),
+            place: Position::default(),
+            ..Layer::default()
+        };
         s.remove_input(b);
         assert_eq!(s.input(a).unwrap().layers[0], Layer::default());
     }
@@ -1129,9 +1497,19 @@ mod position_tests {
     #[test]
     fn telestrator_strokes_follow_the_web_page() {
         let mut s = Switcher::demo();
-        let id = s.add(Input::new(0, "Tele", Kind::Telestrator { strokes: Vec::new() }));
+        let id = s.add(Input::new(
+            0,
+            "Tele",
+            Kind::Telestrator {
+                strokes: Vec::new(),
+            },
+        ));
         let message = |points: Vec<[f32; 2]>, width: Option<f32>| automation::StrokeMessage {
-            points, colour: Some([1, 2, 3]), width, clear: false, undo: false,
+            points,
+            colour: Some([1, 2, 3]),
+            width,
+            clear: false,
+            undo: false,
         };
         apply_telestroke(&mut s, message(vec![[0.25, 0.5], [1.5, -1.0]], Some(0.01)));
         let strokes = match &s.input(id).unwrap().kind {
@@ -1144,14 +1522,32 @@ mod position_tests {
         assert!((strokes[0].width - 0.01).abs() < 1e-6);
         apply_telestroke(&mut s, message(Vec::new(), Some(9.0)));
         apply_telestroke(&mut s, message(vec![[0.5, 0.5]], Some(9.0)));
-        let Kind::Telestrator { strokes } = &s.input(id).unwrap().kind else { unreachable!() };
+        let Kind::Telestrator { strokes } = &s.input(id).unwrap().kind else {
+            unreachable!()
+        };
         assert_eq!(strokes.len(), 2);
         assert!((strokes[1].width - 0.05).abs() < 1e-6);
-        apply_telestroke(&mut s, automation::StrokeMessage { undo: true, ..Default::default() });
-        let Kind::Telestrator { strokes } = &s.input(id).unwrap().kind else { unreachable!() };
+        apply_telestroke(
+            &mut s,
+            automation::StrokeMessage {
+                undo: true,
+                ..Default::default()
+            },
+        );
+        let Kind::Telestrator { strokes } = &s.input(id).unwrap().kind else {
+            unreachable!()
+        };
         assert_eq!(strokes.len(), 1);
-        apply_telestroke(&mut s, automation::StrokeMessage { clear: true, ..Default::default() });
-        let Kind::Telestrator { strokes } = &s.input(id).unwrap().kind else { unreachable!() };
+        apply_telestroke(
+            &mut s,
+            automation::StrokeMessage {
+                clear: true,
+                ..Default::default()
+            },
+        );
+        let Kind::Telestrator { strokes } = &s.input(id).unwrap().kind else {
+            unreachable!()
+        };
         assert!(strokes.is_empty());
     }
 

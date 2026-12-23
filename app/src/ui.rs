@@ -1,29 +1,51 @@
 //! Shared widgets and the application dialogs.
 use super::*;
 
-pub(crate) fn setting_toggle(ui: &mut egui::Ui, value: &mut bool, label: impl Into<egui::WidgetText>) -> egui::Response {
+pub(crate) fn setting_toggle(
+    ui: &mut egui::Ui,
+    value: &mut bool,
+    label: impl Into<egui::WidgetText>,
+) -> egui::Response {
     let label = label.into();
     let translation = tr(ui, label.text());
-    let label = if translation == label.text() { label } else { translation.to_owned().into() };
-    let mut response = ui.horizontal(|ui| {
-        let (rect, response) = ui.allocate_exact_size(Vec2::new(32.0, 18.0), egui::Sense::click());
-        let text = ui.add(egui::Label::new(label.clone()).sense(egui::Sense::click()));
-        (rect, response.union(text))
-    }).inner;
+    let label = if translation == label.text() {
+        label
+    } else {
+        translation.to_owned().into()
+    };
+    let mut response = ui
+        .horizontal(|ui| {
+            let (rect, response) =
+                ui.allocate_exact_size(Vec2::new(32.0, 18.0), egui::Sense::click());
+            let text = ui.add(egui::Label::new(label.clone()).sense(egui::Sense::click()));
+            (rect, response.union(text))
+        })
+        .inner;
     if response.1.clicked() {
         *value = !*value;
         response.1.mark_changed();
     }
-    response.1.widget_info(|| egui::WidgetInfo::selected(
-        egui::WidgetType::Checkbox, ui.is_enabled(), *value, label.text(),
-    ));
+    response.1.widget_info(|| {
+        egui::WidgetInfo::selected(
+            egui::WidgetType::Checkbox,
+            ui.is_enabled(),
+            *value,
+            label.text(),
+        )
+    });
     let track = response.0;
     let style = ui.style().interact(&response.1);
-    let color = if *value { ui.visuals().selection.bg_fill } else { style.bg_fill };
-    ui.painter().rect(track, 9.0, color, style.bg_stroke, egui::StrokeKind::Inside);
+    let color = if *value {
+        ui.visuals().selection.bg_fill
+    } else {
+        style.bg_fill
+    };
+    ui.painter()
+        .rect(track, 9.0, color, style.bg_stroke, egui::StrokeKind::Inside);
     let progress = ui.ctx().animate_bool(response.1.id, *value);
     let x = egui::lerp(track.left() + 9.0..=track.right() - 9.0, progress);
-    ui.painter().circle_filled(egui::pos2(x, track.center().y), 5.0, style.fg_stroke.color);
+    ui.painter()
+        .circle_filled(egui::pos2(x, track.center().y), 5.0, style.fg_stroke.color);
     response.1
 }
 
@@ -31,17 +53,29 @@ pub(crate) fn setting_toggle(ui: &mut egui::Ui, value: &mut bool, label: impl In
 /// and PlayList.
 pub(crate) fn setup_windows(ctx: &egui::Context, s: &mut Switcher) {
     let folder_line = |ui: &mut egui::Ui, folder: &str| {
-        let full = if folder.trim().is_empty() { media::storage_folder().display().to_string() } else { folder.to_string() };
+        let full = if folder.trim().is_empty() {
+            media::storage_folder().display().to_string()
+        } else {
+            folder.to_string()
+        };
         // Long paths keep their end (the folder name) so the button beside them stays visible.
         let chars: Vec<char> = full.chars().collect();
-        let shown = if chars.len() > 34 { format!("…{}", chars[chars.len() - 33..].iter().collect::<String>()) } else { full.clone() };
-        ui.label(RichText::new(shown).color(TEXT_DIM)).on_hover_text(full);
+        let shown = if chars.len() > 34 {
+            format!("…{}", chars[chars.len() - 33..].iter().collect::<String>())
+        } else {
+            full.clone()
+        };
+        ui.label(RichText::new(shown).color(TEXT_DIM))
+            .on_hover_text(full);
     };
     let mut changed = false;
 
     if s.rec_setup {
         let mut open = true;
-        let max_sz = [ctx.screen_rect().width() - 32.0, ctx.screen_rect().height() - 48.0];
+        let max_sz = [
+            ctx.screen_rect().width() - 32.0,
+            ctx.screen_rect().height() - 48.0,
+        ];
         egui::Window::new(locale::text(ctx, "Recording Setup")).id(egui::Id::new("Recording Setup")).open(&mut open).collapsible(false).resizable(true)
             .constrain(true).max_size(max_sz)
             .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO).default_width(600.0).show(ctx, |ui| {
@@ -161,145 +195,268 @@ pub(crate) fn setup_windows(ctx: &egui::Context, s: &mut Switcher) {
         let mut open = true;
         let sources = src_choices(s, true);
         let screen = ctx.screen_rect();
-        egui::Window::new(locale::text(ctx, "Streaming Settings")).id(egui::Id::new("Streaming Settings")).open(&mut open)
-            .collapsible(false).resizable(true).constrain(true)
+        egui::Window::new(locale::text(ctx, "Streaming Settings"))
+            .id(egui::Id::new("Streaming Settings"))
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(true)
+            .constrain(true)
             .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
             .default_width(620.0)
             .max_size([screen.width() - 32.0, screen.height() - 48.0])
             .show(ctx, |ui| {
-            ui.spacing_mut().item_spacing = Vec2::splat(8.0);
-            ui.horizontal(|ui| {
-                for slot in 0..stream::COUNT {
-                    ui.selectable_value(&mut s.stream_slot, slot, format!("Stream {}", slot + 1));
-                }
-            });
-            let index = s.stream_slot;
-            let active = &mut s.stream_active[index];
-            let destination = &mut s.cfg.streams[index];
-            let mut open_vertical_editor = false;
-            ui.add_enabled_ui(!*active, |ui| egui::Grid::new("stream-setup").num_columns(2).spacing([8.0, 8.0]).show(ui, |ui| {
-                ui.label(tr(ui, "Destination"));
-                let cur = (destination.provider as usize).min(STREAM_DESTS.len() - 1);
-                egui::ComboBox::from_id_salt("stream-dest").width(240.0).selected_text(STREAM_DESTS[cur].0).show_ui(ui, |ui| {
-                    for (k, (name, url)) in STREAM_DESTS.iter().enumerate() {
-                        if ui.selectable_label(k == cur, *name).clicked() {
-                            destination.provider = k as u8;
-                            if !url.is_empty() { destination.url = url.to_string(); }
-                        }
+                ui.spacing_mut().item_spacing = Vec2::splat(8.0);
+                ui.horizontal(|ui| {
+                    for slot in 0..stream::COUNT {
+                        ui.selectable_value(
+                            &mut s.stream_slot,
+                            slot,
+                            format!("Stream {}", slot + 1),
+                        );
                     }
                 });
-                ui.end_row();
-                ui.label("URL");
-                ui.add(egui::TextEdit::singleline(&mut destination.url).password(destination.provider == 4).desired_width(320.0));
-                ui.end_row();
-                ui.label(tr(ui, "Stream Name or Key"));
-                ui.add_enabled(!destination.is_srt() && destination.provider != 4,
-                    egui::TextEdit::singleline(&mut destination.key).password(true).desired_width(320.0));
-                ui.end_row();
-                ui.label(tr(ui, "Resolution"));
-                let q = usize::from(destination.quality).min(stream::QUALITIES.len() - 1);
-                let [rw, rh] = destination.target_resolution();
-                egui::ComboBox::from_id_salt("stream-q").width(240.0)
-                    .selected_text(format!("{} · {rw}×{rh}", stream::QUALITIES[q].0))
-                    .show_ui(ui, |ui| {
-                        for (k, (label, [w, h], mbps)) in stream::QUALITIES.iter().enumerate() {
-                            let (dw, dh) = if destination.vertical { (h, w) } else { (w, h) };
-                            ui.selectable_value(&mut destination.quality, k as u8, format!("{label} · {dw}×{dh} · {mbps} Mbps"));
-                        }
-                    });
-                ui.end_row();
-                ui.label(tr(ui, "Orientation"));
-                ui.horizontal(|ui| {
-                    ui.selectable_value(&mut destination.vertical, false, tr(ui, "Landscape (16:9)"));
-                    ui.selectable_value(&mut destination.vertical, true, tr(ui, "Portrait (9:16)"));
-                });
-                ui.end_row();
-                if destination.vertical {
-                    ui.label(tr(ui, "Vertical Mode"));
-                    ui.horizontal(|ui| {
-                        ui.selectable_value(&mut destination.custom_vertical, false, tr(ui, "Auto Crop/Fit"));
-                        ui.selectable_value(&mut destination.custom_vertical, true, tr(ui, "Custom Vertical Layout"));
-                        if destination.custom_vertical && ui.button(tr(ui, "Edit Vertical Layout…")).clicked() {
-                            open_vertical_editor = true;
-                        }
-                    });
-                    ui.end_row();
-                    if !destination.custom_vertical {
-                        ui.label(tr(ui, "Framing"));
-                        ui.horizontal(|ui| {
-                            ui.selectable_value(&mut destination.vertical_fit, 0, tr(ui, "Fill (Crop 9:16)"));
-                            ui.selectable_value(&mut destination.vertical_fit, 1, tr(ui, "Fit (Letterbox)"));
-                        });
-                        ui.end_row();
-                        if destination.vertical_fit == 0 {
-                            ui.label(tr(ui, "Crop Position"));
+                let index = s.stream_slot;
+                let active = &mut s.stream_active[index];
+                let destination = &mut s.cfg.streams[index];
+                let mut open_vertical_editor = false;
+                ui.add_enabled_ui(!*active, |ui| {
+                    egui::Grid::new("stream-setup")
+                        .num_columns(2)
+                        .spacing([8.0, 8.0])
+                        .show(ui, |ui| {
+                            ui.label(tr(ui, "Destination"));
+                            let cur = (destination.provider as usize).min(STREAM_DESTS.len() - 1);
+                            egui::ComboBox::from_id_salt("stream-dest")
+                                .width(240.0)
+                                .selected_text(STREAM_DESTS[cur].0)
+                                .show_ui(ui, |ui| {
+                                    for (k, (name, url)) in STREAM_DESTS.iter().enumerate() {
+                                        if ui.selectable_label(k == cur, *name).clicked() {
+                                            destination.provider = k as u8;
+                                            if !url.is_empty() {
+                                                destination.url = url.to_string();
+                                            }
+                                        }
+                                    }
+                                });
+                            ui.end_row();
+                            ui.label("URL");
+                            ui.add(
+                                egui::TextEdit::singleline(&mut destination.url)
+                                    .password(destination.provider == 4)
+                                    .desired_width(320.0),
+                            );
+                            ui.end_row();
+                            ui.label(tr(ui, "Stream Name or Key"));
+                            ui.add_enabled(
+                                !destination.is_srt() && destination.provider != 4,
+                                egui::TextEdit::singleline(&mut destination.key)
+                                    .password(true)
+                                    .desired_width(320.0),
+                            );
+                            ui.end_row();
+                            ui.label(tr(ui, "Resolution"));
+                            let q =
+                                usize::from(destination.quality).min(stream::QUALITIES.len() - 1);
+                            let [rw, rh] = destination.target_resolution();
+                            egui::ComboBox::from_id_salt("stream-q")
+                                .width(240.0)
+                                .selected_text(format!("{} · {rw}×{rh}", stream::QUALITIES[q].0))
+                                .show_ui(ui, |ui| {
+                                    for (k, (label, [w, h], mbps)) in
+                                        stream::QUALITIES.iter().enumerate()
+                                    {
+                                        let (dw, dh) =
+                                            if destination.vertical { (h, w) } else { (w, h) };
+                                        ui.selectable_value(
+                                            &mut destination.quality,
+                                            k as u8,
+                                            format!("{label} · {dw}×{dh} · {mbps} Mbps"),
+                                        );
+                                    }
+                                });
+                            ui.end_row();
+                            ui.label(tr(ui, "Orientation"));
                             ui.horizontal(|ui| {
-                                ui.add(egui::Slider::new(&mut destination.crop_x, -100..=100).suffix("%"));
-                                if ui.small_button(tr(ui, "Center")).clicked() {
-                                    destination.crop_x = 0;
+                                ui.selectable_value(
+                                    &mut destination.vertical,
+                                    false,
+                                    tr(ui, "Landscape (16:9)"),
+                                );
+                                ui.selectable_value(
+                                    &mut destination.vertical,
+                                    true,
+                                    tr(ui, "Portrait (9:16)"),
+                                );
+                            });
+                            ui.end_row();
+                            if destination.vertical {
+                                ui.label(tr(ui, "Vertical Mode"));
+                                ui.horizontal(|ui| {
+                                    ui.selectable_value(
+                                        &mut destination.custom_vertical,
+                                        false,
+                                        tr(ui, "Auto Crop/Fit"),
+                                    );
+                                    ui.selectable_value(
+                                        &mut destination.custom_vertical,
+                                        true,
+                                        tr(ui, "Custom Vertical Layout"),
+                                    );
+                                    if destination.custom_vertical
+                                        && ui.button(tr(ui, "Edit Vertical Layout…")).clicked()
+                                    {
+                                        open_vertical_editor = true;
+                                    }
+                                });
+                                ui.end_row();
+                                if !destination.custom_vertical {
+                                    ui.label(tr(ui, "Framing"));
+                                    ui.horizontal(|ui| {
+                                        ui.selectable_value(
+                                            &mut destination.vertical_fit,
+                                            0,
+                                            tr(ui, "Fill (Crop 9:16)"),
+                                        );
+                                        ui.selectable_value(
+                                            &mut destination.vertical_fit,
+                                            1,
+                                            tr(ui, "Fit (Letterbox)"),
+                                        );
+                                    });
+                                    ui.end_row();
+                                    if destination.vertical_fit == 0 {
+                                        ui.label(tr(ui, "Crop Position"));
+                                        ui.horizontal(|ui| {
+                                            ui.add(
+                                                egui::Slider::new(
+                                                    &mut destination.crop_x,
+                                                    -100..=100,
+                                                )
+                                                .suffix("%"),
+                                            );
+                                            if ui.small_button(tr(ui, "Center")).clicked() {
+                                                destination.crop_x = 0;
+                                            }
+                                        });
+                                        ui.end_row();
+                                    }
+                                }
+                            }
+                            ui.label(tr(ui, "Video bitrate"));
+                            ui.horizontal(|ui| {
+                                let mut bitrate =
+                                    destination.bitrate.unwrap_or(stream::QUALITIES[q].2);
+                                if ui
+                                    .add(
+                                        egui::DragValue::new(&mut bitrate)
+                                            .range(1..=100)
+                                            .suffix(" Mbps"),
+                                    )
+                                    .changed()
+                                {
+                                    destination.bitrate = Some(bitrate);
+                                }
+                                if ui.small_button(tr(ui, "Preset")).clicked() {
+                                    destination.bitrate = None;
                                 }
                             });
                             ui.end_row();
-                        }
-                    }
+                            ui.label(tr(ui, "Video codec"));
+                            ui.horizontal(|ui| {
+                                ui.selectable_value(&mut destination.hevc, false, "H.264");
+                                ui.selectable_value(&mut destination.hevc, true, "H.265 (HEVC)");
+                            });
+                            ui.end_row();
+                            ui.label(tr(ui, "Source"));
+                            let label = destination
+                                .direct
+                                .and_then(|id| sources.iter().find(|(source, _)| *source == id))
+                                .map(|(_, name)| name.clone())
+                                .unwrap_or_else(|| format!("Output {}", destination.source + 1));
+                            egui::ComboBox::from_id_salt("stream-source")
+                                .selected_text(label)
+                                .show_ui(ui, |ui| {
+                                    for channel in 0..OUTPUT_COUNT {
+                                        if ui
+                                            .selectable_label(
+                                                destination.direct.is_none()
+                                                    && destination.source == channel,
+                                                format!("Output {}", channel + 1),
+                                            )
+                                            .clicked()
+                                        {
+                                            destination.direct = None;
+                                            destination.source = channel;
+                                        }
+                                    }
+                                    ui.separator();
+                                    for (source, name) in &sources {
+                                        ui.selectable_value(
+                                            &mut destination.direct,
+                                            Some(*source),
+                                            name,
+                                        );
+                                    }
+                                });
+                            ui.end_row();
+                            ui.label(tr(ui, "Audio source"));
+                            egui::ComboBox::from_id_salt("stream-audio-source")
+                                .selected_text(tr(
+                                    ui,
+                                    if destination.source_audio {
+                                        "Selected video source"
+                                    } else {
+                                        "Master mix"
+                                    },
+                                ))
+                                .show_ui(ui, |ui| {
+                                    ui.selectable_value(
+                                        &mut destination.source_audio,
+                                        false,
+                                        tr(ui, "Master mix"),
+                                    );
+                                    ui.selectable_value(
+                                        &mut destination.source_audio,
+                                        true,
+                                        tr(ui, "Selected video source"),
+                                    );
+                                });
+                            ui.end_row();
+                            ui.label(tr(ui, "Encoder"));
+                            setting_toggle(
+                                ui,
+                                &mut destination.hardware,
+                                stream::HARDWARE_ENCODER_LABEL,
+                            );
+                            ui.end_row();
+                        })
+                });
+                if open_vertical_editor {
+                    s.vertical_editor_open = true;
                 }
-                ui.label(tr(ui, "Video bitrate"));
+                ui.label(
+                    RichText::new("FFmpeg · RTMP/RTMPS · stereo AAC")
+                        .size(11.0)
+                        .color(TEXT_DIM),
+                );
+                ui.label(&s.stream_status[index]);
+                stream_log(ui, &s.stream_logs[index]);
                 ui.horizontal(|ui| {
-                    let mut bitrate = destination.bitrate.unwrap_or(stream::QUALITIES[q].2);
-                    if ui.add(egui::DragValue::new(&mut bitrate).range(1..=100).suffix(" Mbps")).changed() {
-                        destination.bitrate = Some(bitrate);
+                    if ui
+                        .add_enabled(
+                            *active || !destination.url.trim().is_empty(),
+                            egui::Button::new(tr(ui, if *active { "Stop" } else { "Start" })),
+                        )
+                        .clicked()
+                    {
+                        *active = !*active;
                     }
-                    if ui.small_button(tr(ui, "Preset")).clicked() { destination.bitrate = None; }
-                });
-                ui.end_row();
-                ui.label(tr(ui, "Video codec"));
-                ui.horizontal(|ui| {
-                    ui.selectable_value(&mut destination.hevc, false, "H.264");
-                    ui.selectable_value(&mut destination.hevc, true, "H.265 (HEVC)");
-                });
-                ui.end_row();
-                ui.label(tr(ui, "Source"));
-                let label = destination.direct.and_then(|id| sources.iter().find(|(source, _)| *source == id))
-                    .map(|(_, name)| name.clone()).unwrap_or_else(|| format!("Output {}", destination.source + 1));
-                egui::ComboBox::from_id_salt("stream-source").selected_text(label).show_ui(ui, |ui| {
-                    for channel in 0..OUTPUT_COUNT {
-                        if ui.selectable_label(destination.direct.is_none() && destination.source == channel, format!("Output {}", channel + 1)).clicked() {
-                            destination.direct = None;
-                            destination.source = channel;
-                        }
-                    }
-                    ui.separator();
-                    for (source, name) in &sources {
-                        ui.selectable_value(&mut destination.direct, Some(*source), name);
+                    if ui.button(tr(ui, "Save and Close")).clicked() {
+                        s.stream_setup = false;
                     }
                 });
-                ui.end_row();
-                ui.label(tr(ui, "Audio source"));
-                egui::ComboBox::from_id_salt("stream-audio-source")
-                    .selected_text(tr(ui, if destination.source_audio { "Selected video source" } else { "Master mix" }))
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut destination.source_audio, false, tr(ui, "Master mix"));
-                        ui.selectable_value(&mut destination.source_audio, true, tr(ui, "Selected video source"));
-                    });
-                ui.end_row();
-                ui.label(tr(ui, "Encoder"));
-                setting_toggle(ui, &mut destination.hardware, stream::HARDWARE_ENCODER_LABEL);
-                ui.end_row();
-            }));
-            if open_vertical_editor {
-                s.vertical_editor_open = true;
-            }
-            ui.label(RichText::new("FFmpeg · RTMP/RTMPS · stereo AAC").size(11.0).color(TEXT_DIM));
-            ui.label(&s.stream_status[index]);
-            stream_log(ui, &s.stream_logs[index]);
-            ui.horizontal(|ui| {
-                if ui.add_enabled(*active || !destination.url.trim().is_empty(),
-                    egui::Button::new(tr(ui, if *active { "Stop" } else { "Start" }))).clicked() {
-                    *active = !*active;
-                }
-                if ui.button(tr(ui, "Save and Close")).clicked() { s.stream_setup = false; }
             });
-        });
         if !open {
             s.stream_setup = false;
         }
@@ -315,7 +472,10 @@ pub(crate) fn setup_windows(ctx: &egui::Context, s: &mut Switcher) {
     if s.mc_setup {
         let mut open = true;
         let t = ctx.input(|i| i.time);
-        let max_sz = [ctx.screen_rect().width() - 32.0, ctx.screen_rect().height() - 48.0];
+        let max_sz = [
+            ctx.screen_rect().width() - 32.0,
+            ctx.screen_rect().height() - 48.0,
+        ];
         egui::Window::new("MultiCorder").open(&mut open).collapsible(false).resizable(true)
             .constrain(true).max_size(max_sz)
             .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO).default_width(640.0).show(ctx, |ui| {
@@ -421,7 +581,10 @@ pub(crate) fn setup_windows(ctx: &egui::Context, s: &mut Switcher) {
     if s.playlist_setup {
         let mut open = true;
         let t = ctx.input(|i| i.time);
-        let max_sz = [ctx.screen_rect().width() - 32.0, ctx.screen_rect().height() - 48.0];
+        let max_sz = [
+            ctx.screen_rect().width() - 32.0,
+            ctx.screen_rect().height() - 48.0,
+        ];
         egui::Window::new(locale::text(ctx, "PlayList")).id(egui::Id::new("PlayList")).open(&mut open)
             .collapsible(false).resizable(true).constrain(true).max_size(max_sz)
             .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO).default_width(520.0).show(ctx, |ui| {
@@ -491,21 +654,42 @@ fn alert_toast(ctx: &egui::Context, s: &mut Switcher) {
                 .show(ui, |ui| {
                     ui.set_max_width(max_w);
                     ui.horizontal_top(|ui| {
-                        ui.label(RichText::new("⚠").strong().size(16.0).color(Color32::from_rgb(0xf8, 0x71, 0x71)));
+                        ui.label(
+                            RichText::new("⚠")
+                                .strong()
+                                .size(16.0)
+                                .color(Color32::from_rgb(0xf8, 0x71, 0x71)),
+                        );
                         ui.vertical(|ui| {
                             ui.set_max_width((max_w - 64.0).max(160.0));
-                            ui.label(RichText::new(tr(ui, "Action Needed")).strong().size(12.0).color(Color32::from_rgb(0xf8, 0x71, 0x71)));
-                            ui.add(egui::Label::new(RichText::new(&msg).size(12.0).color(vis.text_color())).wrap());
+                            ui.label(
+                                RichText::new(tr(ui, "Action Needed"))
+                                    .strong()
+                                    .size(12.0)
+                                    .color(Color32::from_rgb(0xf8, 0x71, 0x71)),
+                            );
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(&msg).size(12.0).color(vis.text_color()),
+                                )
+                                .wrap(),
+                            );
                         });
-                        if ui.add(
-                            egui::Button::new(RichText::new("×").strong().size(14.0).color(vis.weak_text_color()))
+                        if ui
+                            .add(
+                                egui::Button::new(
+                                    RichText::new("×")
+                                        .strong()
+                                        .size(14.0)
+                                        .color(vis.weak_text_color()),
+                                )
                                 .fill(Color32::TRANSPARENT)
                                 .stroke(Stroke::NONE)
                                 .min_size(Vec2::splat(22.0)),
-                        )
-                        .on_hover_cursor(egui::CursorIcon::PointingHand)
-                        .on_hover_text(tr(ui, "Dismiss"))
-                        .clicked()
+                            )
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .on_hover_text(tr(ui, "Dismiss"))
+                            .clicked()
                         {
                             dismiss = true;
                         }
@@ -520,29 +704,37 @@ fn alert_toast(ctx: &egui::Context, s: &mut Switcher) {
 /// The New button's two windows: "save changes?" (frmCloseConfirm without closing: Save,
 /// Discard changes, Cancel) and "New Preset" (frmNewPreset: Resolution and Frame Rate set to the
 /// current format — frmNewPreset::d @0x259698 — then OK / Cancel).
-pub(crate) fn new_preset_windows(ctx: &egui::Context, s: &mut Switcher, last_autosave: &mut LastAutosave) {
+pub(crate) fn new_preset_windows(
+    ctx: &egui::Context,
+    s: &mut Switcher,
+    last_autosave: &mut LastAutosave,
+) {
     match s.new_step {
         NewStep::Idle | NewStep::WaitingForSave => {}
         NewStep::SaveChanges => {
             let mut next = None;
-            egui::Window::new("LiveMix").collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO).show(ctx, |ui| {
-                ui.add_space(4.0);
-                // sr::c passes the preset's name ("Untitled" when never saved) to the question.
-                ui.label(RichText::new(s.preset_name.clone()).strong());
-                ui.label(tr(ui, "Do you wish to save changes to the current preset?"));
-                ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    if ui.button("  Save  ").clicked() {
-                        next = Some(1);
-                    }
-                    if ui.button("Discard changes").clicked() {
-                        next = Some(2);
-                    }
-                    if ui.button(tr(ui, "Cancel")).clicked() {
-                        next = Some(0);
-                    }
+            egui::Window::new("LiveMix")
+                .collapsible(false)
+                .resizable(false)
+                .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+                .show(ctx, |ui| {
+                    ui.add_space(4.0);
+                    // sr::c passes the preset's name ("Untitled" when never saved) to the question.
+                    ui.label(RichText::new(s.preset_name.clone()).strong());
+                    ui.label(tr(ui, "Do you wish to save changes to the current preset?"));
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        if ui.button("  Save  ").clicked() {
+                            next = Some(1);
+                        }
+                        if ui.button("Discard changes").clicked() {
+                            next = Some(2);
+                        }
+                        if ui.button(tr(ui, "Cancel")).clicked() {
+                            next = Some(0);
+                        }
+                    });
                 });
-            });
             match next {
                 Some(1) => {
                     // Go on only when the preset was saved (sr::c → sr::zw).
@@ -562,46 +754,71 @@ pub(crate) fn new_preset_windows(ctx: &egui::Context, s: &mut Switcher, last_aut
         NewStep::Format => {
             let mut ok = false;
             let mut cancel = false;
-            egui::Window::new(locale::text(ctx, "New Preset")).id(egui::Id::new("New Preset")).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO).show(ctx, |ui| {
-                ui.add_space(4.0);
-                ui.label(tr(ui, "Create a new blank preset with the following video format"));
-                ui.add_space(8.0);
-                let (size, rate, il) = s.new_format;
-                egui::Grid::new("new-preset").num_columns(2).spacing([12.0, 8.0]).show(ui, |ui| {
-                    ui.label(tr(ui, "Resolution"));
-                    let (w, h) = OUTPUT_SIZES[(size as usize).min(OUTPUT_SIZES.len() - 1)];
-                    egui::ComboBox::from_id_salt("np-res").width(160.0).selected_text(format!("{w} x {h}")).show_ui(ui, |ui| {
-                        // The original's New Preset sizes (ss::e @0x1c9128).
-                        for k in NEW_PRESET_SIZES {
-                            let (w, h) = OUTPUT_SIZES[k as usize];
-                            if ui.selectable_label(k == size, format!("{w} x {h}")).clicked() {
-                                s.new_format.0 = k;
-                            }
+            egui::Window::new(locale::text(ctx, "New Preset"))
+                .id(egui::Id::new("New Preset"))
+                .collapsible(false)
+                .resizable(false)
+                .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+                .show(ctx, |ui| {
+                    ui.add_space(4.0);
+                    ui.label(tr(
+                        ui,
+                        "Create a new blank preset with the following video format",
+                    ));
+                    ui.add_space(8.0);
+                    let (size, rate, il) = s.new_format;
+                    egui::Grid::new("new-preset")
+                        .num_columns(2)
+                        .spacing([12.0, 8.0])
+                        .show(ui, |ui| {
+                            ui.label(tr(ui, "Resolution"));
+                            let (w, h) = OUTPUT_SIZES[(size as usize).min(OUTPUT_SIZES.len() - 1)];
+                            egui::ComboBox::from_id_salt("np-res")
+                                .width(160.0)
+                                .selected_text(format!("{w} x {h}"))
+                                .show_ui(ui, |ui| {
+                                    // The original's New Preset sizes (ss::e @0x1c9128).
+                                    for k in NEW_PRESET_SIZES {
+                                        let (w, h) = OUTPUT_SIZES[k as usize];
+                                        if ui
+                                            .selectable_label(k == size, format!("{w} x {h}"))
+                                            .clicked()
+                                        {
+                                            s.new_format.0 = k;
+                                        }
+                                    }
+                                });
+                            ui.end_row();
+                            ui.label(tr(ui, "Frame Rate"));
+                            let cur = NEW_PRESET_RATES
+                                .iter()
+                                .find(|r| r.1 == rate && r.2 == il)
+                                .map(|r| r.0)
+                                .unwrap_or("59.94i");
+                            egui::ComboBox::from_id_salt("np-rate")
+                                .width(160.0)
+                                .selected_text(cur)
+                                .show_ui(ui, |ui| {
+                                    for (name, r, i) in NEW_PRESET_RATES {
+                                        if ui.selectable_label(r == rate && i == il, name).clicked()
+                                        {
+                                            s.new_format.1 = r;
+                                            s.new_format.2 = i;
+                                        }
+                                    }
+                                });
+                            ui.end_row();
+                        });
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        if ui.button("   OK   ").clicked() {
+                            ok = true;
+                        }
+                        if ui.button(tr(ui, "Cancel")).clicked() {
+                            cancel = true;
                         }
                     });
-                    ui.end_row();
-                    ui.label(tr(ui, "Frame Rate"));
-                    let cur = NEW_PRESET_RATES.iter().find(|r| r.1 == rate && r.2 == il).map(|r| r.0).unwrap_or("59.94i");
-                    egui::ComboBox::from_id_salt("np-rate").width(160.0).selected_text(cur).show_ui(ui, |ui| {
-                        for (name, r, i) in NEW_PRESET_RATES {
-                            if ui.selectable_label(r == rate && i == il, name).clicked() {
-                                s.new_format.1 = r;
-                                s.new_format.2 = i;
-                            }
-                        }
-                    });
-                    ui.end_row();
                 });
-                ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    if ui.button("   OK   ").clicked() {
-                        ok = true;
-                    }
-                    if ui.button(tr(ui, "Cancel")).clicked() {
-                        cancel = true;
-                    }
-                });
-            });
             if ok {
                 let (size, rate, il) = s.new_format;
                 s.new_step = NewStep::Idle;
@@ -616,43 +833,86 @@ pub(crate) fn new_preset_windows(ctx: &egui::Context, s: &mut Switcher, last_aut
 
 /// The fields of a video call and the links to give out. `new_room` offers a button for a fresh
 /// room, which only makes sense before the call is added.
-pub(crate) fn video_call_fields(ui: &mut egui::Ui, call: &mut video_call::Call, new_room: bool, input: Option<u32>) -> bool {
+pub(crate) fn video_call_fields(
+    ui: &mut egui::Ui,
+    call: &mut video_call::Call,
+    new_room: bool,
+    input: Option<u32>,
+) -> bool {
     let mut changed = false;
     ui.label(RichText::new("Guests join through VDO.Ninja, a free WebRTC service. Share the guest link; their picture and sound appear in this input. The call goes through the internet and the service's servers.")
         .size(11.0).color(TEXT_DIM));
-    egui::Grid::new("video-call-fields").num_columns(2).spacing([8.0, 4.0]).show(ui, |ui| {
-        ui.label("Room");
-        ui.horizontal(|ui| {
-            changed |= ui.add(egui::TextEdit::singleline(&mut call.room).desired_width(200.0)).lost_focus();
-            if new_room && ui.button("New room").clicked() { call.new_room(); }
+    egui::Grid::new("video-call-fields")
+        .num_columns(2)
+        .spacing([8.0, 4.0])
+        .show(ui, |ui| {
+            ui.label("Room");
+            ui.horizontal(|ui| {
+                changed |= ui
+                    .add(egui::TextEdit::singleline(&mut call.room).desired_width(200.0))
+                    .lost_focus();
+                if new_room && ui.button("New room").clicked() {
+                    call.new_room();
+                }
+            });
+            ui.end_row();
+            ui.label("Password");
+            changed |= ui
+                .add(
+                    egui::TextEdit::singleline(&mut call.password)
+                        .desired_width(200.0)
+                        .hint_text("Optional: letters and digits"),
+                )
+                .lost_focus();
+            ui.end_row();
+            ui.label("Show");
+            ui.horizontal(|ui| {
+                let mut all = call.guest.is_empty();
+                if ui.selectable_label(all, "All guests").clicked() {
+                    all = true;
+                    call.guest.clear();
+                    changed = true;
+                }
+                if ui.selectable_label(!all, "One guest").clicked() && call.guest.is_empty() {
+                    call.guest = "guest1".into();
+                    changed = true;
+                }
+                if !call.guest.is_empty() {
+                    changed |= ui
+                        .add(
+                            egui::TextEdit::singleline(&mut call.guest)
+                                .desired_width(110.0)
+                                .hint_text("Stream ID"),
+                        )
+                        .lost_focus();
+                }
+            });
+            ui.end_row();
+            ui.label("Server");
+            changed |= ui
+                .add(egui::TextEdit::singleline(&mut call.domain).desired_width(200.0))
+                .lost_focus();
+            ui.end_row();
         });
-        ui.end_row();
-        ui.label("Password");
-        changed |= ui.add(egui::TextEdit::singleline(&mut call.password).desired_width(200.0)
-            .hint_text("Optional: letters and digits")).lost_focus();
-        ui.end_row();
-        ui.label("Show");
-        ui.horizontal(|ui| {
-            let mut all = call.guest.is_empty();
-            if ui.selectable_label(all, "All guests").clicked() { all = true; call.guest.clear(); changed = true; }
-            if ui.selectable_label(!all, "One guest").clicked() && call.guest.is_empty() { call.guest = "guest1".into(); changed = true; }
-            if !call.guest.is_empty() {
-                changed |= ui.add(egui::TextEdit::singleline(&mut call.guest).desired_width(110.0).hint_text("Stream ID")).lost_focus();
-            }
-        });
-        ui.end_row();
-        ui.label("Server");
-        changed |= ui.add(egui::TextEdit::singleline(&mut call.domain).desired_width(200.0)).lost_focus();
-        ui.end_row();
-    });
     match call.validate() {
-        Err(error) => { ui.label(RichText::new(error).size(11.0).color(Color32::from_rgb(0xff, 0x80, 0x60))); }
+        Err(error) => {
+            ui.label(
+                RichText::new(error)
+                    .size(11.0)
+                    .color(Color32::from_rgb(0xff, 0x80, 0x60)),
+            );
+        }
         Ok(()) => {
-            for (label, link) in [("Guest link", call.guest_link()), ("Director link", call.director_link())] {
+            for (label, link) in [
+                ("Guest link", call.guest_link()),
+                ("Director link", call.director_link()),
+            ] {
                 ui.horizontal(|ui| {
                     ui.label(label);
                     ui.label(RichText::new(&link).size(11.0).color(TEXT_DIM));
-                    if ui.small_button("Copy").clicked() { ui.ctx().copy_text(link.clone()); }
+                    if ui.small_button("Copy").clicked() {
+                        ui.ctx().copy_text(link.clone());
+                    }
                 });
             }
             ui.label(RichText::new("Open the director link in a browser to see who is in the room and to control them.").size(10.0).color(TEXT_DIM));
@@ -665,29 +925,68 @@ pub(crate) fn video_call_fields(ui: &mut egui::Ui, call: &mut video_call::Call, 
     }
     if let (true, Some(input)) = (call.control, input) {
         match video_call::state(input) {
-            None => { ui.label(RichText::new("Starting…").size(11.0).color(TEXT_DIM)); }
+            None => {
+                ui.label(RichText::new("Starting…").size(11.0).color(TEXT_DIM));
+            }
             Some(state) => {
                 if !state.status.is_empty() {
-                    ui.label(RichText::new(&state.status).size(11.0).color(if state.connected { TEXT_DIM } else { Color32::from_rgb(0xff, 0xc0, 0x60) }));
+                    ui.label(
+                        RichText::new(&state.status)
+                            .size(11.0)
+                            .color(if state.connected {
+                                TEXT_DIM
+                            } else {
+                                Color32::from_rgb(0xff, 0xc0, 0x60)
+                            }),
+                    );
                 } else if state.guests.is_empty() {
-                    ui.label(RichText::new("No guests in the room yet.").size(11.0).color(TEXT_DIM));
+                    ui.label(
+                        RichText::new("No guests in the room yet.")
+                            .size(11.0)
+                            .color(TEXT_DIM),
+                    );
                 }
                 for guest in &state.guests {
                     ui.horizontal(|ui| {
-                        let name = if guest.label.is_empty() { guest.id.clone() } else { format!("{} ({})", guest.label, guest.id) };
+                        let name = if guest.label.is_empty() {
+                            guest.id.clone()
+                        } else {
+                            format!("{} ({})", guest.label, guest.id)
+                        };
                         ui.label(format!("{} · {name}", guest.slot));
                         let shown = call.guest == guest.id;
-                        if ui.selectable_label(shown, if shown { "Showing" } else { "Show only" })
-                            .on_hover_text(if shown { "Click to show every guest again" } else { "Show only this guest in the input" })
+                        if ui
+                            .selectable_label(shown, if shown { "Showing" } else { "Show only" })
+                            .on_hover_text(if shown {
+                                "Click to show every guest again"
+                            } else {
+                                "Show only this guest in the input"
+                            })
                             .clicked()
                         {
-                            call.guest = if shown { String::new() } else { guest.id.clone() };
+                            call.guest = if shown {
+                                String::new()
+                            } else {
+                                guest.id.clone()
+                            };
                             changed = true;
                         }
-                        if ui.button("Mic").on_hover_text("Switches this guest's microphone on or off in the room").clicked() {
-                            video_call::send(input, video_call::Command::ToggleMic(guest.slot.clone()));
+                        if ui
+                            .button("Mic")
+                            .on_hover_text("Switches this guest's microphone on or off in the room")
+                            .clicked()
+                        {
+                            video_call::send(
+                                input,
+                                video_call::Command::ToggleMic(guest.slot.clone()),
+                            );
                         }
-                        if ui.button("Hang up").clicked() { video_call::send(input, video_call::Command::Hangup(guest.slot.clone())); }
+                        if ui.button("Hang up").clicked() {
+                            video_call::send(
+                                input,
+                                video_call::Command::Hangup(guest.slot.clone()),
+                            );
+                        }
                     });
                 }
             }
@@ -696,48 +995,79 @@ pub(crate) fn video_call_fields(ui: &mut egui::Ui, call: &mut video_call::Call, 
     changed
 }
 
-pub(crate) fn dialogs(ctx: &egui::Context, s: &mut Switcher, graphics_adapter: &str, encoder: &str, program_path: &str, mixer: &mut MixerControls, controls: &mut controls::Controls, last_autosave: &mut LastAutosave) {
+pub(crate) fn dialogs(
+    ctx: &egui::Context,
+    s: &mut Switcher,
+    graphics_adapter: &str,
+    encoder: &str,
+    program_path: &str,
+    mixer: &mut MixerControls,
+    controls: &mut controls::Controls,
+    last_autosave: &mut LastAutosave,
+) {
     let t = ctx.input(|input| input.time);
     replay_windows(ctx, s, t);
     cammatch::window(ctx, s);
     if let Some(report) = &s.import_report {
         let mut open = true;
         let mut close = false;
-        egui::Window::new(locale::text(ctx, "Project Import Report")).id(egui::Id::new("Project Import Report")).open(&mut open).default_width(560.0).show(ctx, |ui| {
-            ui.label(report.path.display().to_string());
-            ui.label(format!("{} input slots · {} unsupported types · {} missing asset references",
-                report.inputs, report.unsupported.len(), report.missing.len()));
-            egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
-                if !report.unsupported.is_empty() {
-                    ui.heading("Unsupported inputs replaced by blanks");
-                    for input in &report.unsupported { ui.label(input); }
-                }
-                if !report.missing.is_empty() {
-                    ui.heading("Missing assets");
-                    for (input, asset) in &report.missing {
-                        ui.label(RichText::new(input).strong());
-                        ui.label(asset);
-                    }
-                }
+        egui::Window::new(locale::text(ctx, "Project Import Report"))
+            .id(egui::Id::new("Project Import Report"))
+            .open(&mut open)
+            .default_width(560.0)
+            .show(ctx, |ui| {
+                ui.label(report.path.display().to_string());
+                ui.label(format!(
+                    "{} input slots · {} unsupported types · {} missing asset references",
+                    report.inputs,
+                    report.unsupported.len(),
+                    report.missing.len()
+                ));
+                egui::ScrollArea::vertical()
+                    .max_height(360.0)
+                    .show(ui, |ui| {
+                        if !report.unsupported.is_empty() {
+                            ui.heading("Unsupported inputs replaced by blanks");
+                            for input in &report.unsupported {
+                                ui.label(input);
+                            }
+                        }
+                        if !report.missing.is_empty() {
+                            ui.heading("Missing assets");
+                            for (input, asset) in &report.missing {
+                                ui.label(RichText::new(input).strong());
+                                ui.label(asset);
+                            }
+                        }
+                    });
+                close = ui.button(tr(ui, "Done")).clicked();
             });
-            close = ui.button(tr(ui, "Done")).clicked();
-        });
-        if !open || close { s.import_report = None; }
+        if !open || close {
+            s.import_report = None;
+        }
     }
     srt_output_dialog(ctx, s);
     new_preset_windows(ctx, s, last_autosave);
     setup_windows(ctx, s);
     // RecordingConfirm (config default True): "Stop Recording?" Yes / No (ConfirmRecording @0x250d10).
     if let Some(kind) = s.confirm_stop {
-        egui::Window::new(locale::text(ctx, "Confirm")).id(egui::Id::new("Confirm"))
+        egui::Window::new(locale::text(ctx, "Confirm"))
+            .id(egui::Id::new("Confirm"))
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
             .show(ctx, |ui| {
-                ui.label(RichText::new(format!("Stop {kind}?")).size(15.0).color(Color32::WHITE));
+                ui.label(
+                    RichText::new(format!("Stop {kind}?"))
+                        .size(15.0)
+                        .color(Color32::WHITE),
+                );
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    if ui.add_sized([80.0, 26.0], egui::Button::new(tr(ui, "Yes"))).clicked() {
+                    if ui
+                        .add_sized([80.0, 26.0], egui::Button::new(tr(ui, "Yes")))
+                        .clicked()
+                    {
                         if kind == "Recording" {
                             s.rec = None;
                         } else {
@@ -745,7 +1075,10 @@ pub(crate) fn dialogs(ctx: &egui::Context, s: &mut Switcher, graphics_adapter: &
                         }
                         s.confirm_stop = None;
                     }
-                    if ui.add_sized([80.0, 26.0], egui::Button::new(tr(ui, "No"))).clicked() {
+                    if ui
+                        .add_sized([80.0, 26.0], egui::Button::new(tr(ui, "No")))
+                        .clicked()
+                    {
                         s.confirm_stop = None;
                     }
                 });
@@ -1149,7 +1482,11 @@ pub(crate) fn dialogs(ctx: &egui::Context, s: &mut Switcher, graphics_adapter: &
                         s.replay_open = true;
                     }
                     if let Some(index) = s.add_dialog.kind.history_group() {
-                        let path = if index == 2 { &s.add_dialog.folder } else { &s.add_dialog.path };
+                        let path = if index == 2 {
+                            &s.add_dialog.folder
+                        } else {
+                            &s.add_dialog.path
+                        };
                         let path = path.trim();
                         if !path.is_empty() {
                             let history = &mut s.cfg.recent_media[index];
@@ -1178,8 +1515,13 @@ pub(crate) fn dialogs(ctx: &egui::Context, s: &mut Switcher, graphics_adapter: &
         let mut open = true;
         let mut close = false;
         // Other inputs, for the Layers section (number, id, title).
-        let others: Vec<(usize, u32, String)> =
-            s.inputs.iter().enumerate().filter(|(_, i)| i.id != id).map(|(n, i)| (n + 1, i.id, i.title.clone())).collect();
+        let others: Vec<(usize, u32, String)> = s
+            .inputs
+            .iter()
+            .enumerate()
+            .filter(|(_, i)| i.id != id)
+            .map(|(n, i)| (n + 1, i.id, i.title.clone()))
+            .collect();
         let number = s.number_of(id);
         let mut page = s.cfg.input_page.min(INPUT_PAGES.len() - 1);
         // Snapshot of the input list for the Layers preview (draw_source resolves the layers).
@@ -1188,7 +1530,10 @@ pub(crate) fn dialogs(ctx: &egui::Context, s: &mut Switcher, graphics_adapter: &
         let page_height = (ctx.screen_rect().height() - 150.0).clamp(160.0, 620.0);
         let clip = s.position_clipboard;
         let output = s.output;
-        let project = { let (w, h) = s.cfg.out_dims(); ([w, h], s.cfg.frame_rate()) };
+        let project = {
+            let (w, h) = s.cfg.out_dims();
+            ([w, h], s.cfg.frame_rate())
+        };
         let web = s.remote.is_some();
         let mut copy_pos = None;
         let mut browse_lut = false;
@@ -1280,8 +1625,12 @@ pub(crate) fn dialogs(ctx: &egui::Context, s: &mut Switcher, graphics_adapter: &
             open = false;
         }
         s.cfg.input_page = page;
-        if browse_lut { s.browse_req = Some(media::PickKind::Lut(id)); }
-        if browse_script { s.browse_req = Some(media::PickKind::Script(Some(id))); }
+        if browse_lut {
+            s.browse_req = Some(media::PickKind::Lut(id));
+        }
+        if browse_script {
+            s.browse_req = Some(media::PickKind::Script(Some(id)));
+        }
         if let Some(p) = copy_pos {
             s.position_clipboard = Some(p);
         }
@@ -1297,50 +1646,85 @@ pub(crate) fn dialogs(ctx: &egui::Context, s: &mut Switcher, graphics_adapter: &
         let screen = ctx.screen_rect();
         let page_height = (screen.height() - 150.0).clamp(160.0, 620.0);
         let page_width = (screen.width() - 250.0).clamp(340.0, 700.0);
-        egui::Window::new(locale::text(ctx, "Settings")).id(egui::Id::new("Settings"))
+        egui::Window::new(locale::text(ctx, "Settings"))
+            .id(egui::Id::new("Settings"))
             .open(&mut open)
             .collapsible(false)
             .resizable(true)
             .default_size([page_width + 210.0, page_height + 58.0])
-            .default_pos(screen.center() - Vec2::new((page_width + 210.0) / 2.0, (page_height + 110.0) / 2.0))
+            .default_pos(
+                screen.center()
+                    - Vec2::new((page_width + 210.0) / 2.0, (page_height + 110.0) / 2.0),
+            )
             .min_width(520.0)
             .max_height((screen.height() - 40.0).max(300.0))
             .show(ctx, |ui| {
                 ui.spacing_mut().item_spacing = Vec2::splat(8.0);
-                ui.allocate_ui_with_layout(Vec2::new(ui.available_width(), page_height),
-                    egui::Layout::left_to_right(egui::Align::Min), |ui| {
-                    // The original's sections (frmSettings.tMenu.*).
-                    ui.vertical(|ui| {
-                        ui.set_width(150.0);
-                        settings_navigation(ui, &SETTINGS_PAGES, &SETTINGS_BUILT, &[
-                            ("Project", &[0, 2, 3, 4]), ("Outputs", &[1, 6, 5]),
-                            ("Audio", &[7, 8]), ("Control", &[11, 13, 9, 10, 12]),
-                            ("Application", &[14, 15]),
-                        ], &mut s.cfg.page, page_height);
-                    });
-                    ui.separator();
-                    ui.vertical(|ui| {
-                        ui.set_width(page_width);
-                        egui::ScrollArea::vertical().id_salt("settings-page")
-                            .auto_shrink([false, false]).max_height(page_height).show(ui, |ui| {
-                            settings_page(ui, s, graphics_adapter, encoder, program_path, controls);
+                ui.allocate_ui_with_layout(
+                    Vec2::new(ui.available_width(), page_height),
+                    egui::Layout::left_to_right(egui::Align::Min),
+                    |ui| {
+                        // The original's sections (frmSettings.tMenu.*).
+                        ui.vertical(|ui| {
+                            ui.set_width(150.0);
+                            settings_navigation(
+                                ui,
+                                &SETTINGS_PAGES,
+                                &SETTINGS_BUILT,
+                                &[
+                                    ("Project", &[0, 2, 3, 4]),
+                                    ("Outputs", &[1, 6, 5]),
+                                    ("Audio", &[7, 8]),
+                                    ("Control", &[11, 13, 9, 10, 12]),
+                                    ("Application", &[14, 15]),
+                                ],
+                                &mut s.cfg.page,
+                                page_height,
+                            );
                         });
-                    });
-                });
+                        ui.separator();
+                        ui.vertical(|ui| {
+                            ui.set_width(page_width);
+                            egui::ScrollArea::vertical()
+                                .id_salt("settings-page")
+                                .auto_shrink([false, false])
+                                .max_height(page_height)
+                                .show(ui, |ui| {
+                                    settings_page(
+                                        ui,
+                                        s,
+                                        graphics_adapter,
+                                        encoder,
+                                        program_path,
+                                        controls,
+                                    );
+                                });
+                        });
+                    },
+                );
                 ui.separator();
                 ui.horizontal(|ui| {
-                    if ui.button(tr(ui, "Import")).clicked() { s.browse_req = Some(media::PickKind::SettingsOpen); }
-                    if ui.button(tr(ui, "Export")).clicked() { s.browse_req = Some(media::PickKind::SettingsSave); }
+                    if ui.button(tr(ui, "Import")).clicked() {
+                        s.browse_req = Some(media::PickKind::SettingsOpen);
+                    }
+                    if ui.button(tr(ui, "Export")).clicked() {
+                        s.browse_req = Some(media::PickKind::SettingsSave);
+                    }
                     ui.menu_button(tr(ui, "Default"), |ui| {
                         ui.label(tr(ui, "Restore the original LiveMix settings?"));
                         if ui.button(tr(ui, "Restore defaults")).clicked() {
                             let result = s.reset_settings();
-                            s.notice(&result.map_or_else(|error| error, |_| "Default settings restored".into()));
+                            s.notice(&result.map_or_else(
+                                |error| error,
+                                |_| "Default settings restored".into(),
+                            ));
                             ui.close_menu();
                         }
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button("  OK  ").clicked() { close = true; }
+                        if ui.button("  OK  ").clicked() {
+                            close = true;
+                        }
                     });
                 });
             });
@@ -1352,31 +1736,53 @@ pub(crate) fn dialogs(ctx: &egui::Context, s: &mut Switcher, graphics_adapter: &
 
     if s.overlay_dialog {
         let mut open = true;
-        let max_sz = [ctx.screen_rect().width() - 32.0, ctx.screen_rect().height() - 48.0];
-        egui::Window::new(locale::text(ctx, "Overlay Settings")).id(egui::Id::new("Overlay Settings")).open(&mut open)
-            .collapsible(false).resizable(true).constrain(true).max_size(max_sz)
-            .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO).default_width(560.0).show(ctx, |ui| {
-            egui::Grid::new("ov").num_columns(4).spacing([10.0, 6.0]).show(ui, |ui| {
-                ui.label(RichText::new("Number").strong());
-                ui.label(RichText::new("Effect").strong());
-                ui.label(RichText::new("Effect Duration").strong());
-                ui.label(RichText::new("Assigned Input").strong());
-                ui.end_row();
-                for c in 0..OVERLAY_CHANNELS {
-                    ui.label(format!("{}", c + 1));
-                    egui::ComboBox::from_id_salt(("ovfx", c)).selected_text(s.overlays[c].effect.name()).show_ui(ui, |ui| {
-                        for e in OVERLAY_EFFECTS {
-                            ui.selectable_value(&mut s.overlays[c].effect, e, e.name());
+        let max_sz = [
+            ctx.screen_rect().width() - 32.0,
+            ctx.screen_rect().height() - 48.0,
+        ];
+        egui::Window::new(locale::text(ctx, "Overlay Settings"))
+            .id(egui::Id::new("Overlay Settings"))
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(true)
+            .constrain(true)
+            .max_size(max_sz)
+            .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+            .default_width(560.0)
+            .show(ctx, |ui| {
+                egui::Grid::new("ov")
+                    .num_columns(4)
+                    .spacing([10.0, 6.0])
+                    .show(ui, |ui| {
+                        ui.label(RichText::new("Number").strong());
+                        ui.label(RichText::new("Effect").strong());
+                        ui.label(RichText::new("Effect Duration").strong());
+                        ui.label(RichText::new("Assigned Input").strong());
+                        ui.end_row();
+                        for c in 0..OVERLAY_CHANNELS {
+                            ui.label(format!("{}", c + 1));
+                            egui::ComboBox::from_id_salt(("ovfx", c))
+                                .selected_text(s.overlays[c].effect.name())
+                                .show_ui(ui, |ui| {
+                                    for e in OVERLAY_EFFECTS {
+                                        ui.selectable_value(&mut s.overlays[c].effect, e, e.name());
+                                    }
+                                });
+                            ui.add(
+                                egui::DragValue::new(&mut s.overlays[c].ms)
+                                    .range(1..=9999)
+                                    .speed(10.0)
+                                    .suffix(" ms"),
+                            );
+                            let name = s.overlays[c]
+                                .assigned
+                                .and_then(|source| s.input(source.input))
+                                .map_or("—", |i| i.title.as_str());
+                            ui.label(name);
+                            ui.end_row();
                         }
                     });
-                    ui.add(egui::DragValue::new(&mut s.overlays[c].ms).range(1..=9999).speed(10.0).suffix(" ms"));
-                    let name = s.overlays[c].assigned.and_then(|source| s.input(source.input))
-                        .map_or("—", |i| i.title.as_str());
-                    ui.label(name);
-                    ui.end_row();
-                }
             });
-        });
         if !open {
             s.overlay_dialog = false;
         }
@@ -1410,11 +1816,22 @@ fn camera_mode_section(ui: &mut egui::Ui, d: &mut AddDialog, link: Option<String
         d.cam_mode = None;
         // Capture cards expose their audio as a separate input that usually carries the card's
         // name; pick it when one matches, else leave audio off.
-        let camera_name = d.devices.iter().find(|x| x.link == link).map(|x| x.name.to_lowercase()).unwrap_or_default();
-        d.cam_audio = d.devices.iter().filter(|x| x.link.starts_with("audio:")).find(|x| {
-            let audio = x.name.to_lowercase();
-            !camera_name.is_empty() && (audio.contains(&camera_name) || camera_name.contains(&audio))
-        }).map(|x| x.link["audio:".len()..].to_owned());
+        let camera_name = d
+            .devices
+            .iter()
+            .find(|x| x.link == link)
+            .map(|x| x.name.to_lowercase())
+            .unwrap_or_default();
+        d.cam_audio = d
+            .devices
+            .iter()
+            .filter(|x| x.link.starts_with("audio:"))
+            .find(|x| {
+                let audio = x.name.to_lowercase();
+                !camera_name.is_empty()
+                    && (audio.contains(&camera_name) || camera_name.contains(&audio))
+            })
+            .map(|x| x.link["audio:".len()..].to_owned());
         let (tx, rx) = std::sync::mpsc::channel();
         d.cam_modes_rx = Some(rx);
         let ctx = ui.ctx().clone();
@@ -1425,13 +1842,28 @@ fn camera_mode_section(ui: &mut egui::Ui, d: &mut AddDialog, link: Option<String
         });
     }
     let reading = d.cam_modes_rx.is_some();
-    egui::Grid::new("add-camera-modes").num_columns(2).spacing([16.0, 8.0]).show(ui, |ui| {
-        let text = if reading { "Reading the camera's formats…" } else { "The camera did not report its formats (Auto)." };
-        sources::camera_mode_fields(ui, u32::MAX, &d.cam_modes, None, &mut d.cam_mode, text);
-        let audio: Vec<media::DeviceInfo> = d.devices.iter().filter(|x| x.link.starts_with("audio:"))
-            .map(|x| media::DeviceInfo { name: x.name.clone(), link: x.link.clone(), blackmagic: false }).collect();
-        sources::camera_audio_row(ui, u32::MAX, &audio, &mut d.cam_audio);
-    });
+    egui::Grid::new("add-camera-modes")
+        .num_columns(2)
+        .spacing([16.0, 8.0])
+        .show(ui, |ui| {
+            let text = if reading {
+                "Reading the camera's formats…"
+            } else {
+                "The camera did not report its formats (Auto)."
+            };
+            sources::camera_mode_fields(ui, u32::MAX, &d.cam_modes, None, &mut d.cam_mode, text);
+            let audio: Vec<media::DeviceInfo> = d
+                .devices
+                .iter()
+                .filter(|x| x.link.starts_with("audio:"))
+                .map(|x| media::DeviceInfo {
+                    name: x.name.clone(),
+                    link: x.link.clone(),
+                    blackmagic: false,
+                })
+                .collect();
+            sources::camera_audio_row(ui, u32::MAX, &audio, &mut d.cam_audio);
+        });
 }
 
 pub(crate) fn gear_btn(ui: &mut egui::Ui, open: bool, tip: &str) -> egui::Response {
@@ -1439,13 +1871,25 @@ pub(crate) fn gear_btn(ui: &mut egui::Ui, open: bool, tip: &str) -> egui::Respon
     let (r, resp) = ui.allocate_exact_size(Vec2::new(38.0, 30.0), Sense::click());
     let cr = ui.style().visuals.widgets.inactive.corner_radius;
     let p = ui.painter();
-    let fill = if open { HOVER } else if resp.hovered() { BTN } else { BTN_DARK };
+    let fill = if open {
+        HOVER
+    } else if resp.hovered() {
+        BTN
+    } else {
+        BTN_DARK
+    };
     p.rect_filled(r, cr, fill);
     if resp.hovered() {
-        p.rect_stroke(r, cr, Stroke::new(1.0_f32, Color32::from_white_alpha(80)), egui::StrokeKind::Inside);
+        p.rect_stroke(
+            r,
+            cr,
+            Stroke::new(1.0_f32, Color32::from_white_alpha(80)),
+            egui::StrokeKind::Inside,
+        );
     }
     gear_icon(p, r.center(), 8.0, Color32::WHITE, fill);
-    resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tip)
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(tip)
 }
 
 /// A cog wheel: eight teeth round a ring with a hole.
@@ -1455,27 +1899,53 @@ pub(crate) fn gear_icon(p: &egui::Painter, c: egui::Pos2, radius: f32, col: Colo
         let dir = Vec2::new(a.cos(), a.sin());
         let side = Vec2::new(-dir.y, dir.x) * radius * 0.28;
         let (inner, outer) = (c + dir * radius * 0.6, c + dir * radius * 1.12);
-        p.add(egui::Shape::convex_polygon(vec![inner - side, outer - side * 0.8, outer + side * 0.8, inner + side], col, Stroke::NONE));
+        p.add(egui::Shape::convex_polygon(
+            vec![
+                inner - side,
+                outer - side * 0.8,
+                outer + side * 0.8,
+                inner + side,
+            ],
+            col,
+            Stroke::NONE,
+        ));
     }
     p.circle_filled(c, radius * 0.82, col);
     p.circle_filled(c, radius * 0.36, bg);
 }
 
-pub(crate) fn big_btn(ui: &mut egui::Ui, text: &str, active: bool, active_col: Option<Color32>) -> egui::Response {
+pub(crate) fn big_btn(
+    ui: &mut egui::Ui,
+    text: &str,
+    active: bool,
+    active_col: Option<Color32>,
+) -> egui::Response {
     let text = tr(ui, text);
-    let fill = if active { active_col.unwrap_or(HOVER) } else { BTN_DARK };
+    let fill = if active {
+        active_col.unwrap_or(HOVER)
+    } else {
+        BTN_DARK
+    };
     let cr = ui.style().visuals.widgets.inactive.corner_radius;
-    let b = egui::Button::new(RichText::new(text).strong().size(13.0).color(Color32::WHITE))
-        .fill(fill)
-        .stroke(Stroke::NONE)
-        .corner_radius(cr)
-        .min_size(Vec2::new(116.0, 30.0));
+    let b = egui::Button::new(
+        RichText::new(text)
+            .strong()
+            .size(13.0)
+            .color(Color32::WHITE),
+    )
+    .fill(fill)
+    .stroke(Stroke::NONE)
+    .corner_radius(cr)
+    .min_size(Vec2::new(116.0, 30.0));
     ui.add(b).on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 fn vertical_layout_window(ctx: &egui::Context, s: &mut Switcher, changed: &mut bool) {
     let mut open = true;
-    let sources: Vec<(u32, String)> = s.inputs.iter().enumerate()
+    let sources: Vec<(u32, String)> = s
+        .inputs
+        .iter()
+        .enumerate()
         .map(|(n, i)| (i.id, format!("{} {}", n + 1, i.title)))
         .collect();
     let t = ctx.input(|i| i.time);
@@ -1492,12 +1962,22 @@ fn vertical_layout_window(ctx: &egui::Context, s: &mut Switcher, changed: &mut b
     }
     impl Default for VlUiState {
         fn default() -> Self {
-            Self { selected: 0, safe_zones: true, grid: true, snap_center: true, lock_aspect: true, platform: 0 }
+            Self {
+                selected: 0,
+                safe_zones: true,
+                grid: true,
+                snap_center: true,
+                lock_aspect: true,
+                platform: 0,
+            }
         }
     }
     let st_id = egui::Id::new("vl-editor-ui-state");
     let backup_id = egui::Id::new("vl-editor-backup");
-    if ctx.data(|d| d.get_temp::<VerticalLayout>(backup_id)).is_none() {
+    if ctx
+        .data(|d| d.get_temp::<VerticalLayout>(backup_id))
+        .is_none()
+    {
         let initial = s.cfg.vertical_layout.clone();
         ctx.data_mut(|d| d.insert_temp(backup_id, initial));
     }
@@ -1517,7 +1997,11 @@ fn vertical_layout_window(ctx: &egui::Context, s: &mut Switcher, changed: &mut b
     let hover_border = vis.widgets.hovered.bg_stroke.color;
     let text_fg = vis.text_color();
     let text_dim = vis.weak_text_color();
-    let accent = if s.cfg.theme == InterfaceTheme::Classic { HOVER } else { vis.selection.stroke.color };
+    let accent = if s.cfg.theme == InterfaceTheme::Classic {
+        HOVER
+    } else {
+        vis.selection.stroke.color
+    };
     let accent_fill = vis.selection.bg_fill;
     let accent_soft = Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 36);
     let accent_line = Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 120);

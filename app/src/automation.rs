@@ -1,10 +1,13 @@
 use crate::model::Switcher;
+use std::cell::Cell;
 use std::collections::VecDeque;
-use std::time::{Duration, Instant};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::cell::Cell;
-use std::sync::{mpsc, Arc, Mutex, atomic::{AtomicBool, Ordering}};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    mpsc, Arc, Mutex,
+};
+use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy)]
 enum Step {
@@ -16,19 +19,38 @@ enum Step {
 }
 
 fn parse(script: &str) -> Result<VecDeque<Step>, String> {
-    if script.len() > 8192 { return Err("Script exceeds 8 KiB".into()); }
+    if script.len() > 8192 {
+        return Err("Script exceeds 8 KiB".into());
+    }
     let mut steps = VecDeque::new();
     for (index, line) in script.lines().enumerate() {
         let line = line.split('#').next().unwrap_or_default().trim();
-        if line.is_empty() { continue; }
+        if line.is_empty() {
+            continue;
+        }
         let fields: Vec<_> = line.split_whitespace().collect();
         let step = match fields.as_slice() {
             [op] if op.eq_ignore_ascii_case("cut") => Some(Step::Cut),
-            [op, n] if op.eq_ignore_ascii_case("preview") => n.parse::<usize>().ok().filter(|n| *n > 0).map(Step::Preview),
-            [op, ms] if op.eq_ignore_ascii_case("fade") => ms.parse::<u32>().ok().filter(|ms| (1..=60_000).contains(ms)).map(Step::Fade),
-            [op, n] if op.eq_ignore_ascii_case("overlay") => n.parse::<usize>().ok()
-                .filter(|n| (1..=crate::model::OVERLAY_CHANNELS).contains(n)).map(Step::Overlay),
-            [op, ms] if op.eq_ignore_ascii_case("wait") => ms.parse::<u32>().ok().filter(|ms| *ms <= 60_000).map(Step::Wait),
+            [op, n] if op.eq_ignore_ascii_case("preview") => n
+                .parse::<usize>()
+                .ok()
+                .filter(|n| *n > 0)
+                .map(Step::Preview),
+            [op, ms] if op.eq_ignore_ascii_case("fade") => ms
+                .parse::<u32>()
+                .ok()
+                .filter(|ms| (1..=60_000).contains(ms))
+                .map(Step::Fade),
+            [op, n] if op.eq_ignore_ascii_case("overlay") => n
+                .parse::<usize>()
+                .ok()
+                .filter(|n| (1..=crate::model::OVERLAY_CHANNELS).contains(n))
+                .map(Step::Overlay),
+            [op, ms] if op.eq_ignore_ascii_case("wait") => ms
+                .parse::<u32>()
+                .ok()
+                .filter(|ms| *ms <= 60_000)
+                .map(Step::Wait),
             _ => None,
         };
         steps.push_back(step.ok_or_else(|| format!("Invalid command on line {}", index + 1))?);
@@ -65,39 +87,63 @@ impl State {
     }
 
     pub fn active(&self) -> bool {
-        self.until.is_some() || self.waiting_for_transition || !self.steps.is_empty()
-            || self.rhai.as_ref().is_some_and(|run| !run.finished() || run.pending())
+        self.until.is_some()
+            || self.waiting_for_transition
+            || !self.steps.is_empty()
+            || self
+                .rhai
+                .as_ref()
+                .is_some_and(|run| !run.finished() || run.pending())
     }
 
     /// Carries out what a Rhai script asked for, and gives it a fresh copy of the desk to read.
     fn run_rhai(&mut self, switcher: &mut Switcher) {
         let Some(run) = &self.rhai else { return };
         run.set_snapshot(crate::rhai_script::Snapshot {
-            program: switcher.output.map_or(0, |id| switcher.number_of(id) as i64),
-            preview: switcher.preview.map_or(0, |id| switcher.number_of(id) as i64),
+            program: switcher
+                .output
+                .map_or(0, |id| switcher.number_of(id) as i64),
+            preview: switcher
+                .preview
+                .map_or(0, |id| switcher.number_of(id) as i64),
             recording: switcher.rec.is_some(),
             streaming: switcher.stream_active.contains(&true),
-            inputs: switcher.inputs.iter().map(|input| input.title.clone()).collect(),
+            inputs: switcher
+                .inputs
+                .iter()
+                .map(|input| input.title.clone())
+                .collect(),
         });
         // A few commands a tick keep a script that runs ahead from flooding one frame.
         for _ in 0..16 {
-            let Some(command) = run.next_command() else { break };
+            let Some(command) = run.next_command() else {
+                break;
+            };
             if let Err(error) = switcher.perform_action(&command, 0.0) {
                 run.report(format!("{command}: {error}"));
             }
         }
-        for message in run.take_messages() { switcher.notice(&format!("Script: {message}")); }
-        if run.finished() && !run.pending() { self.rhai = None; }
+        for message in run.take_messages() {
+            switcher.notice(&format!("Script: {message}"));
+        }
+        if run.finished() && !run.pending() {
+            self.rhai = None;
+        }
     }
 
     pub fn tick(switcher: &mut Switcher, now: Instant) {
         let mut state = std::mem::take(&mut switcher.automation);
         let previous = state.previous_output.replace(switcher.output);
         if !state.active() && previous.is_some_and(|id| id != switcher.output) {
-            if let Some(script) = switcher.output.and_then(|id| switcher.input(id))
-                .map(|input| input.on_program.clone()).filter(|script| !script.trim().is_empty())
+            if let Some(script) = switcher
+                .output
+                .and_then(|id| switcher.input(id))
+                .map(|input| input.on_program.clone())
+                .filter(|script| !script.trim().is_empty())
             {
-                if let Err(error) = state.start(&script) { switcher.notice(&error); }
+                if let Err(error) = state.start(&script) {
+                    switcher.notice(&error);
+                }
             }
         }
         state.run_rhai(switcher);
@@ -109,7 +155,9 @@ impl State {
             if let Some(step) = state.steps.pop_front() {
                 match step {
                     Step::Preview(index) => {
-                        if let Err(error) = switcher.perform_action(&format!("Preview {index}"), 0.0) {
+                        if let Err(error) =
+                            switcher.perform_action(&format!("Preview {index}"), 0.0)
+                        {
                             state.stop();
                             switcher.notice(&error);
                         }
@@ -124,14 +172,19 @@ impl State {
                             _ => unreachable!(),
                         };
                         match switcher.perform_action(&command, 0.0) {
-                            Ok(_) => state.waiting_for_transition = !matches!(step, Step::Overlay(_)) && switcher.trans.is_some(),
+                            Ok(_) => {
+                                state.waiting_for_transition =
+                                    !matches!(step, Step::Overlay(_)) && switcher.trans.is_some()
+                            }
                             Err(error) => {
                                 state.stop();
                                 switcher.notice(&format!("Script stopped at {command}: {error}"));
                             }
                         }
                     }
-                    Step::Wait(ms) => state.until = Some(now + Duration::from_millis(u64::from(ms))),
+                    Step::Wait(ms) => {
+                        state.until = Some(now + Duration::from_millis(u64::from(ms)))
+                    }
                 }
             }
         }
@@ -315,7 +368,11 @@ pub struct Stats {
 
 impl Stats {
     pub fn to_json(&self) -> serde_json::Value {
-        let outputs: Vec<_> = self.outputs.iter().map(|(kind, dropped)| serde_json::json!({ "type": kind, "dropped": dropped })).collect();
+        let outputs: Vec<_> = self
+            .outputs
+            .iter()
+            .map(|(kind, dropped)| serde_json::json!({ "type": kind, "dropped": dropped }))
+            .collect();
         serde_json::json!({ "renderMs": self.render_ms, "cpu": self.cpu, "outputs": outputs })
     }
 }
@@ -329,7 +386,9 @@ pub struct Remote {
 }
 
 impl Drop for Remote {
-    fn drop(&mut self) { self.stop.store(true, Ordering::Release); }
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Release);
+    }
 }
 
 impl Remote {
@@ -345,18 +404,31 @@ impl Remote {
         std::thread::spawn(move || {
             while !running.load(Ordering::Acquire) {
                 match listener.accept() {
-                    Ok((socket, _)) => { let _ = request(socket, &tx, &stroke_tx, &worker_snapshot); }
-                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock =>
-                        std::thread::sleep(Duration::from_millis(25)),
+                    Ok((socket, _)) => {
+                        let _ = request(socket, &tx, &stroke_tx, &worker_snapshot);
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(Duration::from_millis(25))
+                    }
                     Err(_) => break,
                 }
             }
         });
-        Ok(Self { requests, strokes, stop, snapshot, last_publish: Cell::new(None) })
+        Ok(Self {
+            requests,
+            strokes,
+            stop,
+            snapshot,
+            last_publish: Cell::new(None),
+        })
     }
 
     pub fn publish(&self, switcher: &Switcher, now: Instant, stats: &Stats) {
-        if self.last_publish.get().is_some_and(|last| now.duration_since(last) < Duration::from_millis(250)) {
+        if self
+            .last_publish
+            .get()
+            .is_some_and(|last| now.duration_since(last) < Duration::from_millis(250))
+        {
             return;
         }
         self.last_publish.set(Some(now));
@@ -371,8 +443,12 @@ impl Remote {
             "overlays": overlays, "recording": switcher.rec.is_some(),
             "streaming": switcher.stream_active.contains(&true),
             "stats": stats.to_json(),
-        }).to_string();
-        *self.snapshot.lock().unwrap_or_else(|error| error.into_inner()) = snapshot;
+        })
+        .to_string();
+        *self
+            .snapshot
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) = snapshot;
     }
 
     pub fn receive(&self) -> Option<String> {
@@ -385,8 +461,12 @@ impl Remote {
     }
 }
 
-fn request(mut socket: TcpStream, tx: &mpsc::SyncSender<String>,
-    strokes: &mpsc::SyncSender<StrokeMessage>, snapshot: &Mutex<String>) -> std::io::Result<()> {
+fn request(
+    mut socket: TcpStream,
+    tx: &mpsc::SyncSender<String>,
+    strokes: &mpsc::SyncSender<StrokeMessage>,
+    snapshot: &Mutex<String>,
+) -> std::io::Result<()> {
     const MAX_HEADERS: usize = 16_384;
     const MAX_REQUEST: u64 = MAX_HEADERS as u64 + 65_536;
     let timeout = Some(Duration::from_millis(250));
@@ -397,7 +477,12 @@ fn request(mut socket: TcpStream, tx: &mpsc::SyncSender<String>,
     let mut header_bytes = input.read_line(&mut line)?;
     if header_bytes > MAX_HEADERS {
         drop(input);
-        return response(&mut socket, "431 Request Header Fields Too Large", "text/plain", "Headers too large");
+        return response(
+            &mut socket,
+            "431 Request Header Fields Too Large",
+            "text/plain",
+            "Headers too large",
+        );
     }
     let request_line = line.trim().to_owned();
     let mut host = false;
@@ -406,53 +491,96 @@ fn request(mut socket: TcpStream, tx: &mpsc::SyncSender<String>,
     loop {
         line.clear();
         let read = input.read_line(&mut line)?;
-        if read == 0 { return Ok(()); }
+        if read == 0 {
+            return Ok(());
+        }
         header_bytes = header_bytes.saturating_add(read);
         if header_bytes > MAX_HEADERS {
             drop(input);
-            return response(&mut socket, "431 Request Header Fields Too Large", "text/plain", "Headers too large");
+            return response(
+                &mut socket,
+                "431 Request Header Fields Too Large",
+                "text/plain",
+                "Headers too large",
+            );
         }
-        if line.trim().is_empty() { break; }
+        if line.trim().is_empty() {
+            break;
+        }
         if let Some((header, value)) = line.split_once(':') {
-            if header.eq_ignore_ascii_case("Host") { host = value.trim() == WEB_ADDRESS; }
-            if header.eq_ignore_ascii_case("X-LiveMix-Control") { authorized = value.trim() == "1"; }
-            if header.eq_ignore_ascii_case("Content-Length") { size = value.trim().parse::<usize>().ok(); }
+            if header.eq_ignore_ascii_case("Host") {
+                host = value.trim() == WEB_ADDRESS;
+            }
+            if header.eq_ignore_ascii_case("X-LiveMix-Control") {
+                authorized = value.trim() == "1";
+            }
+            if header.eq_ignore_ascii_case("Content-Length") {
+                size = value.trim().parse::<usize>().ok();
+            }
         }
     }
     if host && request_line.starts_with("GET /state HTTP/1.") {
-        let snapshot = snapshot.lock().unwrap_or_else(|error| error.into_inner()).clone();
+        let snapshot = snapshot
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .clone();
         drop(input);
         return response(&mut socket, "200 OK", "application/json", &snapshot);
     }
     let (status, mime, body) = if host && request_line.starts_with("GET / HTTP/1.") {
         ("200 OK", "text/html", WEB_PAGE)
-    } else if host && (request_line.starts_with("GET /telestrator/ HTTP/1.")
-        || request_line.starts_with("GET /telestrator HTTP/1."))
+    } else if host
+        && (request_line.starts_with("GET /telestrator/ HTTP/1.")
+            || request_line.starts_with("GET /telestrator HTTP/1."))
     {
         ("200 OK", "text/html", TELESTRATOR_PAGE)
     } else if host && authorized && request_line.starts_with("POST /command HTTP/1.") {
         let Some(size) = size.filter(|size| (1..=256).contains(size)) else {
-            return response(&mut socket, "400 Bad Request", "text/plain", "Invalid command length");
+            return response(
+                &mut socket,
+                "400 Bad Request",
+                "text/plain",
+                "Invalid command length",
+            );
         };
         let mut bytes = vec![0; size];
         input.read_exact(&mut bytes)?;
         match String::from_utf8(bytes) {
             Ok(command) if parse(&command).is_ok_and(|steps| steps.len() == 1) => {
-                if tx.try_send(command).is_ok() { ("202 Accepted", "text/plain", "Command queued") }
-                else { ("503 Service Unavailable", "text/plain", "Command queue is full") }
+                if tx.try_send(command).is_ok() {
+                    ("202 Accepted", "text/plain", "Command queued")
+                } else {
+                    (
+                        "503 Service Unavailable",
+                        "text/plain",
+                        "Command queue is full",
+                    )
+                }
             }
             _ => ("400 Bad Request", "text/plain", "Invalid command"),
         }
     } else if host && authorized && request_line.starts_with("POST /telestrator/stroke HTTP/1.") {
         let Some(size) = size.filter(|size| (2..=65_536).contains(size)) else {
-            return response(&mut socket, "400 Bad Request", "text/plain", "Invalid stroke length");
+            return response(
+                &mut socket,
+                "400 Bad Request",
+                "text/plain",
+                "Invalid stroke length",
+            );
         };
         let mut bytes = vec![0; size];
         input.read_exact(&mut bytes)?;
         match serde_json::from_slice::<StrokeMessage>(&bytes) {
             Ok(stroke) if stroke.points.len() <= 4096 => {
-                if strokes.try_send(stroke).is_ok() { ("202 Accepted", "text/plain", "Stroke queued") }
-                else { ("503 Service Unavailable", "text/plain", "Stroke queue is full") }
+                if strokes.try_send(stroke).is_ok() {
+                    ("202 Accepted", "text/plain", "Stroke queued")
+                } else {
+                    (
+                        "503 Service Unavailable",
+                        "text/plain",
+                        "Stroke queue is full",
+                    )
+                }
             }
             _ => ("400 Bad Request", "text/plain", "Invalid stroke"),
         }
@@ -490,9 +618,19 @@ fn web_controller_accepts_a_local_command() {
     let address = listener.local_addr().unwrap();
     let (send, receive) = mpsc::sync_channel(1);
     let (stroke_send, _stroke_receive) = mpsc::sync_channel(1);
-    let worker = std::thread::spawn(move || request(listener.accept().unwrap().0, &send, &stroke_send, &Mutex::new("{}".into())).unwrap());
+    let worker = std::thread::spawn(move || {
+        request(
+            listener.accept().unwrap().0,
+            &send,
+            &stroke_send,
+            &Mutex::new("{}".into()),
+        )
+        .unwrap()
+    });
     let mut client = TcpStream::connect(address).unwrap();
-    client.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    client
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
     write!(client, "POST /command HTTP/1.1\r\nHost: {WEB_ADDRESS}\r\nX-LiveMix-Control: 1\r\nContent-Length: 3\r\n\r\nCut").unwrap();
     let mut response = String::new();
     client.read_to_string(&mut response).unwrap();
@@ -509,11 +647,18 @@ fn web_state_requires_the_local_host() {
         let worker = std::thread::spawn(move || {
             let (send, _receive) = mpsc::sync_channel(1);
             let (strokes, _receive_strokes) = mpsc::sync_channel(1);
-            request(listener.accept().unwrap().0, &send, &strokes,
-                &Mutex::new(r#"{"program":3}"#.into())).unwrap();
+            request(
+                listener.accept().unwrap().0,
+                &send,
+                &strokes,
+                &Mutex::new(r#"{"program":3}"#.into()),
+            )
+            .unwrap();
         });
         let mut client = TcpStream::connect(address).unwrap();
-        client.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        client
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
         write!(client, "GET /state HTTP/1.1\r\nHost: {host}\r\n\r\n").unwrap();
         let mut reply = String::new();
         client.read_to_string(&mut reply).unwrap();
@@ -530,13 +675,22 @@ fn web_telestrator_accepts_a_stroke_larger_than_16_kib() {
     let (send, _receive) = mpsc::sync_channel(1);
     let (stroke_send, stroke_receive) = mpsc::sync_channel(1);
     let worker = std::thread::spawn(move || {
-        request(listener.accept().unwrap().0, &send, &stroke_send, &Mutex::new("{}".into())).unwrap()
+        request(
+            listener.accept().unwrap().0,
+            &send,
+            &stroke_send,
+            &Mutex::new("{}".into()),
+        )
+        .unwrap()
     });
     let points: Vec<[f32; 2]> = (0..1500).map(|i| [i as f32 / 1500.0, 0.5]).collect();
-    let body = serde_json::json!({ "points": points, "colour": [255, 60, 60], "width": 0.1 }).to_string();
+    let body =
+        serde_json::json!({ "points": points, "colour": [255, 60, 60], "width": 0.1 }).to_string();
     assert!(body.len() > 16_384 && body.len() <= 65_536);
     let mut client = TcpStream::connect(address).unwrap();
-    client.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    client
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
     write!(
         client,
         "POST /telestrator/stroke HTTP/1.1\r\nHost: {WEB_ADDRESS}\r\nX-LiveMix-Control: 1\r\nContent-Length: {}\r\n\r\n{body}",

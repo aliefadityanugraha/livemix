@@ -11,33 +11,79 @@ pub(crate) fn replay_strip(ui: &mut egui::Ui, s: &mut Switcher, t: f64) {
     let rec_btn = egui::Button::new(RichText::new("REC").strong().color(Color32::WHITE))
         .fill(if s.replay_arm { ACTIVE_RED } else { BTN_DARK })
         .min_size(Vec2::new(48.0, 20.0));
-    let rec_resp = ui.add_enabled(writable, rec_btn).on_hover_text(tr(ui, "Record Replay"));
-    if (if writable { rec_resp.on_hover_cursor(egui::CursorIcon::PointingHand) } else { rec_resp }).clicked() {
-        let command = if s.replay_arm { "ReplayStopRecording" } else { "ReplayStartRecording" };
-        if let Err(error) = s.perform_action(command, t) { s.notice(&error); }
+    let rec_resp = ui
+        .add_enabled(writable, rec_btn)
+        .on_hover_text(tr(ui, "Record Replay"));
+    if (if writable {
+        rec_resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+    } else {
+        rec_resp
+    })
+    .clicked()
+    {
+        let command = if s.replay_arm {
+            "ReplayStopRecording"
+        } else {
+            "ReplayStartRecording"
+        };
+        if let Err(error) = s.perform_action(command, t) {
+            s.notice(&error);
+        }
     }
     for seconds in [5, 10] {
         let button = egui::Button::new(format!("−{seconds}s")).min_size(Vec2::new(48.0, 20.0));
-        let resp = ui.add_enabled(s.replay_arm, button).on_hover_text(tr(ui, "Mark last seconds"));
-        if (if s.replay_arm { resp.on_hover_cursor(egui::CursorIcon::PointingHand) } else { resp }).clicked() {
+        let resp = ui
+            .add_enabled(s.replay_arm, button)
+            .on_hover_text(tr(ui, "Mark last seconds"));
+        if (if s.replay_arm {
+            resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+        } else {
+            resp
+        })
+        .clicked()
+        {
             s.replay_command = Some(replay::Action::MarkLast(seconds * 1000));
         }
     }
     let play = egui::Button::new("▶").min_size(Vec2::new(48.0, 20.0));
     let has_events = !s.replay_events.is_empty();
-    let play_resp = ui.add_enabled(has_events, play).on_hover_text(tr(ui, "Play last event to Program"));
-    if (if has_events { play_resp.on_hover_cursor(egui::CursorIcon::PointingHand) } else { play_resp }).clicked() {
+    let play_resp = ui
+        .add_enabled(has_events, play)
+        .on_hover_text(tr(ui, "Play last event to Program"));
+    if (if has_events {
+        play_resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+    } else {
+        play_resp
+    })
+    .clicked()
+    {
         s.replay_channel = 0;
-        if let Err(error) = s.perform_action("ReplayPlayLast", t) { s.notice(&error); }
+        if let Err(error) = s.perform_action("ReplayPlayLast", t) {
+            s.notice(&error);
+        }
     }
-    ui.add(egui::DragValue::new(&mut s.replay_speed[0]).range(0..=100).suffix("%"))
-        .on_hover_text(tr(ui, "Replay A speed"));
-    if ui.button(tr(ui, "Setup")).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+    ui.add(
+        egui::DragValue::new(&mut s.replay_speed[0])
+            .range(0..=100)
+            .suffix("%"),
+    )
+    .on_hover_text(tr(ui, "Replay A speed"));
+    if ui
+        .button(tr(ui, "Setup"))
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .clicked()
+    {
         s.replay_setup_open = true;
     }
 }
 
-pub(crate) fn draw_replay_camera(painter: &egui::Painter, rect: egui::Rect, s: &Switcher, t: f64, source: u32) {
+pub(crate) fn draw_replay_camera(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    s: &Switcher,
+    t: f64,
+    source: u32,
+) {
     painter.rect_filled(rect, 0.0, Color32::BLACK);
     draw_src(painter, rect, s, t, source, false);
 }
@@ -66,12 +112,25 @@ fn step_heading(ui: &mut egui::Ui, step: &str, title: &str, badge: Option<(&str,
             .show(ui, |ui| {
                 ui.label(RichText::new(step).strong().size(11.0).color(accent));
             });
-        ui.label(RichText::new(title).strong().size(12.5).color(Color32::WHITE));
+        ui.label(
+            RichText::new(title)
+                .strong()
+                .size(12.5)
+                .color(Color32::WHITE),
+        );
         if let Some((text, col)) = badge {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 egui::Frame::new()
-                    .fill(Color32::from_rgba_unmultiplied(col.r(), col.g(), col.b(), 34))
-                    .stroke(Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(col.r(), col.g(), col.b(), 110)))
+                    .fill(Color32::from_rgba_unmultiplied(
+                        col.r(),
+                        col.g(),
+                        col.b(),
+                        34,
+                    ))
+                    .stroke(Stroke::new(
+                        1.0_f32,
+                        Color32::from_rgba_unmultiplied(col.r(), col.g(), col.b(), 110),
+                    ))
                     .corner_radius(4.0)
                     .inner_margin(egui::Margin::symmetric(6, 1))
                     .show(ui, |ui| {
@@ -87,9 +146,18 @@ pub(crate) fn replay_windows(ctx: &egui::Context, s: &mut Switcher, t: f64) {
     if s.replay_setup_open {
         let choices: Vec<_> = std::iter::once((MV_AUTO, "Off".into()))
             .chain(std::iter::once((SRC_OUTPUT, "Program".into())))
-            .chain(s.inputs.iter().filter(|input| !matches!(input.kind, Kind::Replay { .. }))
-                .map(|input| (input.id + 1, input.title.clone()))).collect();
-        let active_cams = s.replay_angles.iter().filter(|&&source| source != MV_AUTO).count();
+            .chain(
+                s.inputs
+                    .iter()
+                    .filter(|input| !matches!(input.kind, Kind::Replay { .. }))
+                    .map(|input| (input.id + 1, input.title.clone())),
+            )
+            .collect();
+        let active_cams = s
+            .replay_angles
+            .iter()
+            .filter(|&&source| source != MV_AUTO)
+            .count();
         let has_session = !s.replay_session.is_empty();
         let green = Color32::from_rgb(0x10, 0xb9, 0x81);
         let amber = Color32::from_rgb(0xf5, 0x9e, 0x0b);

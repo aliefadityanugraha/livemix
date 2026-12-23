@@ -10,8 +10,10 @@ use windows::core::{HSTRING, PCSTR};
 #[cfg(windows)]
 use windows::Win32::Foundation::FreeLibrary;
 #[cfg(windows)]
-use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW,
-    LOAD_LIBRARY_SEARCH_DEFAULT_DIRS, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR};
+use windows::Win32::System::LibraryLoader::{
+    GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_DEFAULT_DIRS,
+    LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR,
+};
 
 type Handle = *mut c_void;
 const VIDEO: i32 = 2;
@@ -64,10 +66,16 @@ impl Api {
                 std::mem::transmute(symbol(name.as_bytes())?)
             }};
         }
-        Some(Self { addresses: symbol!("discovery_getaddresses"),
-            recv_create: symbol!("receive_create"), recv: symbol!("receive"),
-            recv_destroy: symbol!("receive_destroy"), send_create: symbol!("send_create"),
-            send: symbol!("send"), connections: symbol!("send_connections"), send_destroy: symbol!("send_destroy") })
+        Some(Self {
+            addresses: symbol!("discovery_getaddresses"),
+            recv_create: symbol!("receive_create"),
+            recv: symbol!("receive"),
+            recv_destroy: symbol!("receive_destroy"),
+            send_create: symbol!("send_create"),
+            send: symbol!("send"),
+            connections: symbol!("send_connections"),
+            send_destroy: symbol!("send_destroy"),
+        })
     }
 }
 
@@ -129,33 +137,58 @@ fn api() -> Result<&'static Api, String> {
 pub struct DirectRecording(Arc<AtomicBool>);
 
 impl Drop for DirectRecording {
-    fn drop(&mut self) { self.0.store(true, Relaxed); }
+    fn drop(&mut self) {
+        self.0.store(true, Relaxed);
+    }
 }
 
-pub fn record_compressed(address: String, path: PathBuf, origin: Instant, audio: bool, indexed: bool)
-    -> (DirectRecording, Arc<Mutex<String>>, Option<crate::media::ReplayIndex>, std::thread::JoinHandle<()>)
-{
+pub fn record_compressed(
+    address: String,
+    path: PathBuf,
+    origin: Instant,
+    audio: bool,
+    indexed: bool,
+) -> (
+    DirectRecording,
+    Arc<Mutex<String>>,
+    Option<crate::media::ReplayIndex>,
+    std::thread::JoinHandle<()>,
+) {
     let stop = Arc::new(AtomicBool::new(false));
     let error = Arc::new(Mutex::new(String::new()));
     let index = indexed.then(|| Arc::new(Mutex::new(Vec::new())));
     let (worker_stop, worker_error, worker_index) = (stop.clone(), error.clone(), index.clone());
     let worker = std::thread::spawn(move || {
-        if let Err(message) = write_compressed(&address, &path, origin, audio, &worker_stop, worker_index.as_ref()) {
+        if let Err(message) = write_compressed(
+            &address,
+            &path,
+            origin,
+            audio,
+            &worker_stop,
+            worker_index.as_ref(),
+        ) {
             *worker_error.lock().unwrap() = message;
         }
     });
     (DirectRecording(stop), error, index, worker)
 }
 
-fn write_compressed(address: &str, path: &std::path::Path, origin: Instant, audio: bool,
-    stop: &AtomicBool, index: Option<&crate::media::ReplayIndex>) -> Result<(), String>
-{
+fn write_compressed(
+    address: &str,
+    path: &std::path::Path,
+    origin: Instant,
+    audio: bool,
+    stop: &AtomicBool,
+    index: Option<&crate::media::ReplayIndex>,
+) -> Result<(), String> {
     let api = api()?;
     let address = CString::new(address).map_err(|_| "Invalid OMT address")?;
     let kinds = if audio { VIDEO | AUDIO } else { VIDEO };
     // CompressedOnly exposes VMX1 without decoding on this recording connection.
     let receiver = unsafe { (api.recv_create)(address.as_ptr(), kinds, 2, 4) };
-    if receiver.is_null() { return Err("Could not create compressed OMT receiver".into()); }
+    if receiver.is_null() {
+        return Err("Could not create compressed OMT receiver".into());
+    }
     let result = (|| -> Result<(), String> {
         let mut mux: Option<crate::omt_record::Mux<std::io::BufWriter<std::fs::File>>> = None;
         let (mut video_format, mut sound, mut first) = (None, None, None);
@@ -172,26 +205,57 @@ fn write_compressed(address: &str, path: &std::path::Path, origin: Instant, audi
             if let Some(raw) = raw {
                 let stamp = clock.stamp(raw.timestamp, now).unwrap_or(now);
                 let bytes = if raw.frame_type == VIDEO {
-                    let format = (raw.width as u32, raw.height as u32, (raw.rate_n as u32, raw.rate_d as u32));
-                    if !(1..=8192).contains(&raw.width) || !(1..=8192).contains(&raw.height)
-                        || raw.rate_n <= 0 || raw.rate_d <= 0 || raw.compressed_data.is_null()
-                        || !(1..=32*1024*1024).contains(&raw.compressed_length) { continue; }
+                    let format = (
+                        raw.width as u32,
+                        raw.height as u32,
+                        (raw.rate_n as u32, raw.rate_d as u32),
+                    );
+                    if !(1..=8192).contains(&raw.width)
+                        || !(1..=8192).contains(&raw.height)
+                        || raw.rate_n <= 0
+                        || raw.rate_d <= 0
+                        || raw.compressed_data.is_null()
+                        || !(1..=32 * 1024 * 1024).contains(&raw.compressed_length)
+                    {
+                        continue;
+                    }
                     if video_format.is_some_and(|previous| previous != format) {
-                        if let Some(mux) = mux.take() { mux.finish().map_err(|error| error.to_string())?; }
+                        if let Some(mux) = mux.take() {
+                            mux.finish().map_err(|error| error.to_string())?;
+                        }
                         return Err("OMT source changed format during recording".into());
                     }
                     video_format = Some(format);
-                    Some((1, unsafe { std::slice::from_raw_parts(raw.compressed_data, raw.compressed_length as usize) }.to_vec()))
+                    Some((
+                        1,
+                        unsafe {
+                            std::slice::from_raw_parts(
+                                raw.compressed_data,
+                                raw.compressed_length as usize,
+                            )
+                        }
+                        .to_vec(),
+                    ))
                 } else if raw.frame_type == AUDIO && raw.codec == FPA1 {
-                    if !(1..=32).contains(&raw.channels) || !(1..=192000).contains(&raw.sample_rate)
-                        || !(1..=8192).contains(&raw.samples) || raw.data.is_null() { continue; }
+                    if !(1..=32).contains(&raw.channels)
+                        || !(1..=192000).contains(&raw.sample_rate)
+                        || !(1..=8192).contains(&raw.samples)
+                        || raw.data.is_null()
+                    {
+                        continue;
+                    }
                     let channels = raw.channels as usize;
                     let samples = raw.samples as usize;
-                    if raw.data_length < (channels * samples * 4) as i32 { continue; }
+                    if raw.data_length < (channels * samples * 4) as i32 {
+                        continue;
+                    }
                     let format = (raw.sample_rate as u32, raw.channels as u32);
-                    if mux.is_some() && sound != Some(format) { continue; }
+                    if mux.is_some() && sound != Some(format) {
+                        continue;
+                    }
                     sound = Some(format);
-                    let planar = unsafe { std::slice::from_raw_parts(raw.data, channels * samples * 4) };
+                    let planar =
+                        unsafe { std::slice::from_raw_parts(raw.data, channels * samples * 4) };
                     let mut interleaved = Vec::with_capacity(planar.len());
                     for sample in 0..samples {
                         for channel in 0..channels {
@@ -200,38 +264,65 @@ fn write_compressed(address: &str, path: &std::path::Path, origin: Instant, audi
                         }
                     }
                     Some((2, interleaved))
-                } else { None };
-                if let Some((track, bytes)) = bytes { pending.push((stamp, track, bytes)); }
+                } else {
+                    None
+                };
+                if let Some((track, bytes)) = bytes {
+                    pending.push((stamp, track, bytes));
+                }
             }
             if mux.is_none() {
                 let Some((w, h, fps)) = video_format else {
-                    if pending.len() >= 40 { pending.remove(0); }
+                    if pending.len() >= 40 {
+                        pending.remove(0);
+                    }
                     continue;
                 };
-                if audio && sound.is_none() && pending.len() < 8 && now < deadline { continue; }
+                if audio && sound.is_none() && pending.len() < 8 && now < deadline {
+                    continue;
+                }
                 pending.sort_by_key(|packet| packet.0);
                 first = pending.first().map(|packet| packet.0);
-                let output = std::fs::OpenOptions::new().write(true).create_new(true).open(path)
+                let output = std::fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(path)
                     .map_err(|error| error.to_string())?;
-                mux = Some(crate::omt_record::Mux::new(std::io::BufWriter::new(output), w, h, fps, sound)
-                    .map_err(|error| error.to_string())?);
+                mux = Some(
+                    crate::omt_record::Mux::new(std::io::BufWriter::new(output), w, h, fps, sound)
+                        .map_err(|error| error.to_string())?,
+                );
             }
             for (stamp, track, bytes) in pending.drain(..) {
                 let media_ms = stamp.saturating_duration_since(first.unwrap()).as_millis() as u64;
-                mux.as_mut().unwrap().packet(track, media_ms, &bytes).map_err(|error| error.to_string())?;
+                mux.as_mut()
+                    .unwrap()
+                    .packet(track, media_ms, &bytes)
+                    .map_err(|error| error.to_string())?;
                 if track == 1 {
                     video_written = true;
                     if let Some(index) = index {
-                        mux.as_mut().unwrap().checkpoint().map_err(|error| error.to_string())?;
+                        mux.as_mut()
+                            .unwrap()
+                            .checkpoint()
+                            .map_err(|error| error.to_string())?;
                         index.lock().unwrap().push((stamp.max(origin), media_ms));
                     }
                 }
             }
         }
-        if let Some(mux) = mux { mux.finish().map_err(|error| error.to_string())?; }
-        if video_written { Ok(()) } else { Err("No compressed OMT frames recorded".into()) }
+        if let Some(mux) = mux {
+            mux.finish().map_err(|error| error.to_string())?;
+        }
+        if video_written {
+            Ok(())
+        } else {
+            Err("No compressed OMT frames recorded".into())
+        }
     })();
-    unsafe { (api.recv_destroy)(receiver); }
+    unsafe {
+        (api.recv_destroy)(receiver);
+    }
     result
 }
 
@@ -246,13 +337,20 @@ pub fn discover() -> Result<Vec<String>, String> {
             let mut count = 0;
             let list = unsafe { (api.addresses)(&mut count) };
             if !list.is_null() && count > 0 {
-                result = unsafe { std::slice::from_raw_parts(list, count as usize) }.iter()
+                result = unsafe { std::slice::from_raw_parts(list, count as usize) }
+                    .iter()
                     .filter(|ptr| !ptr.is_null())
-                    .map(|ptr| unsafe { CStr::from_ptr(*ptr) }.to_string_lossy().into_owned())
+                    .map(|ptr| {
+                        unsafe { CStr::from_ptr(*ptr) }
+                            .to_string_lossy()
+                            .into_owned()
+                    })
                     .collect();
             }
         }
-        if !result.is_empty() { break; }
+        if !result.is_empty() {
+            break;
+        }
         std::thread::sleep(Duration::from_millis(300));
     }
     result.sort_unstable();
@@ -276,7 +374,9 @@ fn receive(shared: &Shared, address: &str, thumbnail: bool) -> Result<(), String
     unsafe {
         let media_types = if thumbnail { VIDEO } else { VIDEO | AUDIO };
         let receiver = (api.recv_create)(address.as_ptr(), media_types, 2, 0);
-        if receiver.is_null() { return Err("Could not create OMT receiver".into()); }
+        if receiver.is_null() {
+            return Err("Could not create OMT receiver".into());
+        }
         *shared.status.lock().unwrap() = "Waiting for OMT video…".into();
         let mut last_frame = None;
         let mut audio_phase = 0;
@@ -284,25 +384,45 @@ fn receive(shared: &Shared, address: &str, thumbnail: bool) -> Result<(), String
         while !shared.stop.load(Relaxed) {
             let media = (api.recv)(receiver, media_types, 5);
             let now = Instant::now();
-            if let Some(audio) = media.as_ref().filter(|frame| frame.frame_type == AUDIO && frame.codec == FPA1) {
+            if let Some(audio) = media
+                .as_ref()
+                .filter(|frame| frame.frame_type == AUDIO && frame.codec == FPA1)
+            {
                 let frames = audio.samples.max(0) as usize;
                 let channels = audio.channels.max(0) as usize;
                 let stride = frames * 4;
                 if stride.saturating_mul(channels) <= audio.data_length.max(0) as usize {
-                    crate::audio::capture_planar(shared, audio.data, frames, stride, channels,
-                        audio.sample_rate as usize, 32768.0, &mut audio_phase, clock.stamp(audio.timestamp, now));
+                    crate::audio::capture_planar(
+                        shared,
+                        audio.data,
+                        frames,
+                        stride,
+                        channels,
+                        audio.sample_rate as usize,
+                        32768.0,
+                        &mut audio_phase,
+                        clock.stamp(audio.timestamp, now),
+                    );
                 }
-            } else if let Some((video, frame)) = media.as_ref().filter(|frame| frame.frame_type == VIDEO)
+            } else if let Some((video, frame)) = media
+                .as_ref()
+                .filter(|frame| frame.frame_type == VIDEO)
                 .and_then(|video| unpack(video).map(|frame| (video, frame)))
             {
-                if last_frame.is_none() { *shared.status.lock().unwrap() = "Receiving OMT video".into(); }
+                if last_frame.is_none() {
+                    *shared.status.lock().unwrap() = "Receiving OMT video".into();
+                }
                 last_frame = Some(now);
-                let stamp = if thumbnail { now } else {
+                let stamp = if thumbnail {
+                    now
+                } else {
                     clock.stamp(video.timestamp, now).unwrap_or(now)
                 };
                 clock.queue_video(frame, stamp);
                 clock.present(shared, now);
-                if thumbnail { break; }
+                if thumbnail {
+                    break;
+                }
             } else if last_frame.is_some_and(|t: Instant| t.elapsed() >= Duration::from_secs(3)) {
                 last_frame = None;
                 *shared.status.lock().unwrap() = "Waiting for OMT signal…".into();
@@ -318,19 +438,39 @@ unsafe fn unpack(frame: &MediaFrame) -> Option<Frame> {
     let w = usize::try_from(frame.width).ok()?;
     let h = usize::try_from(frame.height).ok()?;
     let stride = usize::try_from(frame.stride).ok()?;
-    if w == 0 || h == 0 || w > 8192 || h > 8192 || stride < w * 4 || stride > 65_536
-        || frame.data.is_null() || !matches!(frame.codec, BGRA | BGRX) { return None; }
-    if usize::try_from(frame.data_length).ok()? < (h - 1) * stride + w * 4 { return None; }
+    if w == 0
+        || h == 0
+        || w > 8192
+        || h > 8192
+        || stride < w * 4
+        || stride > 65_536
+        || frame.data.is_null()
+        || !matches!(frame.codec, BGRA | BGRX)
+    {
+        return None;
+    }
+    if usize::try_from(frame.data_length).ok()? < (h - 1) * stride + w * 4 {
+        return None;
+    }
     let mut rgba = Vec::with_capacity(w * h * 4);
     let alpha = frame.codec == BGRA && frame.flags & 2 != 0;
     let premultiplied = alpha && frame.flags & 4 != 0;
     for y in 0..h {
         for pixel in std::slice::from_raw_parts(frame.data.add(y * stride), w * 4).chunks_exact(4) {
             let a = if alpha { pixel[3] } else { 255 };
-            let straight = |c: u8| if premultiplied && a > 0 {
-                (u16::from(c) * 255 / u16::from(a)).min(255) as u8
-            } else { c };
-            rgba.extend_from_slice(&[straight(pixel[2]), straight(pixel[1]), straight(pixel[0]), a]);
+            let straight = |c: u8| {
+                if premultiplied && a > 0 {
+                    (u16::from(c) * 255 / u16::from(a)).min(255) as u8
+                } else {
+                    c
+                }
+            };
+            rgba.extend_from_slice(&[
+                straight(pixel[2]),
+                straight(pixel[1]),
+                straight(pixel[0]),
+                a,
+            ]);
         }
     }
     Some(Frame { w, h, rgba })
@@ -356,24 +496,45 @@ impl Sender {
                 *report.lock().unwrap() = (error, true);
             }
         });
-        Self { frames, stop, subscribed, status }
+        Self {
+            frames,
+            stop,
+            subscribed,
+            status,
+        }
     }
 
-    pub fn submit(&self, frame: NetworkFrame, audio: crate::audio::Packet) { let _ = self.frames.try_send((frame, audio)); }
-    pub fn stop(&self) { self.stop.store(true, Relaxed); }
-    pub fn subscribed(&self) -> bool { self.subscribed.load(Relaxed) }
-    pub fn status(&self) -> (String, bool) { self.status.lock().unwrap().clone() }
+    pub fn submit(&self, frame: NetworkFrame, audio: crate::audio::Packet) {
+        let _ = self.frames.try_send((frame, audio));
+    }
+    pub fn stop(&self) {
+        self.stop.store(true, Relaxed);
+    }
+    pub fn subscribed(&self) -> bool {
+        self.subscribed.load(Relaxed)
+    }
+    pub fn status(&self) -> (String, bool) {
+        self.status.lock().unwrap().clone()
+    }
 }
 
-fn send(name: &str, fps: f64, quality: u8, frames: mpsc::Receiver<(NetworkFrame, crate::audio::Packet)>,
-    stop: &AtomicBool, subscribed: &AtomicBool, status: &Mutex<(String, bool)>) -> Result<(), String>
-{
+fn send(
+    name: &str,
+    fps: f64,
+    quality: u8,
+    frames: mpsc::Receiver<(NetworkFrame, crate::audio::Packet)>,
+    stop: &AtomicBool,
+    subscribed: &AtomicBool,
+    status: &Mutex<(String, bool)>,
+) -> Result<(), String> {
     let api = api()?;
     let name = CString::new(name).map_err(|_| "Invalid OMT output name")?;
     let (n, d) = crate::media::rate_fraction(fps as f32);
     unsafe {
         let sender = (api.send_create)(name.as_ptr(), i32::from(quality));
-        if sender.is_null() { return Err("Could not create OMT sender".into()); }
+        if sender.is_null() {
+            return Err("Could not create OMT sender".into());
+        }
         *status.lock().unwrap() = ("Waiting for OMT receivers…".into(), false);
         let start = Instant::now();
         let mut last_check = start - Duration::from_millis(250);
@@ -382,7 +543,15 @@ fn send(name: &str, fps: f64, quality: u8, frames: mpsc::Receiver<(NetworkFrame,
                 last_check = Instant::now();
                 let active = (api.connections)(sender) > 0;
                 if active != subscribed.swap(active, Relaxed) {
-                    *status.lock().unwrap() = (if active { "Sending OMT video" } else { "Waiting for OMT receivers…" }.into(), false);
+                    *status.lock().unwrap() = (
+                        if active {
+                            "Sending OMT video"
+                        } else {
+                            "Waiting for OMT receivers…"
+                        }
+                        .into(),
+                        false,
+                    );
                 }
             }
             let (frame, packet) = match frames.recv_timeout(Duration::from_millis(100)) {
@@ -431,11 +600,22 @@ fn send(name: &str, fps: f64, quality: u8, frames: mpsc::Receiver<(NetworkFrame,
 fn omt_compressed_loopback() {
     let name = format!("LiveMix OMT direct {}", crate::replay_stamp());
     let sender = Sender::start(name.clone(), 25.0, 50);
-    let source = (0..3).find_map(|_| discover().unwrap().into_iter().find(|source| source.contains(&name)))
+    let source = (0..3)
+        .find_map(|_| {
+            discover()
+                .unwrap()
+                .into_iter()
+                .find(|source| source.contains(&name))
+        })
         .unwrap_or_else(|| panic!("OMT sender was not discovered: {:?}", sender.status()));
     let path = std::env::temp_dir().join(format!("livemix-omt-{}.mkv", crate::replay_stamp()));
-    let (recording, error, index, worker) = record_compressed(source, path.clone(), Instant::now(), true, true);
-    let frame = NetworkFrame { pixels: Arc::new([20, 55, 180, 255].repeat(320 * 180)), width: 320, height: 180 };
+    let (recording, error, index, worker) =
+        record_compressed(source, path.clone(), Instant::now(), true, true);
+    let frame = NetworkFrame {
+        pixels: Arc::new([20, 55, 180, 255].repeat(320 * 180)),
+        width: 320,
+        height: 180,
+    };
     let packet: crate::audio::Packet = vec![[4800, -4800]; 1920].into();
     let index = index.unwrap();
     let deadline = Instant::now() + Duration::from_secs(8);
@@ -445,20 +625,43 @@ fn omt_compressed_loopback() {
     }
     assert!(!worker.is_finished(), "{:?}", error);
     assert!(index.lock().unwrap().len() >= 32);
-    let result = crate::stream::command().args(["-v", "error", "-xerror", "-ss", "0.50", "-i"])
-        .arg(&path).args(["-map", "0:v:0", "-map", "0:a:0", "-f", "null", "-"]).output().unwrap();
-    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    let result = crate::stream::command()
+        .args(["-v", "error", "-xerror", "-ss", "0.50", "-i"])
+        .arg(&path)
+        .args(["-map", "0:v:0", "-map", "0:a:0", "-f", "null", "-"])
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
     let folder = path.parent().unwrap();
-    let mut segment = crate::replay::Segment { start: 0, end: 1000, ..Default::default() };
+    let mut segment = crate::replay::Segment {
+        start: 0,
+        end: 1000,
+        ..Default::default()
+    };
     segment.files[0] = Some(path.file_name().unwrap().to_string_lossy().into_owned());
     let index = index.lock().unwrap();
     let first = index[0].0;
-    segment.frames[0] = index.iter().map(|(stamp, media_ms)| crate::replay::FrameStamp {
-        show_ms: stamp.saturating_duration_since(first).as_millis() as u64, media_ms: *media_ms,
-    }).collect();
+    segment.frames[0] = index
+        .iter()
+        .map(|(stamp, media_ms)| crate::replay::FrameStamp {
+            show_ms: stamp.saturating_duration_since(first).as_millis() as u64,
+            media_ms: *media_ms,
+        })
+        .collect();
     drop(index);
     let output = path.with_extension("mp4");
-    let event = crate::replay::Event { id: 1, start: 200, end: 800, speed: 50, angles: [true; 8], ..Default::default() };
+    let event = crate::replay::Event {
+        id: 1,
+        start: 200,
+        end: 800,
+        speed: 50,
+        angles: [true; 8],
+        ..Default::default()
+    };
     crate::replay::event_media(folder, &[segment], &event, 0, event.speed, &output).unwrap();
     assert!(std::fs::metadata(&output).unwrap().len() > 1024);
     assert!(!worker.is_finished());
@@ -477,20 +680,32 @@ fn omt_video_loopback() {
     let sender = Sender::start(name.clone(), 25.0, 50);
     let mut source = None;
     for _ in 0..3 {
-        source = discover().unwrap().into_iter().find(|source| source.contains(&name));
-        if source.is_some() { break; }
+        source = discover()
+            .unwrap()
+            .into_iter()
+            .find(|source| source.contains(&name));
+        if source.is_some() {
+            break;
+        }
     }
-    let source = source.unwrap_or_else(|| panic!("OMT sender was not discovered: {:?}", sender.status()));
+    let source =
+        source.unwrap_or_else(|| panic!("OMT sender was not discovered: {:?}", sender.status()));
     assert!(!sender.subscribed());
     let input = Arc::new(Shared::default());
     let receiver = Arc::clone(&input);
     let worker = std::thread::spawn(move || run_capture(receiver, &source));
-    let frame = NetworkFrame { pixels: Arc::new([20, 55, 180, 255].repeat(320 * 180)), width: 320, height: 180 };
+    let frame = NetworkFrame {
+        pixels: Arc::new([20, 55, 180, 255].repeat(320 * 180)),
+        width: 320,
+        height: 180,
+    };
     let deadline = Instant::now() + Duration::from_secs(8);
     let packet: crate::audio::Packet = vec![[4800, -4800]; 1920].into();
     let mut level = 0.0;
     while (input.seq.load(Relaxed) == 0 || level < 0.1) && Instant::now() < deadline {
-        if sender.subscribed() { sender.submit(frame.clone(), packet.clone()); }
+        if sender.subscribed() {
+            sender.submit(frame.clone(), packet.clone());
+        }
         std::thread::sleep(Duration::from_millis(40));
         level = crate::audio::input_peak((&input, false, 1.0), Instant::now());
     }
@@ -498,8 +713,18 @@ fn omt_video_loopback() {
     sender.stop();
     worker.join().unwrap();
     let frame = input.frame.lock().unwrap();
-    let frame = frame.as_ref().unwrap_or_else(|| panic!("receiver: {}, sender: {:?}", input.status.lock().unwrap(), sender.status()));
+    let frame = frame.as_ref().unwrap_or_else(|| {
+        panic!(
+            "receiver: {}, sender: {:?}",
+            input.status.lock().unwrap(),
+            sender.status()
+        )
+    });
     assert_eq!((frame.w, frame.h), (320, 180));
     assert!(level >= 0.1, "OMT stereo audio was not received");
-    assert!(frame.rgba[0] > 145 && frame.rgba[2] < 55, "color {:?}", &frame.rgba[..4]);
+    assert!(
+        frame.rgba[0] > 145 && frame.rgba[2] < 55,
+        "color {:?}",
+        &frame.rgba[..4]
+    );
 }

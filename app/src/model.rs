@@ -48,7 +48,14 @@ pub const ALL_EFFECTS: [Effect; 19] = [
     Effect::Cut,
 ];
 
-pub const OVERLAY_EFFECTS: [Effect; 6] = [Effect::Fade, Effect::Zoom, Effect::Wipe, Effect::Slide, Effect::VerticalSlide, Effect::Cut];
+pub const OVERLAY_EFFECTS: [Effect; 6] = [
+    Effect::Fade,
+    Effect::Zoom,
+    Effect::Wipe,
+    Effect::Slide,
+    Effect::VerticalSlide,
+    Effect::Cut,
+];
 
 impl Effect {
     pub fn name(self) -> &'static str {
@@ -101,7 +108,10 @@ pub const CATEGORIES: [(&str, Color32); 6] = [
 pub enum Kind {
     Colour(Color32),
     Bars,
-    Title { text: String, sub: String },
+    Title {
+        text: String,
+        sub: String,
+    },
     GtTitle {
         path: String,
         texts: std::collections::BTreeMap<String, String>,
@@ -110,34 +120,72 @@ pub enum Kind {
     Blank,
     Clock,
     Camera(u32),
-    Video { hue: f32 },
+    Video {
+        hue: f32,
+    },
     Image(u32),
     /// A real capture device (webcam, capture card, Blackmagic device).
-    Device { link: String, blackmagic: bool },
+    Device {
+        link: String,
+        blackmagic: bool,
+    },
     /// A real video file.
-    VideoFile { path: String },
-    AudioFile { path: String },
+    VideoFile {
+        path: String,
+    },
+    AudioFile {
+        path: String,
+    },
     /// A real picture file.
-    ImageFile { path: String },
+    ImageFile {
+        path: String,
+    },
     /// "List": several video files played one after another (original's Video List input).
-    VideoList { paths: Vec<String>, idx: usize },
+    VideoList {
+        paths: Vec<String>,
+        idx: usize,
+    },
     /// "Instant Replay": the selected replay event angle, played like a video file.
-    Replay { path: String, channel: usize },
+    Replay {
+        path: String,
+        channel: usize,
+    },
     /// "NDI / Desktop Capture": the whole Windows desktop.
     Desktop,
     /// "Image Sequence / Stinger": a folder of numbered pictures played as video.
-    ImageSequence { folder: String },
+    ImageSequence {
+        folder: String,
+    },
     /// "Photos": a slideshow of the pictures in a folder.
-    Photos { folder: String },
-    Presentation { path: String },
-    Web { url: String, transparent: bool },
-    VirtualSet { camera: u8, previous: u8, changed_at: f64 },
-    Mix { tally: bool },
+    Photos {
+        folder: String,
+    },
+    Presentation {
+        path: String,
+    },
+    Web {
+        url: String,
+        transparent: bool,
+    },
+    VirtualSet {
+        camera: u8,
+        previous: u8,
+        changed_at: f64,
+    },
+    Mix {
+        tally: bool,
+    },
     /// "Video Delay" (legacy type 10): a delayed copy of another input. The original
     /// buffers the source at the chosen resolution for `seconds` (frmInput tVideoDelay).
-    VideoDelay { source: Option<u32>, seconds: f32, resolution: [u32; 2] },
+    VideoDelay {
+        source: Option<u32>,
+        seconds: f32,
+        resolution: [u32; 2],
+    },
     /// "Telestrator" (preset type 5001): a transparent drawing layer over the program.
-    Telestrator { strokes: Vec<Telestroke> },
+    Telestrator {
+        strokes: Vec<Telestroke>,
+    },
     /// "Teleprompter": a script that scrolls up the picture at the reading speed. `Input::pos`
     /// is the scroll position in lines and `Input::duration` the script length in lines.
     Teleprompter(Prompter),
@@ -208,33 +256,72 @@ const MAX_SCRIPT_BYTES: u64 = 4 * 1024 * 1024;
 /// Reads a script from a text file: UTF-8 (with or without a BOM), UTF-16 with a BOM, or the
 /// Windows ANSI text older editors save. Line endings become `\n`.
 pub fn read_script(path: &std::path::Path) -> Result<String, String> {
-    let meta = std::fs::metadata(path).map_err(|e| format!("Could not read {}: {e}", path.display()))?;
+    let meta =
+        std::fs::metadata(path).map_err(|e| format!("Could not read {}: {e}", path.display()))?;
     if meta.len() > MAX_SCRIPT_BYTES {
         return Err("The script is larger than 4 MB".into());
     }
-    let bytes = std::fs::read(path).map_err(|e| format!("Could not read {}: {e}", path.display()))?;
+    let bytes =
+        std::fs::read(path).map_err(|e| format!("Could not read {}: {e}", path.display()))?;
     Ok(decode_script(&bytes))
 }
 
 pub fn decode_script(bytes: &[u8]) -> String {
-    let text = if let Some(rest) = bytes.strip_prefix(&[0xFF, 0xFE]).or_else(|| bytes.strip_prefix(&[0xFE, 0xFF])) {
+    let text = if let Some(rest) = bytes
+        .strip_prefix(&[0xFF, 0xFE])
+        .or_else(|| bytes.strip_prefix(&[0xFE, 0xFF]))
+    {
         let big = bytes.starts_with(&[0xFE, 0xFF]);
-        let units: Vec<u16> = rest.chunks_exact(2)
-            .map(|c| if big { u16::from_be_bytes([c[0], c[1]]) } else { u16::from_le_bytes([c[0], c[1]]) }).collect();
+        let units: Vec<u16> = rest
+            .chunks_exact(2)
+            .map(|c| {
+                if big {
+                    u16::from_be_bytes([c[0], c[1]])
+                } else {
+                    u16::from_le_bytes([c[0], c[1]])
+                }
+            })
+            .collect();
         String::from_utf16_lossy(&units)
     } else {
         let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
         match std::str::from_utf8(bytes) {
             Ok(text) => text.to_owned(),
             // Not UTF-8: Windows-1252, whose 0xA0..=0xFF match Unicode.
-            Err(_) => bytes.iter().map(|&b| match b {
-                0x80 => '€', 0x82 => '‚', 0x83 => 'ƒ', 0x84 => '„', 0x85 => '…', 0x86 => '†', 0x87 => '‡',
-                0x88 => 'ˆ', 0x89 => '‰', 0x8A => 'Š', 0x8B => '‹', 0x8C => 'Œ', 0x8E => 'Ž',
-                0x91 => '‘', 0x92 => '’', 0x93 => '“', 0x94 => '”', 0x95 => '•', 0x96 => '–', 0x97 => '—',
-                0x98 => '˜', 0x99 => '™', 0x9A => 'š', 0x9B => '›', 0x9C => 'œ', 0x9E => 'ž', 0x9F => 'Ÿ',
-                0x81 | 0x8D | 0x8F | 0x90 | 0x9D => '\u{FFFD}',
-                b => char::from(b),
-            }).collect(),
+            Err(_) => bytes
+                .iter()
+                .map(|&b| match b {
+                    0x80 => '€',
+                    0x82 => '‚',
+                    0x83 => 'ƒ',
+                    0x84 => '„',
+                    0x85 => '…',
+                    0x86 => '†',
+                    0x87 => '‡',
+                    0x88 => 'ˆ',
+                    0x89 => '‰',
+                    0x8A => 'Š',
+                    0x8B => '‹',
+                    0x8C => 'Œ',
+                    0x8E => 'Ž',
+                    0x91 => '‘',
+                    0x92 => '’',
+                    0x93 => '“',
+                    0x94 => '”',
+                    0x95 => '•',
+                    0x96 => '–',
+                    0x97 => '—',
+                    0x98 => '˜',
+                    0x99 => '™',
+                    0x9A => 'š',
+                    0x9B => '›',
+                    0x9C => 'œ',
+                    0x9E => 'ž',
+                    0x9F => 'Ÿ',
+                    0x81 | 0x8D | 0x8F | 0x90 | 0x9D => '\u{FFFD}',
+                    b => char::from(b),
+                })
+                .collect(),
         }
     };
     text.replace("\r\n", "\n").replace('\r', "\n")
@@ -243,16 +330,30 @@ pub fn decode_script(bytes: &[u8]) -> String {
 impl Prompter {
     /// Wrapped lines in the script as measured by the last draw (0 before the first draw).
     pub fn speech_active(&self, now: f64) -> bool {
-        self.last_voice.is_some_and(|(source, heard)| self.audio_source == Some(source)
-            && now - heard <= f64::from(self.silence_hold_ms.min(3000)) / 1000.0)
+        self.last_voice.is_some_and(|(source, heard)| {
+            self.audio_source == Some(source)
+                && now - heard <= f64::from(self.silence_hold_ms.min(3000)) / 1000.0
+        })
     }
 
     fn audio_allows_scroll(&mut self, now: f64, peak: Option<f32>) -> bool {
-        let Some(source) = self.audio_source else { self.last_voice = None; return true; };
-        let Some(peak) = peak else { self.last_voice = None; return false; };
+        let Some(source) = self.audio_source else {
+            self.last_voice = None;
+            return true;
+        };
+        let Some(peak) = peak else {
+            self.last_voice = None;
+            return false;
+        };
         let threshold = self.speech_threshold_db.clamp(-60.0, -6.0);
-        let threshold = if self.speech_active(now) { threshold - 3.0 } else { threshold };
-        if peak >= 10.0_f32.powf(threshold / 20.0) { self.last_voice = Some((source, now)); }
+        let threshold = if self.speech_active(now) {
+            threshold - 3.0
+        } else {
+            threshold
+        };
+        if peak >= 10.0_f32.powf(threshold / 20.0) {
+            self.last_voice = Some((source, now));
+        }
         self.speech_active(now)
     }
 
@@ -286,23 +387,54 @@ impl Kind {
     pub fn playable(&self) -> bool {
         match self {
             Kind::Replay { path, .. } => !path.is_empty(),
-            _ => matches!(self, Kind::Video { .. } | Kind::VideoFile { .. } | Kind::AudioFile { .. } | Kind::VideoList { .. } | Kind::ImageSequence { .. } | Kind::Photos { .. } | Kind::Presentation { .. } | Kind::Teleprompter(_)),
+            _ => matches!(
+                self,
+                Kind::Video { .. }
+                    | Kind::VideoFile { .. }
+                    | Kind::AudioFile { .. }
+                    | Kind::VideoList { .. }
+                    | Kind::ImageSequence { .. }
+                    | Kind::Photos { .. }
+                    | Kind::Presentation { .. }
+                    | Kind::Teleprompter(_)
+            ),
         }
     }
     pub fn has_audio(&self) -> bool {
         match self {
             Kind::Replay { path, .. } => !path.is_empty(),
-            _ => matches!(self, Kind::Device { .. } | Kind::VideoFile { .. } | Kind::AudioFile { .. } | Kind::VideoList { .. } | Kind::VideoDelay { .. } | Kind::Web { .. }),
+            _ => matches!(
+                self,
+                Kind::Device { .. }
+                    | Kind::VideoFile { .. }
+                    | Kind::AudioFile { .. }
+                    | Kind::VideoList { .. }
+                    | Kind::VideoDelay { .. }
+                    | Kind::Web { .. }
+            ),
         }
     }
     /// The input a Video Delay copies (None for every other kind).
     pub fn transparent(&self) -> bool {
-        matches!(self, Kind::Title { .. } | Kind::GtTitle { .. } | Kind::Blank | Kind::ImageFile { .. } | Kind::ImageSequence { .. })
+        matches!(
+            self,
+            Kind::Title { .. }
+                | Kind::GtTitle { .. }
+                | Kind::Blank
+                | Kind::ImageFile { .. }
+                | Kind::ImageSequence { .. }
+        )
     }
     pub fn keyable(&self) -> bool {
         match self {
             Kind::Replay { path, .. } => !path.is_empty(),
-            _ => matches!(self, Kind::Device { .. } | Kind::VideoFile { .. } | Kind::VideoList { .. } | Kind::Desktop),
+            _ => matches!(
+                self,
+                Kind::Device { .. }
+                    | Kind::VideoFile { .. }
+                    | Kind::VideoList { .. }
+                    | Kind::Desktop
+            ),
         }
     }
 
@@ -317,7 +449,10 @@ impl Kind {
 
     pub fn gt_seconds(&self, exiting: bool) -> Option<f32> {
         match self {
-            Self::GtTitle { document: Some(doc), .. } => doc.seconds(exiting),
+            Self::GtTitle {
+                document: Some(doc),
+                ..
+            } => doc.seconds(exiting),
             _ => None,
         }
     }
@@ -327,7 +462,15 @@ impl Kind {
             Kind::Replay { path, .. } => !path.is_empty(),
             _ => matches!(
                 self,
-                Kind::Device { .. } | Kind::VideoFile { .. } | Kind::AudioFile { .. } | Kind::VideoList { .. } | Kind::Desktop | Kind::ImageSequence { .. } | Kind::Photos { .. } | Kind::Presentation { .. } | Kind::Web { .. }
+                Kind::Device { .. }
+                    | Kind::VideoFile { .. }
+                    | Kind::AudioFile { .. }
+                    | Kind::VideoList { .. }
+                    | Kind::Desktop
+                    | Kind::ImageSequence { .. }
+                    | Kind::Photos { .. }
+                    | Kind::Presentation { .. }
+                    | Kind::Web { .. }
             ),
         }
     }
@@ -343,7 +486,11 @@ pub struct Key {
 
 impl Default for Key {
     fn default() -> Self {
-        Key { on: false, colour: [0, 177, 64], tolerance: 60 }
+        Key {
+            on: false,
+            colour: [0, 177, 64],
+            tolerance: 60,
+        }
     }
 }
 
@@ -362,7 +509,12 @@ pub struct Position {
 
 impl Default for Position {
     fn default() -> Self {
-        Position { zoom: 1.0, pan_x: 0.0, pan_y: 0.0, crop: [0.0, 0.0, 1.0, 1.0] }
+        Position {
+            zoom: 1.0,
+            pan_x: 0.0,
+            pan_y: 0.0,
+            crop: [0.0, 0.0, 1.0, 1.0],
+        }
     }
 }
 
@@ -421,8 +573,15 @@ pub struct Layer {
 
 impl Default for Layer {
     fn default() -> Self {
-        Layer { on: false, input: None, place: Position::default(), scale: [1.0; 2], border: false,
-            border_colour: [0xff, 0xff, 0xff], border_width: 0.02 }
+        Layer {
+            on: false,
+            input: None,
+            place: Position::default(),
+            scale: [1.0; 2],
+            border: false,
+            border_colour: [0xff, 0xff, 0xff],
+            border_width: 0.02,
+        }
     }
 }
 
@@ -432,12 +591,17 @@ pub const LAYERS: usize = 10;
 #[test]
 fn last_preset_entry_handles_windows_text_markers() {
     let path = "C:\\Projetos\\Transmissão ao vivo.livemix";
-    assert_eq!(last_preset_entry(&format!("\u{feff}{path}\r\n")), Some(path.into()));
+    assert_eq!(
+        last_preset_entry(&format!("\u{feff}{path}\r\n")),
+        Some(path.into())
+    );
     assert_eq!(last_preset_entry(" \r\n"), None);
 }
 
 fn last_preset_entry(text: &str) -> Option<std::path::PathBuf> {
-    let path = text.trim_start_matches('\u{feff}').trim_end_matches(['\r', '\n']);
+    let path = text
+        .trim_start_matches('\u{feff}')
+        .trim_end_matches(['\r', '\n']);
     (!path.trim().is_empty()).then(|| std::path::PathBuf::from(path))
 }
 
@@ -460,7 +624,9 @@ pub struct ColourAdjust {
 
 impl ColourAdjust {
     pub fn apply(self, pixels: &mut [u8]) {
-        if self == Self::default() { return; }
+        if self == Self::default() {
+            return;
+        }
         let brightness = self.brightness.clamp(-1.0, 1.0);
         let contrast = 1.0 + self.contrast.clamp(-1.0, 1.0);
         let saturation = 1.0 + self.saturation.clamp(-1.0, 1.0);
@@ -474,8 +640,10 @@ impl ColourAdjust {
         let span = (white - black).max(0.1);
         let alpha = 1.0 + self.alpha.clamp(-1.0, 1.0);
         for pixel in pixels.chunks_exact_mut(4) {
-            let luma = (f32::from(pixel[0]) * 0.2126 + f32::from(pixel[1]) * 0.7152
-                + f32::from(pixel[2]) * 0.0722) / 255.0;
+            let luma = (f32::from(pixel[0]) * 0.2126
+                + f32::from(pixel[1]) * 0.7152
+                + f32::from(pixel[2]) * 0.0722)
+                / 255.0;
             for (channel, gain) in pixel[..3].iter_mut().zip(gain) {
                 let mut v = f32::from(*channel) / 255.0;
                 v = luma + (v - luma) * saturation;
@@ -608,8 +776,12 @@ impl Input {
             && self.colour_adjust == ColourAdjust::default()
             && self.colour_fx == crate::colour_fx::Effects::default()
             && !self.key.on
-            && !self.mirror && !self.sharpen && !self.deinterlace
-            && !self.rec601 && !self.premultiplied && !self.flatten
+            && !self.mirror
+            && !self.sharpen
+            && !self.deinterlace
+            && !self.rec601
+            && !self.premultiplied
+            && !self.flatten
             && self.aspect <= 0.0
             && self.delay_frames == 0
     }
@@ -627,64 +799,126 @@ impl Input {
     /// Sets a GT field by name (with or without `.Text`) and starts its data-change animation.
     /// Returns whether the text changed.
     pub fn set_gt_field(&mut self, field: &str, value: String, now: f64) -> Result<bool, String> {
-        let Kind::GtTitle { texts, document: Some(document), .. } = &mut self.kind else {
+        let Kind::GtTitle {
+            texts,
+            document: Some(document),
+            ..
+        } = &mut self.kind
+        else {
             return Err("This input is not a GT Title.".into());
         };
         let lower = field.to_ascii_lowercase();
-        let (name, default) = document.fields.iter().find(|(name, _)| {
-            name.eq_ignore_ascii_case(field) || lower.strip_suffix(".text").is_some_and(|base| name.eq_ignore_ascii_case(base))
-        }).map(|(name, default)| (name.clone(), default.clone())).ok_or("Unknown GT title field")?;
+        let (name, default) = document
+            .fields
+            .iter()
+            .find(|(name, _)| {
+                name.eq_ignore_ascii_case(field)
+                    || lower
+                        .strip_suffix(".text")
+                        .is_some_and(|base| name.eq_ignore_ascii_case(base))
+            })
+            .map(|(name, default)| (name.clone(), default.clone()))
+            .ok_or("Unknown GT title field")?;
         let current = texts.get(&name).unwrap_or(&default).clone();
-        if current == value { return Ok(false); }
+        if current == value {
+            return Ok(false);
+        }
         let age = |change: &crate::gt::DataChange| (now - change.started).max(0.0) as f32;
         // A field that was still animating out keeps showing the text it was leaving.
-        let previous = self.gt_changes.iter().find(|change| {
-            change.field == name && matches!(document.data_cue(age(change), &change.field), Some(crate::gt::Cue::DataOut(_, _)))
-        }).map_or(current, |change| change.previous.clone());
-        if value == default { texts.remove(&name); } else { texts.insert(name.clone(), value); }
-        self.gt_changes.retain(|change| change.field != name && document.data_cue(age(change), &change.field).is_some());
-        self.gt_changes.push(crate::gt::DataChange { started: now, field: name, previous });
+        let previous = self
+            .gt_changes
+            .iter()
+            .find(|change| {
+                change.field == name
+                    && matches!(
+                        document.data_cue(age(change), &change.field),
+                        Some(crate::gt::Cue::DataOut(_, _))
+                    )
+            })
+            .map_or(current, |change| change.previous.clone());
+        if value == default {
+            texts.remove(&name);
+        } else {
+            texts.insert(name.clone(), value);
+        }
+        self.gt_changes.retain(|change| {
+            change.field != name && document.data_cue(age(change), &change.field).is_some()
+        });
+        self.gt_changes.push(crate::gt::DataChange {
+            started: now,
+            field: name,
+            previous,
+        });
         Ok(true)
     }
 
     /// The title field a countdown shortcut names: a field name (with or without `.Text`), a
     /// 0-based index (the original's SelectedIndex), or the first field when none is given.
     pub fn countdown_field(&self, field: Option<&str>) -> Result<String, String> {
-        let Kind::GtTitle { document: Some(document), .. } = &self.kind else {
+        let Kind::GtTitle {
+            document: Some(document),
+            ..
+        } = &self.kind
+        else {
             return Err("Countdowns need a GT Title input".into());
         };
         let names: Vec<&String> = document.fields.keys().collect();
         let Some(field) = field.filter(|f| !f.is_empty()) else {
-            return names.first().map(|name| (*name).clone()).ok_or_else(|| "This title has no text fields".into());
+            return names
+                .first()
+                .map(|name| (*name).clone())
+                .ok_or_else(|| "This title has no text fields".into());
         };
         if let Ok(index) = field.parse::<usize>() {
-            return names.get(index).map(|name| (*name).clone()).ok_or_else(|| format!("No title field {index}"));
+            return names
+                .get(index)
+                .map(|name| (*name).clone())
+                .ok_or_else(|| format!("No title field {index}"));
         }
         let lower = field.to_ascii_lowercase();
-        names.into_iter().find(|name| name.eq_ignore_ascii_case(field)
-            || lower.strip_suffix(".text").is_some_and(|base| name.eq_ignore_ascii_case(base)))
-            .cloned().ok_or_else(|| format!("Unknown GT title field {field:?}"))
+        names
+            .into_iter()
+            .find(|name| {
+                name.eq_ignore_ascii_case(field)
+                    || lower
+                        .strip_suffix(".text")
+                        .is_some_and(|base| name.eq_ignore_ascii_case(base))
+            })
+            .cloned()
+            .ok_or_else(|| format!("Unknown GT title field {field:?}"))
     }
 
     /// Advances this title's countdowns (the original's 250 ms timer) and writes their text into
     /// the fields. Like the original, the text is replaced without a data-change animation.
     pub fn tick_countdowns(&mut self, now: f64) {
-        if self.countdowns.is_empty() { return; }
-        let Kind::GtTitle { texts, .. } = &mut self.kind else { return };
+        if self.countdowns.is_empty() {
+            return;
+        }
+        let Kind::GtTitle { texts, .. } = &mut self.kind else {
+            return;
+        };
         for (field, countdown) in &mut self.countdowns {
             countdown.tick(now);
             if let Some(value) = &countdown.value {
-                if texts.get(field) != Some(value) { texts.insert(field.clone(), value.clone()); }
+                if texts.get(field) != Some(value) {
+                    texts.insert(field.clone(), value.clone());
+                }
             }
         }
     }
 
     /// Plays a page animation (`Page1`, `Page2`…) of a GT title once.
     pub fn begin_gt_page(&mut self, page: usize, now: f64) -> Result<(), String> {
-        let Kind::GtTitle { document: Some(document), .. } = &self.kind else {
+        let Kind::GtTitle {
+            document: Some(document),
+            ..
+        } = &self.kind
+        else {
             return Err("This input is not a GT Title.".into());
         };
-        if document.page_seconds(page).is_none() { return Err(format!("This title has no Page{page} animation")); }
+        if document.page_seconds(page).is_none() {
+            return Err(format!("This title has no Page{page} animation"));
+        }
         self.gt_page = Some((page, now));
         Ok(())
     }
@@ -832,18 +1066,42 @@ pub fn output_fps() -> f32 {
     }
 }
 pub fn set_output_fps(fps: f32) {
-    OUTPUT_FPS_BITS.store(fps.clamp(1.0, 240.0).to_bits(), std::sync::atomic::Ordering::Relaxed);
+    OUTPUT_FPS_BITS.store(
+        fps.clamp(1.0, 240.0).to_bits(),
+        std::sync::atomic::Ordering::Relaxed,
+    );
 }
 
 /// Output sizes offered for the project (frmInput's list 640x480 … 1920x1080, plus the New
 /// Preset sizes 2560x1440, 3840x2160, 2276x1280 and 3412x1920 from ss::e @0x1c9128).
-pub const OUTPUT_SIZES: [(u32, u32); 11] = [(640, 480), (720, 480), (720, 576), (768, 480), (768, 576), (1280, 720), (1920, 1080), (2560, 1440), (3840, 2160), (2276, 1280), (3412, 1920)];
+pub const OUTPUT_SIZES: [(u32, u32); 11] = [
+    (640, 480),
+    (720, 480),
+    (720, 576),
+    (768, 480),
+    (768, 576),
+    (1280, 720),
+    (1920, 1080),
+    (2560, 1440),
+    (3840, 2160),
+    (2276, 1280),
+    (3412, 1920),
+];
 /// Resolutions of the New Preset window, in the original's order (ss::e 0x060046cf @0x1c9128:
 /// 720x480, 720x576, 1280x720, 1920x1080, 2560x1440, 3840x2160, 2276x1280, 3412x1920), as
 /// OUTPUT_SIZES indexes.
 pub const NEW_PRESET_SIZES: [u8; 8] = [1, 2, 5, 6, 7, 8, 9, 10];
 /// Master Frame Rate choices (frames per second; for interlaced output: fields per second).
-pub const FRAME_RATES: [(&str, f32); 8] = [("23.976", 23.976), ("24", 24.0), ("25", 25.0), ("29.97", 29.97), ("30", 30.0), ("50", 50.0), ("59.94", 59.94), ("60", 60.0)];
+pub const FRAME_RATES: [(&str, f32); 8] = [
+    ("23.976", 23.976),
+    ("24", 24.0),
+    ("25", 25.0),
+    ("29.97", 29.97),
+    ("30", 30.0),
+    ("50", 50.0),
+    ("59.94", 59.94),
+    ("60", 60.0),
+];
 
 /// Steps of the New button.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -858,7 +1116,8 @@ pub enum NewStep {
 }
 
 /// Language file STOP_RECORDING: why New / Open is refused while outputs run.
-pub const STOP_OUTPUTS_MSG: &str = "Stop Recording, External Output, MultiCorder and Streaming before Opening a Preset.";
+pub const STOP_OUTPUTS_MSG: &str =
+    "Stop Recording, External Output, MultiCorder and Streaming before Opening a Preset.";
 
 /// Frame rate choices of the New Preset window: (name, FRAME_RATES index, interlaced) — ss::e
 /// (0x060046cf @0x1c9128) adds, in 100 ns frame durations: 400000 (25p), 333667 (29.97p),
@@ -936,8 +1195,17 @@ pub fn scope_layout(code: u8) -> (Option<[f32; 4]>, Vec<(u8, [f32; 4])>) {
         30 => (Some(right), vec![(SCOPE_PARADE, left)]),
         15 => (None, vec![(SCOPE_VECTOR, [0.21875, 0.0, 0.5625, 1.0])]),
         40 => (Some(right), vec![(SCOPE_VECTOR, vs_at(0.25, 0.5))]),
-        50 => (None, vec![(SCOPE_Y, left), (SCOPE_VECTOR, vs_at(0.75, 0.5))]),
-        60 => (Some(right), vec![(SCOPE_VECTOR, vs_at(0.25, 0.25)), (SCOPE_Y, [0.0, 0.5, 0.5, 0.5])]),
+        50 => (
+            None,
+            vec![(SCOPE_Y, left), (SCOPE_VECTOR, vs_at(0.75, 0.5))],
+        ),
+        60 => (
+            Some(right),
+            vec![
+                (SCOPE_VECTOR, vs_at(0.25, 0.25)),
+                (SCOPE_Y, [0.0, 0.5, 0.5, 0.5]),
+            ],
+        ),
         _ => (Some(full), Vec::new()),
     }
 }
@@ -967,7 +1235,11 @@ pub fn safe_area_guides(kind: u16, w: f32, h: f32) -> Vec<Guide> {
     };
     match kind {
         10 | 20 | 30 | 32 => {
-            let (title, action) = if kind == 30 || kind == 32 { (0.80, 0.90) } else { (0.90, 0.93) };
+            let (title, action) = if kind == 30 || kind == 32 {
+                (0.80, 0.90)
+            } else {
+                (0.90, 0.93)
+            };
             let (ty, th) = boxed(&mut g, title);
             boxed(&mut g, action);
             if kind == 20 || kind == 32 {
@@ -1163,11 +1435,7 @@ impl AddKind {
     }
 
     pub fn available(self) -> bool {
-        !matches!(
-            self,
-            AddKind::Dvd
-                | AddKind::Zoom
-        )
+        !matches!(self, AddKind::Dvd | AddKind::Zoom)
     }
     pub fn help(self) -> &'static str {
         match self {
@@ -1203,7 +1471,10 @@ impl AddKind {
         }
     }
     pub fn uses_device(self) -> bool {
-        matches!(self, AddKind::Camera | AddKind::HyperDeck | AddKind::AudioInput)
+        matches!(
+            self,
+            AddKind::Camera | AddKind::HyperDeck | AddKind::AudioInput
+        )
     }
 }
 
@@ -1265,8 +1536,14 @@ pub struct AddDialog {
 
 /// cboVideoDelayResolution entries in the original (frmInput tVideoDelay).
 pub const DELAY_RESOLUTIONS: [[u32; 2]; 8] = [
-    [640, 480], [720, 480], [720, 486], [720, 576],
-    [768, 480], [768, 576], [1280, 720], [1920, 1080],
+    [640, 480],
+    [720, 480],
+    [720, 486],
+    [720, 576],
+    [768, 480],
+    [768, 576],
+    [1280, 720],
+    [1920, 1080],
 ];
 
 pub struct Switcher {
@@ -1400,8 +1677,19 @@ pub const MV_AUTO: u32 = u32::MAX;
 pub const OUTPUT_COUNT: usize = 8;
 pub const AUDIO_BUS_NAMES: [&str; 8] = ["Master", "A", "B", "C", "D", "E", "F", "G"];
 pub const AUDIO_BUS_GROUPS: [(&str, u8); 13] = [
-    ("Master", 1), ("A", 2), ("B", 4), ("C", 8), ("D", 16), ("E", 32), ("F", 64), ("G", 128),
-    ("AB", 6), ("CD", 24), ("DE", 48), ("ABCD", 30), ("DEFG", 240),
+    ("Master", 1),
+    ("A", 2),
+    ("B", 4),
+    ("C", 8),
+    ("D", 16),
+    ("E", 32),
+    ("F", 64),
+    ("G", 128),
+    ("AB", 6),
+    ("CD", 24),
+    ("DE", 48),
+    ("ABCD", 30),
+    ("DEFG", 240),
 ];
 pub const AUDIO_BUS_ROUTE: u32 = 0x4000_0000;
 pub const REPLAY_ANGLES: usize = 8;
@@ -1435,13 +1723,25 @@ pub struct OutputRoute {
 
 impl Default for OutputRoute {
     fn default() -> Self {
-        Self { source: SRC_OUTPUT, overlays: true }
+        Self {
+            source: SRC_OUTPUT,
+            overlays: true,
+        }
     }
 }
 
 /// The original's enum MultiViewLayout (token 0x0200105c), in its order:
 /// Pro (= 0, the config default), Standard, Quad, Sixteen, One.
-pub const MV_LAYOUTS: [&str; 8] = ["Pro", "Standard", "Quad", "Sixteen", "One", "Nine", "Big Output", "Twelve"];
+pub const MV_LAYOUTS: [&str; 8] = [
+    "Pro",
+    "Standard",
+    "Quad",
+    "Sixteen",
+    "One",
+    "Nine",
+    "Big Output",
+    "Twelve",
+];
 
 /// MultiView frame the original lays out in (output format 1080i59.94).
 const MV_W: i32 = 1920;
@@ -1498,7 +1798,14 @@ fn mv_sizes(rows: i32, cols: i32) -> ((i32, i32), i32, i32, i32, i32, i32) {
 /// - Sixteen → `qu::e` (@ 0x1942e4, b(16, 14, 4, 4)): 4×4 — Preview, Output, then 14 inputs.
 /// - One → `qu::c` (@ 0x193fa4, b(1, 1, 1, 1)): the Output alone.
 pub fn mv_layout_boxes(layout: u8) -> Vec<([f32; 4], u32)> {
-    let norm = |x: i32, y: i32, w: i32, h: i32| [x as f32 / MV_W as f32, y as f32 / MV_H as f32, w as f32 / MV_W as f32, h as f32 / MV_H as f32];
+    let norm = |x: i32, y: i32, w: i32, h: i32| {
+        [
+            x as f32 / MV_W as f32,
+            y as f32 / MV_H as f32,
+            w as f32 / MV_W as f32,
+            h as f32 / MV_H as f32,
+        ]
+    };
     let grid = |rows: i32, cols: i32, count: i32| -> Vec<([f32; 4], u32)> {
         let ((sw, sh), b, pitch, left, _, _) = mv_sizes(rows, cols);
         (0..count)
@@ -1517,10 +1824,16 @@ pub fn mv_layout_boxes(layout: u8) -> Vec<([f32; 4], u32)> {
         0 | 1 => {
             let ((sw, sh), b, pitch, left, big_pitch, big_left) = mv_sizes(3, 4);
             let (bw, bh) = (sw * 2, sh * 2);
-            let mut v = vec![(norm(big_left, 0, bw, bh), SRC_PREVIEW), (norm(big_left + big_pitch, 0, bw, bh), SRC_OUTPUT)];
+            let mut v = vec![
+                (norm(big_left, 0, bw, bh), SRC_PREVIEW),
+                (norm(big_left + big_pitch, 0, bw, bh), SRC_OUTPUT),
+            ];
             for k in 0..8 {
                 let (r, c) = (k / 4, k % 4);
-                v.push((norm(left + c * pitch, bh + b + r * (sh + b), sw, sh), MV_AUTO));
+                v.push((
+                    norm(left + c * pitch, bh + b + r * (sh + b), sw, sh),
+                    MV_AUTO,
+                ));
             }
             v
         }
@@ -1533,10 +1846,16 @@ pub fn mv_layout_boxes(layout: u8) -> Vec<([f32; 4], u32)> {
         6 => {
             let ((sw, sh), b, pitch, left, _, _) = mv_sizes(4, 4);
             let gap = pitch - sw;
-            let mut v = vec![(norm(left, 0, 3 * sw + 2 * gap, 3 * sh + 2 * b), SRC_OUTPUT),
-                (norm(left + 3 * pitch, 0, sw, sh), SRC_PREVIEW)];
-            for row in 1..3 { v.push((norm(left + 3 * pitch, row * (sh + b), sw, sh), MV_AUTO)); }
-            for column in 0..4 { v.push((norm(left + column * pitch, 3 * (sh + b), sw, sh), MV_AUTO)); }
+            let mut v = vec![
+                (norm(left, 0, 3 * sw + 2 * gap, 3 * sh + 2 * b), SRC_OUTPUT),
+                (norm(left + 3 * pitch, 0, sw, sh), SRC_PREVIEW),
+            ];
+            for row in 1..3 {
+                v.push((norm(left + 3 * pitch, row * (sh + b), sw, sh), MV_AUTO));
+            }
+            for column in 0..4 {
+                v.push((norm(left + column * pitch, 3 * (sh + b), sw, sh), MV_AUTO));
+            }
             v
         }
         // Twelve: 4 columns of 3 rows, Preview and Output then ten inputs.
@@ -1597,11 +1916,13 @@ impl ShortcutBinding {
 /// The original's "Default Keyboard" shortcut template (36 shortcuts).
 pub fn default_shortcuts() -> Vec<ShortcutBinding> {
     let mut rows = Vec::new();
-    let mut add = |key: &str, action: String| rows.push(ShortcutBinding {
-        key: key.into(),
-        action,
-        ..Default::default()
-    });
+    let mut add = |key: &str, action: String| {
+        rows.push(ShortcutBinding {
+            key: key.into(),
+            action,
+            ..Default::default()
+        })
+    };
     add("PageUp", "PreviewPrevious".into());
     add("PageDown", "PreviewNext".into());
     add("Period", "Fade 500".into());
@@ -1611,10 +1932,16 @@ pub fn default_shortcuts() -> Vec<ShortcutBinding> {
     }
     add("OpenBracket", "PreviewPrevious".into());
     add("CloseBracket", "PreviewNext".into());
-    for (n, key) in ["Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P"].into_iter().enumerate() {
+    for (n, key) in ["Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P"]
+        .into_iter()
+        .enumerate()
+    {
         add(key, format!("Preview {}", n + 1));
     }
-    for (n, key) in ["A", "S", "D", "F", "G", "H", "J", "K", "L"].into_iter().enumerate() {
+    for (n, key) in ["A", "S", "D", "F", "G", "H", "J", "K", "L"]
+        .into_iter()
+        .enumerate()
+    {
         add(key, format!("CutDirect {}", n + 1));
     }
     for (n, key) in ["Z", "X", "C", "V", "B", "N", "M"].into_iter().enumerate() {
@@ -1640,8 +1967,17 @@ pub const TELEPROMPTER_KEYS: [(&str, &str); 8] = [
 pub fn add_teleprompter_shortcuts(shortcuts: &mut Vec<ShortcutBinding>) -> usize {
     let mut added = 0;
     for (key, action) in TELEPROMPTER_KEYS {
-        if shortcuts.iter().any(|binding| binding.key.eq_ignore_ascii_case(key)) { continue; }
-        shortcuts.push(ShortcutBinding { key: key.into(), action: action.into(), ..Default::default() });
+        if shortcuts
+            .iter()
+            .any(|binding| binding.key.eq_ignore_ascii_case(key))
+        {
+            continue;
+        }
+        shortcuts.push(ShortcutBinding {
+            key: key.into(),
+            action: action.into(),
+            ..Default::default()
+        });
         added += 1;
     }
     added
@@ -1659,7 +1995,13 @@ pub enum InterfaceTheme {
 }
 
 impl InterfaceTheme {
-    pub const ALL: [Self; 5] = [Self::Classic, Self::Modern, Self::Graphite, Self::Slate, Self::Midnight];
+    pub const ALL: [Self; 5] = [
+        Self::Classic,
+        Self::Modern,
+        Self::Graphite,
+        Self::Slate,
+        Self::Midnight,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -1856,8 +2198,22 @@ impl Default for VerticalLayout {
             bg_color: [12, 14, 18],
             include_program_overlays: false,
             overlays: [
-                VerticalOverlay { input: None, x: 0.0, y: 0.0, w: 1.0, h: 1.0, opacity: 1.0 },
-                VerticalOverlay { input: None, x: 0.0, y: 0.0, w: 1.0, h: 1.0, opacity: 1.0 },
+                VerticalOverlay {
+                    input: None,
+                    x: 0.0,
+                    y: 0.0,
+                    w: 1.0,
+                    h: 1.0,
+                    opacity: 1.0,
+                },
+                VerticalOverlay {
+                    input: None,
+                    x: 0.0,
+                    y: 0.0,
+                    w: 1.0,
+                    h: 1.0,
+                    opacity: 1.0,
+                },
             ],
         }
     }
@@ -1983,12 +2339,18 @@ impl Settings {
     }
     /// Pictures per second written to a recording: interlaced formats carry two fields per frame.
     pub fn frame_rate(&self) -> f32 {
-        if self.interlaced { self.rate() / 2.0 } else { self.rate() }
+        if self.interlaced {
+            self.rate() / 2.0
+        } else {
+            self.rate()
+        }
     }
     /// Status bar name of the format, as the original writes it: "1080i59,94".
     pub fn format_label(&self) -> String {
         let (_, h) = self.out_dims();
-        let rate = FRAME_RATES[(self.out_rate as usize).min(FRAME_RATES.len() - 1)].0.replace('.', ",");
+        let rate = FRAME_RATES[(self.out_rate as usize).min(FRAME_RATES.len() - 1)]
+            .0
+            .replace('.', ",");
         format!("{}{}{}", h, if self.interlaced { "i" } else { "p" }, rate)
     }
 }
@@ -1999,7 +2361,8 @@ impl Switcher {
         for line in self.settings_text().lines() {
             let (key, value) = line.split_once('=').ok_or("Invalid setting")?;
             if matches!(key, "streams" | "srt_outputs") {
-                let mut entries: Vec<serde_json::Value> = serde_json::from_str(value).map_err(|error| error.to_string())?;
+                let mut entries: Vec<serde_json::Value> =
+                    serde_json::from_str(value).map_err(|error| error.to_string())?;
                 for entry in &mut entries {
                     if key == "streams" {
                         entry["url"] = "".into();
@@ -2009,14 +2372,18 @@ impl Switcher {
                         entry["connection"]["stream_id"] = "".into();
                     }
                 }
-                lines.push(format!("{key}={}", serde_json::to_string(&entries).map_err(|error| error.to_string())?));
+                lines.push(format!(
+                    "{key}={}",
+                    serde_json::to_string(&entries).map_err(|error| error.to_string())?
+                ));
             } else {
                 lines.push(line.to_owned());
             }
         }
         serde_json::to_string_pretty(&serde_json::json!({
             "schema": 1, "application": "LiveMix", "settings": lines.join("\n")
-        })).map_err(|error| error.to_string())
+        }))
+        .map_err(|error| error.to_string())
     }
 
     fn parse_portable_settings(text: &str) -> Result<Self, String> {
@@ -2035,14 +2402,20 @@ impl Switcher {
         let mut candidate = Self::empty();
         candidate.apply_settings_text(&file.settings);
         let canonical = candidate.settings_text();
-        let known: std::collections::HashMap<_, _> = canonical.lines().filter_map(|line| line.split_once('=')).collect();
+        let known: std::collections::HashMap<_, _> = canonical
+            .lines()
+            .filter_map(|line| line.split_once('='))
+            .collect();
         let mut seen = std::collections::HashSet::new();
         for line in file.settings.lines() {
             let (key, value) = line.split_once('=').ok_or("Invalid setting line")?;
-            if !seen.insert(key) { return Err(format!("Duplicate setting: {key}")); }
+            if !seen.insert(key) {
+                return Err(format!("Duplicate setting: {key}"));
+            }
             let matches = known.get(key).is_some_and(|canonical| {
                 if matches!(key, "srt_outputs" | "streams" | "directshow") {
-                    serde_json::from_str::<serde_json::Value>(canonical).ok()
+                    serde_json::from_str::<serde_json::Value>(canonical)
+                        .ok()
                         .zip(serde_json::from_str::<serde_json::Value>(value).ok())
                         .is_some_and(|(canonical, actual)| canonical == actual)
                 } else {
@@ -2053,12 +2426,18 @@ impl Switcher {
                 return Err(format!("Unknown or invalid setting: {key}"));
             }
         }
-        if seen.is_empty() { return Err("Settings file is empty".into()); }
+        if seen.is_empty() {
+            return Err("Settings file is empty".into());
+        }
         Ok(candidate)
     }
 
     pub fn export_settings_to(&self, path: &std::path::Path) -> Result<(), String> {
-        let text = if path.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| ext.eq_ignore_ascii_case("config")) {
+        let text = if path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("config"))
+        {
             crate::settings_xml::export(&self.cfg)
         } else {
             self.portable_settings()?
@@ -2070,15 +2449,26 @@ impl Switcher {
         use std::io::Read;
         const MAX_SETTINGS_BYTES: u64 = 1_048_576;
         let mut text = String::new();
-        std::fs::File::open(path).and_then(|file| file.take(MAX_SETTINGS_BYTES + 1).read_to_string(&mut text))
+        std::fs::File::open(path)
+            .and_then(|file| file.take(MAX_SETTINGS_BYTES + 1).read_to_string(&mut text))
             .map_err(|error| error.to_string())?;
-        if text.len() as u64 > MAX_SETTINGS_BYTES { return Err("Settings file is too large".into()); }
-        if text.trim_start_matches('\u{feff}').trim_start().starts_with('<') {
-            let report = crate::settings_xml::import(text.trim_start_matches('\u{feff}'), &self.cfg)?;
+        if text.len() as u64 > MAX_SETTINGS_BYTES {
+            return Err("Settings file is too large".into());
+        }
+        if text
+            .trim_start_matches('\u{feff}')
+            .trim_start()
+            .starts_with('<')
+        {
+            let report =
+                crate::settings_xml::import(text.trim_start_matches('\u{feff}'), &self.cfg)?;
             let mut candidate = Self::empty();
             candidate.cfg = report.settings;
             self.replace_settings(candidate)?;
-            Ok(format!("Legacy settings imported: {} applied, {} skipped", report.imported, report.skipped))
+            Ok(format!(
+                "Legacy settings imported: {} applied, {} skipped",
+                report.imported, report.skipped
+            ))
         } else {
             self.replace_settings(Self::parse_portable_settings(&text)?)?;
             Ok("LiveMix settings imported".into())
@@ -2090,7 +2480,10 @@ impl Switcher {
     }
 
     fn replace_settings(&mut self, mut candidate: Self) -> Result<(), String> {
-        if self.outputs_busy() || self.cfg.ndi_outputs.contains(&true) || self.cfg.omt_outputs.contains(&true) {
+        if self.outputs_busy()
+            || self.cfg.ndi_outputs.contains(&true)
+            || self.cfg.omt_outputs.contains(&true)
+        {
             return Err(STOP_OUTPUTS_MSG.into());
         }
         candidate.cfg.ndi_outputs.fill(false);
@@ -2118,9 +2511,14 @@ impl Switcher {
     pub fn save_settings(&self) {
         // Settings are saved from places that only read the desk, so a failure is kept here and
         // shown on the next tick instead of being lost: an operator must know the change did not stick.
-        if let Err(error) = crate::preset::write_file(&Self::settings_path(), self.settings_text().as_bytes()) {
+        if let Err(error) =
+            crate::preset::write_file(&Self::settings_path(), self.settings_text().as_bytes())
+        {
             if let Ok(mut pending) = SETTINGS_SAVE_ERROR.lock() {
-                *pending = Some(format!("Settings could not be saved to {}: {error}", Self::settings_path().display()));
+                *pending = Some(format!(
+                    "Settings could not be saved to {}: {error}",
+                    Self::settings_path().display()
+                ));
             }
         }
     }
@@ -2266,51 +2664,90 @@ impl Switcher {
 
     /// Loads saved Settings window options, if any.
     pub fn load_settings(&mut self) {
-        let Ok(text) = std::fs::read_to_string(Self::settings_path()) else { return };
+        let Ok(text) = std::fs::read_to_string(Self::settings_path()) else {
+            return;
+        };
         self.apply_settings_text(&text);
     }
 
     fn apply_settings_text(&mut self, text: &str) {
         for line in text.lines() {
-            let Some((k, v)) = line.split_once('=') else { continue };
+            let Some((k, v)) = line.split_once('=') else {
+                continue;
+            };
             let on = v == "1";
             let c = &mut self.cfg;
             match k {
                 "directshow" => {
-                    if let Ok(settings) = serde_json::from_str(v) { c.directshow = settings; }
+                    if let Ok(settings) = serde_json::from_str(v) {
+                        c.directshow = settings;
+                    }
                 }
                 "language" => c.language = crate::locale::Language::from_code(v),
-                "theme" => c.theme = InterfaceTheme::ALL.into_iter()
-                    .find(|theme| theme.label().eq_ignore_ascii_case(v)).unwrap_or_default(),
+                "theme" => {
+                    c.theme = InterfaceTheme::ALL
+                        .into_iter()
+                        .find(|theme| theme.label().eq_ignore_ascii_case(v))
+                        .unwrap_or_default()
+                }
                 "preview_colour" | "output_colour" => {
                     if let Ok(rgb) = u32::from_str_radix(v, 16) {
                         let [_, r, g, b] = rgb.to_be_bytes();
                         let colour = eframe::egui::Color32::from_rgb(r, g, b);
-                        if k == "preview_colour" { c.preview_colour = colour; } else { c.output_colour = colour; }
+                        if k == "preview_colour" {
+                            c.preview_colour = colour;
+                        } else {
+                            c.output_colour = colour;
+                        }
                     }
                 }
                 "network_thumbnails" => c.network_thumbnails = on,
                 "low_latency_capture" => c.low_latency_capture = on,
-                "ffmpeg_extensions" => c.ffmpeg_extensions = serde_json::from_str(v).unwrap_or_default(),
+                "ffmpeg_extensions" => {
+                    c.ffmpeg_extensions = serde_json::from_str(v).unwrap_or_default()
+                }
                 "ffmpeg_all_files" => c.ffmpeg_all_files = on,
                 "ffmpeg_hardware" => c.ffmpeg_hardware = on,
-                "decoder_deinterlace" => c.decoder_deinterlace = v.parse::<u8>().unwrap_or(0).min(2),
+                "decoder_deinterlace" => {
+                    c.decoder_deinterlace = v.parse::<u8>().unwrap_or(0).min(2)
+                }
                 "record_audio" => {
                     for (enabled, flag) in c.record_audio.iter_mut().zip(v.split(',')) {
                         *enabled = flag == "1";
                     }
                 }
                 "production_clock" => c.production_clock = on,
-                "production_clocks" => c.production_clocks = serde_json::from_str(v).unwrap_or_else(|_| crate::production_clock::defaults()),
+                "production_clocks" => {
+                    c.production_clocks = serde_json::from_str(v)
+                        .unwrap_or_else(|_| crate::production_clock::defaults())
+                }
                 "bus_devices" => c.bus_devices = serde_json::from_str(v).unwrap_or_default(),
                 "default_audio_bus" => c.default_audio_bus = v.parse::<usize>().unwrap_or(0).min(2),
-                "default_audio_delay_ms" => c.default_audio_delay_ms = v.parse::<u32>().unwrap_or(0).min(1000),
+                "default_audio_delay_ms" => {
+                    c.default_audio_delay_ms = v.parse::<u32>().unwrap_or(0).min(1000)
+                }
                 "default_auto_mix" => c.default_auto_mix = on,
-                "headphones_device" => c.headphones_device = serde_json::from_str(v).unwrap_or_default(),
+                "headphones_device" => {
+                    c.headphones_device = serde_json::from_str(v).unwrap_or_default()
+                }
                 "headphones_post_master" => c.headphones_post_master = on,
                 "master_limiter" => c.master_limiter = on,
-                "master_limiter_ceiling_db" => c.master_limiter_ceiling_db = v.parse::<f32>().ok().filter(|v| v.is_finite()).unwrap_or(-1.0).clamp(-24.0, 0.0),
-                "master_limiter_release_ms" => c.master_limiter_release_ms = v.parse::<f32>().ok().filter(|v| v.is_finite()).unwrap_or(150.0).clamp(5.0, 2000.0),
+                "master_limiter_ceiling_db" => {
+                    c.master_limiter_ceiling_db = v
+                        .parse::<f32>()
+                        .ok()
+                        .filter(|v| v.is_finite())
+                        .unwrap_or(-1.0)
+                        .clamp(-24.0, 0.0)
+                }
+                "master_limiter_release_ms" => {
+                    c.master_limiter_release_ms = v
+                        .parse::<f32>()
+                        .ok()
+                        .filter(|v| v.is_finite())
+                        .unwrap_or(150.0)
+                        .clamp(5.0, 2000.0)
+                }
                 "recent_media" => {
                     if let Ok(history) = serde_json::from_str::<[Vec<String>; 4]>(v) {
                         c.recent_media = history.map(|items| items.into_iter().take(16).collect());
@@ -2353,7 +2790,9 @@ impl Switcher {
                 "omt_quality" => c.omt_quality = serde_json::from_str(v).unwrap_or_default(),
                 "srt_outputs" => {
                     if let Ok(outputs) = serde_json::from_str::<Vec<crate::srt::Settings>>(v) {
-                        for (slot, output) in c.srt_outputs.iter_mut().zip(outputs) { *slot = output; }
+                        for (slot, output) in c.srt_outputs.iter_mut().zip(outputs) {
+                            *slot = output;
+                        }
                     }
                 }
                 "decklink_outputs" => {
@@ -2363,13 +2802,27 @@ impl Switcher {
                             route.device = device.parse().ok();
                             route.port = port.parse().unwrap_or(0);
                             route.mode = mode.parse().unwrap_or(0);
-                            route.audio_bus = extra.first().and_then(|value| value.parse::<u8>().ok()).unwrap_or(0).min(7);
-                            route.audio_delay_ms = extra.get(1).and_then(|value| value.parse::<u32>().ok()).unwrap_or(0).min(1000);
+                            route.audio_bus = extra
+                                .first()
+                                .and_then(|value| value.parse::<u8>().ok())
+                                .unwrap_or(0)
+                                .min(7);
+                            route.audio_delay_ms = extra
+                                .get(1)
+                                .and_then(|value| value.parse::<u32>().ok())
+                                .unwrap_or(0)
+                                .min(1000);
                             route.key_fill = extra.get(2) == Some(&"1");
                             route.ten_bit = extra.get(3) == Some(&"1");
                             route.multichannel_audio = extra.get(4) == Some(&"1");
-                            route.format_size = extra.get(5).and_then(|value| value.parse::<u8>().ok()).filter(|&i| usize::from(i) < OUTPUT_SIZES.len());
-                            route.format_rate = extra.get(6).and_then(|value| value.parse::<u8>().ok()).filter(|&i| usize::from(i) < FRAME_RATES.len());
+                            route.format_size = extra
+                                .get(5)
+                                .and_then(|value| value.parse::<u8>().ok())
+                                .filter(|&i| usize::from(i) < OUTPUT_SIZES.len());
+                            route.format_rate = extra
+                                .get(6)
+                                .and_then(|value| value.parse::<u8>().ok())
+                                .filter(|&i| usize::from(i) < FRAME_RATES.len());
                             route.format_interlaced = extra.get(7) == Some(&"1");
                         }
                     }
@@ -2386,37 +2839,71 @@ impl Switcher {
                 "ext_on_top" => c.ext_on_top = on,
                 "ext_hide_cursor" => c.ext_hide_cursor = on,
                 "ext_size" => c.ext_size = v.parse().unwrap_or(0),
-                "fs_source" | "fs_source2" => c.fs_source[usize::from(k.ends_with('2'))] = v.parse().unwrap_or(SRC_OUTPUT),
+                "fs_source" | "fs_source2" => {
+                    c.fs_source[usize::from(k.ends_with('2'))] = v.parse().unwrap_or(SRC_OUTPUT)
+                }
                 "fs_overlays" | "fs_overlays2" => c.fs_overlays[usize::from(k.ends_with('2'))] = on,
                 "fs_display" | "fs_display2" => {
                     let slot = usize::from(k.ends_with('2'));
                     c.fs_display[slot] = v.parse().unwrap_or(slot + 1);
                 }
                 "mv_audio_program" | "mv_audio_inputs" => {
-                    let flags = if k == "mv_audio_program" { &mut c.mv_audio_program } else { &mut c.mv_audio_inputs };
+                    let flags = if k == "mv_audio_program" {
+                        &mut c.mv_audio_program
+                    } else {
+                        &mut c.mv_audio_inputs
+                    };
                     for (flag, value) in flags.iter_mut().zip(v.split(',')) {
                         *flag = value == "1";
                     }
                 }
                 "mv_layout" => {
                     for (k, p) in v.split(',').take(2).enumerate() {
-                        c.mv_layout[k] = p.parse::<u8>().unwrap_or(0).min(MV_LAYOUTS.len() as u8 - 1);
+                        c.mv_layout[k] =
+                            p.parse::<u8>().unwrap_or(0).min(MV_LAYOUTS.len() as u8 - 1);
                     }
                 }
                 "rec_folder" => c.rec_folder = v.to_string(),
-                "rec_name" => c.rec_name = if v.trim().is_empty() { "capture".into() } else { v.to_string() },
-                "rec_mbps" => c.rec_mbps = v.parse().unwrap_or(crate::media::DEFAULT_MBPS).clamp(1, 100),
+                "rec_name" => {
+                    c.rec_name = if v.trim().is_empty() {
+                        "capture".into()
+                    } else {
+                        v.to_string()
+                    }
+                }
+                "rec_mbps" => {
+                    c.rec_mbps = v
+                        .parse()
+                        .unwrap_or(crate::media::DEFAULT_MBPS)
+                        .clamp(1, 100)
+                }
                 "rec_split_min" => c.rec_split_min = v.parse().unwrap_or(0),
                 "rec_codec" => c.rec_codec = crate::media::RecordFormat::parse(v),
-                "rec_source" => c.rec_source = v.parse::<usize>().unwrap_or(0).min(OUTPUT_COUNT - 1),
+                "rec_source" => {
+                    c.rec_source = v.parse::<usize>().unwrap_or(0).min(OUTPUT_COUNT - 1)
+                }
                 "rec_second" => c.rec_second = on,
                 "rec_second_codec" => c.rec_second_codec = crate::media::RecordFormat::parse(v),
-                "rec_second_source" => c.rec_second_source = v.parse::<usize>().unwrap_or(0).min(OUTPUT_COUNT - 1),
-                "rec_second_mbps" => c.rec_second_mbps = v.parse().unwrap_or(crate::media::DEFAULT_MBPS).clamp(1, 100),
+                "rec_second_source" => {
+                    c.rec_second_source = v.parse::<usize>().unwrap_or(0).min(OUTPUT_COUNT - 1)
+                }
+                "rec_second_mbps" => {
+                    c.rec_second_mbps = v
+                        .parse()
+                        .unwrap_or(crate::media::DEFAULT_MBPS)
+                        .clamp(1, 100)
+                }
                 "rec_quality" => c.rec_quality = v.parse::<u8>().unwrap_or(0).min(100),
-                "rec_second_quality" => c.rec_second_quality = v.parse::<u8>().unwrap_or(0).min(100),
+                "rec_second_quality" => {
+                    c.rec_second_quality = v.parse::<u8>().unwrap_or(0).min(100)
+                }
                 "mc_folder" => c.mc_folder = v.to_string(),
-                "mc_mbps" => c.mc_mbps = v.parse().unwrap_or(crate::media::DEFAULT_MBPS).clamp(1, 100),
+                "mc_mbps" => {
+                    c.mc_mbps = v
+                        .parse()
+                        .unwrap_or(crate::media::DEFAULT_MBPS)
+                        .clamp(1, 100)
+                }
                 "mc_split_min" => c.mc_split_min = v.parse().unwrap_or(0),
                 "mc_codec" => c.mc_codec = crate::media::RecordFormat::parse(v),
                 "mc_audio_bus" => c.mc_audio_bus = v.parse().unwrap_or(0),
@@ -2435,30 +2922,52 @@ impl Switcher {
                 "streams" => {
                     if let Ok(streams) = serde_json::from_str::<Vec<serde_json::Value>>(v) {
                         for (destination, stream) in c.streams.iter_mut().zip(streams) {
-                            destination.provider = stream["provider"].as_u64().unwrap_or(0).min(4) as u8;
+                            destination.provider =
+                                stream["provider"].as_u64().unwrap_or(0).min(4) as u8;
                             destination.url = stream["url"].as_str().unwrap_or("").into();
                             destination.key = stream["key"].as_str().unwrap_or("").into();
-                            destination.quality = stream["quality"].as_u64().unwrap_or(1).min(crate::stream::QUALITIES.len() as u64 - 1) as u8;
-                            destination.source = stream["source"].as_u64().unwrap_or(0).min((OUTPUT_COUNT - 1) as u64) as usize;
+                            destination.quality = stream["quality"]
+                                .as_u64()
+                                .unwrap_or(1)
+                                .min(crate::stream::QUALITIES.len() as u64 - 1)
+                                as u8;
+                            destination.source = stream["source"]
+                                .as_u64()
+                                .unwrap_or(0)
+                                .min((OUTPUT_COUNT - 1) as u64)
+                                as usize;
                             destination.hardware = stream["hardware"].as_bool().unwrap_or(false);
-                            destination.source_audio = stream["source_audio"].as_bool().unwrap_or(false);
+                            destination.source_audio =
+                                stream["source_audio"].as_bool().unwrap_or(false);
                             destination.hevc = stream["hevc"].as_bool().unwrap_or(false);
-                            destination.direct = stream["direct"].as_u64().and_then(|value| u32::try_from(value).ok());
-                            destination.bitrate = stream["bitrate"].as_u64().map(|value| value.clamp(1, 100) as u32);
+                            destination.direct = stream["direct"]
+                                .as_u64()
+                                .and_then(|value| u32::try_from(value).ok());
+                            destination.bitrate = stream["bitrate"]
+                                .as_u64()
+                                .map(|value| value.clamp(1, 100) as u32);
                             destination.vertical = stream["vertical"].as_bool().unwrap_or(false);
-                            destination.vertical_fit = stream["vertical_fit"].as_u64().unwrap_or(0).min(1) as u8;
-                            destination.crop_x = stream["crop_x"].as_i64().unwrap_or(0).clamp(-100, 100) as i8;
-                            destination.custom_vertical = stream["custom_vertical"].as_bool().unwrap_or(false);
+                            destination.vertical_fit =
+                                stream["vertical_fit"].as_u64().unwrap_or(0).min(1) as u8;
+                            destination.crop_x =
+                                stream["crop_x"].as_i64().unwrap_or(0).clamp(-100, 100) as i8;
+                            destination.custom_vertical =
+                                stream["custom_vertical"].as_bool().unwrap_or(false);
                         }
                     }
                 }
                 "vertical_layout" => {
                     if let Ok(val) = serde_json::from_str::<serde_json::Value>(v) {
-                        c.vertical_layout.main_input = val["main_input"].as_u64().and_then(|n| u32::try_from(n).ok());
-                        c.vertical_layout.fit_mode = val["fit_mode"].as_u64().unwrap_or(0).min(2) as u8;
-                        c.vertical_layout.crop_x = val["crop_x"].as_i64().unwrap_or(0).clamp(-100, 100) as i8;
+                        c.vertical_layout.main_input = val["main_input"]
+                            .as_u64()
+                            .and_then(|n| u32::try_from(n).ok());
+                        c.vertical_layout.fit_mode =
+                            val["fit_mode"].as_u64().unwrap_or(0).min(2) as u8;
+                        c.vertical_layout.crop_x =
+                            val["crop_x"].as_i64().unwrap_or(0).clamp(-100, 100) as i8;
                         c.vertical_layout.rotate = val["rotate"].as_u64().unwrap_or(0).min(3) as u8;
-                        c.vertical_layout.include_program_overlays = val["include_program_overlays"].as_bool().unwrap_or(false);
+                        c.vertical_layout.include_program_overlays =
+                            val["include_program_overlays"].as_bool().unwrap_or(false);
                         if let Some(bg) = val["bg_color"].as_array() {
                             if bg.len() == 3 {
                                 c.vertical_layout.bg_color = [
@@ -2470,19 +2979,38 @@ impl Switcher {
                         }
                         if let Some(ovs) = val["overlays"].as_array() {
                             for (dst, src) in c.vertical_layout.overlays.iter_mut().zip(ovs) {
-                                dst.input = src["input"].as_u64().and_then(|n| u32::try_from(n).ok());
-                                dst.x = src["x"].as_f64().unwrap_or(dst.x as f64).clamp(0.0, 0.95) as f32;
-                                dst.y = src["y"].as_f64().unwrap_or(dst.y as f64).clamp(0.0, 0.95) as f32;
-                                dst.w = src["w"].as_f64().unwrap_or(dst.w as f64).clamp(0.05, 1.0) as f32;
-                                dst.h = src["h"].as_f64().unwrap_or(dst.h as f64).clamp(0.05, 1.0) as f32;
-                                dst.opacity = src["opacity"].as_f64().unwrap_or(dst.opacity as f64).clamp(0.0, 1.0) as f32;
+                                dst.input =
+                                    src["input"].as_u64().and_then(|n| u32::try_from(n).ok());
+                                dst.x = src["x"].as_f64().unwrap_or(dst.x as f64).clamp(0.0, 0.95)
+                                    as f32;
+                                dst.y = src["y"].as_f64().unwrap_or(dst.y as f64).clamp(0.0, 0.95)
+                                    as f32;
+                                dst.w = src["w"].as_f64().unwrap_or(dst.w as f64).clamp(0.05, 1.0)
+                                    as f32;
+                                dst.h = src["h"].as_f64().unwrap_or(dst.h as f64).clamp(0.05, 1.0)
+                                    as f32;
+                                dst.opacity = src["opacity"]
+                                    .as_f64()
+                                    .unwrap_or(dst.opacity as f64)
+                                    .clamp(0.0, 1.0)
+                                    as f32;
                             }
                         }
                     }
                 }
                 "playlist_loop" => c.playlist_loop = on,
-                "out_size" => c.out_size = v.parse::<u8>().unwrap_or(6).min(OUTPUT_SIZES.len() as u8 - 1),
-                "out_rate" => c.out_rate = v.parse::<u8>().unwrap_or(6).min(FRAME_RATES.len() as u8 - 1),
+                "out_size" => {
+                    c.out_size = v
+                        .parse::<u8>()
+                        .unwrap_or(6)
+                        .min(OUTPUT_SIZES.len() as u8 - 1)
+                }
+                "out_rate" => {
+                    c.out_rate = v
+                        .parse::<u8>()
+                        .unwrap_or(6)
+                        .min(FRAME_RATES.len() as u8 - 1)
+                }
                 "interlaced" => c.interlaced = on,
                 "preview_skip" => c.preview_skip = v.parse::<u8>().unwrap_or(1).clamp(1, 8),
                 "lock_refresh" => c.lock_refresh = on,
@@ -2490,8 +3018,20 @@ impl Switcher {
                 "hw_encoder" => c.hw_encoder = on,
                 "video_adapter" => c.video_adapter = v.to_owned(),
                 "auto_cam_max_h" => c.auto_cam_max_h = v.parse().unwrap_or(1080),
-                "safe_type" => c.safe_type = v.parse().ok().filter(|t| SAFE_AREAS.iter().any(|s| s.1 == *t)).unwrap_or(0),
-                "wave_type" => c.wave_type = v.parse().ok().filter(|t| WAVEFORMS.iter().any(|w| w.1 == *t)).unwrap_or(0),
+                "safe_type" => {
+                    c.safe_type = v
+                        .parse()
+                        .ok()
+                        .filter(|t| SAFE_AREAS.iter().any(|s| s.1 == *t))
+                        .unwrap_or(0)
+                }
+                "wave_type" => {
+                    c.wave_type = v
+                        .parse()
+                        .ok()
+                        .filter(|t| WAVEFORMS.iter().any(|w| w.1 == *t))
+                        .unwrap_or(0)
+                }
                 "vs_zoom" => c.vs_zoom = on,
                 "mv_boxes1" | "mv_boxes2" => {
                     let k = if k == "mv_boxes1" { 0 } else { 1 };
@@ -2510,14 +3050,20 @@ impl Switcher {
                 "restart_active" => self.restart_active = on,
                 "playlist_secs" => self.playlist_secs = v.parse().unwrap_or(PLAYLIST_DEFAULT_SECS),
                 "shortcuts" => {
-                    if let Ok(rows) = serde_json::from_str(v) { c.shortcuts = rows; }
+                    if let Ok(rows) = serde_json::from_str(v) {
+                        c.shortcuts = rows;
+                    }
                 }
                 "midi_enabled" => c.midi_enabled = on,
                 "midi_feedback" => {
-                    if let Ok(rows) = serde_json::from_str(v) { c.midi_feedback = rows; }
+                    if let Ok(rows) = serde_json::from_str(v) {
+                        c.midi_feedback = rows;
+                    }
                 }
                 "midi_devices" => {
-                    if let Ok(devices) = serde_json::from_str(v) { c.midi_devices = devices; }
+                    if let Ok(devices) = serde_json::from_str(v) {
+                        c.midi_devices = devices;
+                    }
                 }
                 _ => {}
             }
@@ -2531,10 +3077,26 @@ const FTB_MS: u32 = 500; // config FTBDuration (read by me::.ctor @0x11edbc)
 const OVERLAY_MS: u32 = 500; // na::.ctor field e
 /// ii::.ctor @0xad634: default transition buttons.
 const DEFAULT_TRANSITIONS: [TransBtn; 4] = [
-    TransBtn { effect: Effect::Fade, ms: 500, stinger: None },
-    TransBtn { effect: Effect::Merge, ms: 1000, stinger: None },
-    TransBtn { effect: Effect::Wipe, ms: 1000, stinger: None },
-    TransBtn { effect: Effect::CubeZoom, ms: 1000, stinger: None },
+    TransBtn {
+        effect: Effect::Fade,
+        ms: 500,
+        stinger: None,
+    },
+    TransBtn {
+        effect: Effect::Merge,
+        ms: 1000,
+        stinger: None,
+    },
+    TransBtn {
+        effect: Effect::Wipe,
+        ms: 1000,
+        stinger: None,
+    },
+    TransBtn {
+        effect: Effect::CubeZoom,
+        ms: 1000,
+        stinger: None,
+    },
 ];
 const DEFAULT_TRANSITION_MS: u32 = 500; // ii::e fallback for an unknown button
 /// PlayList item defaults — PlaylistItem::.ctor (0x06006d87 @0x2c201c): m_Transition = 100
@@ -2545,7 +3107,15 @@ pub const PLAYLIST_DEFAULT_SECS: f32 = 5.0;
 
 impl Switcher {
     pub(crate) fn empty() -> Self {
-        let ov = || Overlay { assigned: None, input: None, on: false, level: 0.0, effect: Effect::Fade, ms: OVERLAY_MS, on_preview: false };
+        let ov = || Overlay {
+            assigned: None,
+            input: None,
+            on: false,
+            level: 0.0,
+            effect: Effect::Fade,
+            ms: OVERLAY_MS,
+            on_preview: false,
+        };
         Switcher {
             inputs: Vec::new(),
             next_id: 1,
@@ -2602,7 +3172,13 @@ impl Switcher {
                 omt_sources: Vec::new(),
                 omt_status: String::new(),
                 srt: crate::srt::Settings::default().connection,
-                sony_srt: crate::srt::Connection { listen: true, key_bytes: 16, port: 9000, latency_ms: 120, ..Default::default() },
+                sony_srt: crate::srt::Connection {
+                    listen: true,
+                    key_bytes: 16,
+                    port: 9000,
+                    latency_ms: 120,
+                    ..Default::default()
+                },
                 path: String::new(),
                 call: crate::video_call::Call::new(),
                 colour_mode: 0,
@@ -2662,7 +3238,9 @@ impl Switcher {
             replay_open: false,
             replay_arm: false,
             replay_live: true,
-            replay_angles: [SRC_OUTPUT, MV_AUTO, MV_AUTO, MV_AUTO, MV_AUTO, MV_AUTO, MV_AUTO, MV_AUTO],
+            replay_angles: [
+                SRC_OUTPUT, MV_AUTO, MV_AUTO, MV_AUTO, MV_AUTO, MV_AUTO, MV_AUTO, MV_AUTO,
+            ],
             replay_setup: Default::default(),
             replay_setup_open: false,
             cam_match: Default::default(),
@@ -2717,10 +3295,21 @@ impl Switcher {
         v.playing = true;
         v.category = Some(1);
         let vid = s.add(v);
-        let mut lt = Input::new(0, "Lower Third", Kind::Title { text: "Alex Morgan".into(), sub: "Host · Live from the studio".into() });
+        let mut lt = Input::new(
+            0,
+            "Lower Third",
+            Kind::Title {
+                text: "Alex Morgan".into(),
+                sub: "Host · Live from the studio".into(),
+            },
+        );
         lt.category = Some(4);
         let lt = s.add(lt);
-        s.add(Input::new(0, "Blue", Kind::Colour(Color32::from_rgb(0x1e, 0x3c, 0x78))));
+        s.add(Input::new(
+            0,
+            "Blue",
+            Kind::Colour(Color32::from_rgb(0x1e, 0x3c, 0x78)),
+        ));
         s.add(Input::new(0, "Production Clock", Kind::Clock));
         s.add(Input::new(0, "Holding Slide", Kind::Image(3)));
         for id in [c1, c2] {
@@ -2759,28 +3348,52 @@ impl Switcher {
     }
     pub fn tally_contains(&self, root: Option<u32>, id: u32) -> bool {
         fn contains(s: &Switcher, root: u32, id: u32, depth: u8) -> bool {
-            if root == id { return true; }
-            depth > 0 && s.input(root).is_some_and(|input| {
-                input.layers.iter().filter(|layer| layer.on).filter_map(|layer| layer.input)
-                    .chain(input.mix_fade.filter(|(_, until)| s.now < *until).map(|(source, _)| source))
-                    .any(|source| contains(s, source, id, depth - 1))
-            })
+            if root == id {
+                return true;
+            }
+            depth > 0
+                && s.input(root).is_some_and(|input| {
+                    input
+                        .layers
+                        .iter()
+                        .filter(|layer| layer.on)
+                        .filter_map(|layer| layer.input)
+                        .chain(
+                            input
+                                .mix_fade
+                                .filter(|(_, until)| s.now < *until)
+                                .map(|(source, _)| source),
+                        )
+                        .any(|source| contains(s, source, id, depth - 1))
+                })
         }
         root.is_some_and(|root| {
-            root == id || self.input(root).is_some_and(|input| matches!(input.kind, Kind::Mix { tally: true }))
-                && contains(self, root, id, 2)
+            root == id
+                || self
+                    .input(root)
+                    .is_some_and(|input| matches!(input.kind, Kind::Mix { tally: true }))
+                    && contains(self, root, id, 2)
         })
     }
 
     pub fn take_mix(&mut self, id: u32, fade: bool, now: f64) {
-        let Some(next) = self.input(id).filter(|input| matches!(input.kind, Kind::Mix { .. }))
-            .and_then(|input| input.mix_preview).filter(|&source| source != id && self.input(source).is_some())
-        else { return };
+        let Some(next) = self
+            .input(id)
+            .filter(|input| matches!(input.kind, Kind::Mix { .. }))
+            .and_then(|input| input.mix_preview)
+            .filter(|&source| source != id && self.input(source).is_some())
+        else {
+            return;
+        };
         let input = self.input_mut(id).unwrap();
-        if input.mix_fade.is_some_and(|(_, until)| now < until) { return; }
+        if input.mix_fade.is_some_and(|(_, until)| now < until) {
+            return;
+        }
         let layer = &mut input.layers[0];
         let old = layer.input.filter(|_| layer.on);
-        if old == Some(next) { return; }
+        if old == Some(next) {
+            return;
+        }
         layer.input = Some(next);
         layer.on = true;
         input.mix_preview = old;
@@ -2788,7 +3401,11 @@ impl Switcher {
     }
 
     pub fn number_of(&self, id: u32) -> usize {
-        self.inputs.iter().position(|i| i.id == id).map(|p| p + 1).unwrap_or(0)
+        self.inputs
+            .iter()
+            .position(|i| i.id == id)
+            .map(|p| p + 1)
+            .unwrap_or(0)
     }
 
     fn notify(&mut self, text: &str) {
@@ -2802,7 +3419,10 @@ impl Switcher {
         let mut paused = 0;
         self.playlist = None;
         for input in &mut self.inputs {
-            if input.playing && input.kind.playable() && !matches!(input.kind, Kind::AudioFile { .. }) {
+            if input.playing
+                && input.kind.playable()
+                && !matches!(input.kind, Kind::AudioFile { .. })
+            {
                 input.playing = false;
                 paused += 1;
             }
@@ -2892,9 +3512,22 @@ impl Switcher {
         }
         let ms = sanitize_ms(ms);
         // Effect 100 (Cut) runs with step 255: it lands on the next output frame.
-        let step = if effect == Effect::Cut { FULL } else { step_for(ms) };
+        let step = if effect == Effect::Cut {
+            FULL
+        } else {
+            step_for(ms)
+        };
         self.on_transition_start(to);
-        self.trans = Some(Trans { from: self.output, to, effect, progress: 0.0, step, manual: false, direct, stinger: None });
+        self.trans = Some(Trans {
+            from: self.output,
+            to,
+            effect,
+            progress: 0.0,
+            step,
+            manual: false,
+            direct,
+            stinger: None,
+        });
     }
 
     pub fn start_transition(&mut self, effect: Effect, ms: u32) {
@@ -2916,9 +3549,9 @@ impl Switcher {
             self.notify("Select another input as Preview/Output to use this GT Stinger.");
             return;
         }
-        let durations = self.input(source).and_then(|input| {
-            Some((input.kind.gt_seconds(false)?, input.kind.gt_seconds(true)?))
-        });
+        let durations = self
+            .input(source)
+            .and_then(|input| Some((input.kind.gt_seconds(false)?, input.kind.gt_seconds(true)?)));
         let Some((enter, exit)) = durations else {
             self.notify("A GT Stinger requires both Transition In and Transition Out.");
             return;
@@ -2927,8 +3560,18 @@ impl Switcher {
         let (enter, exit) = (frames(enter), frames(exit));
         let step = FULL / (enter + exit);
         self.trans = Some(Trans {
-            from: self.output, to, effect: Effect::Cut, progress: 0.0, step,
-            manual: false, direct: false, stinger: Some(Stinger { input: source, cut: enter * step, switched: false }),
+            from: self.output,
+            to,
+            effect: Effect::Cut,
+            progress: 0.0,
+            step,
+            manual: false,
+            direct: false,
+            stinger: Some(Stinger {
+                input: source,
+                cut: enter * step,
+                switched: false,
+            }),
         });
     }
 
@@ -2939,12 +3582,22 @@ impl Switcher {
             self.quick_play_input(id);
             return;
         }
-        let action = input.go_action.split_whitespace().map(|word| {
-            if word.eq_ignore_ascii_case("@input") { format!("@{id}") } else { word.to_owned() }
-        }).collect::<Vec<_>>().join(" ");
-        if let Err(error) = self.perform_action(&action, now) { self.notice(&error); }
+        let action = input
+            .go_action
+            .split_whitespace()
+            .map(|word| {
+                if word.eq_ignore_ascii_case("@input") {
+                    format!("@{id}")
+                } else {
+                    word.to_owned()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
+        if let Err(error) = self.perform_action(&action, now) {
+            self.notice(&error);
+        }
     }
-
 
     pub fn quick_play_input(&mut self, id: u32) {
         let (e, ms) = (self.quickplay_effect, self.quickplay_ms);
@@ -2968,7 +3621,10 @@ impl Switcher {
             return;
         }
         let n = self.inputs.len() as i32;
-        let cur = self.preview.map(|p| self.number_of(p) as i32 - 1).unwrap_or(-1);
+        let cur = self
+            .preview
+            .map(|p| self.number_of(p) as i32 - 1)
+            .unwrap_or(-1);
         let next = (cur + delta).rem_euclid(n) as usize;
         self.select_preview(self.inputs[next].id);
     }
@@ -2986,7 +3642,11 @@ impl Switcher {
             return Err("Action is too long".into());
         }
         let fields: Vec<&str> = text.split_whitespace().collect();
-        let op = fields.first().copied().unwrap_or_default().to_ascii_lowercase();
+        let op = fields
+            .first()
+            .copied()
+            .unwrap_or_default()
+            .to_ascii_lowercase();
         let op = match op.as_str() {
             "previewinput" => "preview",
             "setvolume" => "volume",
@@ -2998,15 +3658,26 @@ impl Switcher {
         let number = |text: &str| text.parse::<usize>().ok().filter(|n| *n >= 1);
         let duration = |text: &str| text.parse::<u32>().ok().filter(|ms| *ms <= 60_000);
         let target = |s: &Self, value: &str| {
-            if let Some(id) = value.strip_prefix('@').and_then(|id| id.parse::<u32>().ok()) {
+            if let Some(id) = value
+                .strip_prefix('@')
+                .and_then(|id| id.parse::<u32>().ok())
+            {
                 s.input(id).map(|input| input.id)
             } else {
-                number(value).and_then(|n| s.inputs.get(n - 1)).map(|input| input.id)
+                number(value)
+                    .and_then(|n| s.inputs.get(n - 1))
+                    .map(|input| input.id)
             }
         };
-        let input = |s: &Self, value: &str| target(s, value).ok_or_else(|| format!("Input {value} is unavailable"));
-        let value = |text: &str, max| text.parse::<u32>().ok().filter(|n| *n <= max)
-            .ok_or_else(|| format!("Invalid value {text:?}"));
+        let input = |s: &Self, value: &str| {
+            target(s, value).ok_or_else(|| format!("Input {value} is unavailable"))
+        };
+        let value = |text: &str, max| {
+            text.parse::<u32>()
+                .ok()
+                .filter(|n| *n <= max)
+                .ok_or_else(|| format!("Invalid value {text:?}"))
+        };
         use crate::replay::Action;
         match (op, fields.len()) {
             ("cut", 1) | ("cutpreview", 1) => self.start_transition(Effect::Cut, 0),
@@ -3043,11 +3714,13 @@ impl Switcher {
                 }
             }
             ("fade", 2) => {
-                let ms = duration(fields[1]).ok_or_else(|| format!("Invalid duration in {text:?}"))?;
+                let ms =
+                    duration(fields[1]).ok_or_else(|| format!("Invalid duration in {text:?}"))?;
                 self.start_transition(Effect::Fade, ms);
             }
             ("fadedirect", 3) | ("fade", 3) => {
-                let ms = duration(fields[2]).ok_or_else(|| format!("Invalid duration in {text:?}"))?;
+                let ms =
+                    duration(fields[2]).ok_or_else(|| format!("Invalid duration in {text:?}"))?;
                 if fields[1] == "0" {
                     self.start_transition(Effect::Fade, ms);
                 } else {
@@ -3068,23 +3741,39 @@ impl Switcher {
                 }
             }
             ("quickplay", 1) => self.start_transition(self.quickplay_effect, self.quickplay_ms),
-            ("quickplay", 2) => self.transition_input(input(self, fields[1])?, self.quickplay_effect, self.quickplay_ms),
+            ("quickplay", 2) => self.transition_input(
+                input(self, fields[1])?,
+                self.quickplay_effect,
+                self.quickplay_ms,
+            ),
             ("transition", 2) => {
                 let slot = value(fields[1], 4)?;
-                if slot == 0 { return Err("Transition slots start at 1".into()); }
+                if slot == 0 {
+                    return Err("Transition slots start at 1".into());
+                }
                 self.start_transition_button(slot as usize - 1);
             }
-            ("play" | "pause" | "playpause" | "restart" | "loop" | "audio" | "audioon" | "audiooff" | "volume", 2 | 3) => {
+            (
+                "play" | "pause" | "playpause" | "restart" | "loop" | "audio" | "audioon"
+                | "audiooff" | "volume",
+                2 | 3,
+            ) => {
                 let id = input(self, fields[1])?;
                 let volume = if op == "volume" {
                     Some(value(fields.get(2).copied().unwrap_or_default(), 100)?)
-                } else { None };
+                } else {
+                    None
+                };
                 let item = self.input_mut(id).unwrap();
                 match op {
                     "play" => item.playing = true,
                     "pause" => item.playing = false,
                     "playpause" => item.playing = !item.playing,
-                    "restart" => { item.pos = 0.0; item.seek_ms = Some(0); item.playing = true; }
+                    "restart" => {
+                        item.pos = 0.0;
+                        item.seek_ms = Some(0);
+                        item.playing = true;
+                    }
                     "loop" => item.loop_on = !item.loop_on,
                     "audio" => item.audio_on = !item.audio_on,
                     "audioon" => item.audio_on = true,
@@ -3093,23 +3782,37 @@ impl Switcher {
                     _ => unreachable!(),
                 }
             }
-            ("startstoprecording", 1) => self.rec = if self.rec.is_some() { None } else { Some(now) },
-            ("startstopmulticorder", 1) => self.multicorder = if self.multicorder.is_some() { None } else { Some(now) },
+            ("startstoprecording", 1) => {
+                self.rec = if self.rec.is_some() { None } else { Some(now) }
+            }
+            ("startstopmulticorder", 1) => {
+                self.multicorder = if self.multicorder.is_some() {
+                    None
+                } else {
+                    Some(now)
+                }
+            }
             ("startstopstreaming", 1) => self.stream_active[0] = !self.stream_active[0],
             ("startplaylist", 1) => self.playlist = Some(now),
             ("stopplaylist", 1) => self.playlist = None,
             ("audiomixershowhide", 1) => self.show_mixer = !self.show_mixer,
             ("fullscreen" | "fullscreenon" | "fullscreenoff", 1 | 2) => {
                 let slot = fields.get(1).map_or(Ok(1), |arg| value(arg, 2))?;
-                if slot == 0 { return Err("Fullscreen slots start at 1".into()); }
+                if slot == 0 {
+                    return Err("Fullscreen slots start at 1".into());
+                }
                 let slot = slot as usize - 1;
                 if op == "fullscreen" || self.fullscreen[slot] != (op == "fullscreenon") {
                     crate::toggle_fullscreen(self, slot);
                 }
             }
             ("startexternal" | "stopexternal" | "startstopexternal", 1 | 2) => {
-                let channel = fields.get(1).map_or(Ok(1), |arg| value(arg, OUTPUT_COUNT as u32))?;
-                if channel == 0 { return Err("Output channels start at 1".into()); }
+                let channel = fields
+                    .get(1)
+                    .map_or(Ok(1), |arg| value(arg, OUTPUT_COUNT as u32))?;
+                if channel == 0 {
+                    return Err("Output channels start at 1".into());
+                }
                 let channel = channel as usize - 1;
                 let active = self.external[channel].open || self.decklink_active[channel];
                 if op == "startstopexternal" || active != (op == "startexternal") {
@@ -3126,11 +3829,17 @@ impl Switcher {
                 }
             }
             ("overlayinputalloff", 1) => {
-                for overlay in &mut self.overlays { overlay.on = false; }
+                for overlay in &mut self.overlays {
+                    overlay.on = false;
+                }
             }
             ("setzoom" | "setpanx" | "setpany", 3) => {
                 let id = input(self, fields[1])?;
-                let scalar = fields[2].parse::<f32>().ok().filter(|v| v.is_finite()).ok_or("Invalid position value")?;
+                let scalar = fields[2]
+                    .parse::<f32>()
+                    .ok()
+                    .filter(|v| v.is_finite())
+                    .ok_or("Invalid position value")?;
                 let position = &mut self.input_mut(id).unwrap().place;
                 match op {
                     "setzoom" => position.zoom = scalar.clamp(0.0025, 5.0),
@@ -3146,20 +3855,41 @@ impl Switcher {
                 }
                 self.replay_arm = !self.replay_arm;
             }
-            ("replayplayselectedevent" | "replayplayselectedeventtooutput" | "replaydeleteselectedevent", 1) => {
+            (
+                "replayplayselectedevent"
+                | "replayplayselectedeventtooutput"
+                | "replaydeleteselectedevent",
+                1,
+            ) => {
                 let event = self.replay_event.ok_or("Select a Replay event first")?;
                 self.replay_command = Some(if op == "replaydeleteselectedevent" {
                     Action::DeleteEvent(event)
-                } else { Action::Play { event, program: op.ends_with("tooutput") } });
+                } else {
+                    Action::Play {
+                        event,
+                        program: op.ends_with("tooutput"),
+                    }
+                });
             }
-            ("replayselectfirstevent" | "replayselectlastevent" | "replayselectpreviousevent" | "replayselectnextevent", 1) => {
+            (
+                "replayselectfirstevent"
+                | "replayselectlastevent"
+                | "replayselectpreviousevent"
+                | "replayselectnextevent",
+                1,
+            ) => {
                 if !self.replay_events.is_empty() {
                     let last = self.replay_events.len() - 1;
-                    let current = self.replay_events.iter().position(|event| Some(event.id) == self.replay_event);
+                    let current = self
+                        .replay_events
+                        .iter()
+                        .position(|event| Some(event.id) == self.replay_event);
                     let index = match op {
                         "replayselectfirstevent" => 0,
                         "replayselectlastevent" => last,
-                        "replayselectpreviousevent" => current.map_or(last, |index| index.saturating_sub(1)),
+                        "replayselectpreviousevent" => {
+                            current.map_or(last, |index| index.saturating_sub(1))
+                        }
                         _ => current.map_or(0, |index| (index + 1).min(last)),
                     };
                     self.replay_event = Some(self.replay_events[index].id);
@@ -3177,34 +3907,64 @@ impl Switcher {
             }
             ("replaymarkin", 1) => self.replay_command = Some(Action::MarkIn),
             ("replaymarkout", 1) => self.replay_command = Some(Action::MarkOut),
-            ("replaymarklast", 2) => self.replay_command = Some(Action::MarkLast(u64::from(value(fields[1], 3600)?) * 1000)),
+            ("replaymarklast", 2) => {
+                self.replay_command =
+                    Some(Action::MarkLast(u64::from(value(fields[1], 3600)?) * 1000))
+            }
             ("replayplaylast" | "replayplaylastevent" | "replayplaylasteventtooutput", 1) => {
-                let event = self.replay_events.iter().max_by_key(|event| (event.end, event.id)).ok_or("No saved Replay event")?.id;
-                self.replay_command = Some(Action::Play { event, program: op != "replayplaylastevent" });
+                let event = self
+                    .replay_events
+                    .iter()
+                    .max_by_key(|event| (event.end, event.id))
+                    .ok_or("No saved Replay event")?
+                    .id;
+                self.replay_command = Some(Action::Play {
+                    event,
+                    program: op != "replayplaylastevent",
+                });
             }
             ("replayselectchannela" | "replayselectchannelb" | "replayselectchannelab", 1) => {
-                self.replay_channel = match op { "replayselectchannela" => 0, "replayselectchannelb" => 1, _ => 2 };
+                self.replay_channel = match op {
+                    "replayselectchannela" => 0,
+                    "replayselectchannelb" => 1,
+                    _ => 2,
+                };
             }
-            ("replayplaypause", 1) => self.replay_command = Some(Action::Pause(self.replay_channel)),
-            ("replayplay" | "replaypause", 1) => self.replay_command = Some(Action::SetPlaying(self.replay_channel, op == "replayplay")),
-            ("replaystopevents", 1) => self.replay_command = Some(Action::Stop(self.replay_channel)),
+            ("replayplaypause", 1) => {
+                self.replay_command = Some(Action::Pause(self.replay_channel))
+            }
+            ("replayplay" | "replaypause", 1) => {
+                self.replay_command =
+                    Some(Action::SetPlaying(self.replay_channel, op == "replayplay"))
+            }
+            ("replaystopevents", 1) => {
+                self.replay_command = Some(Action::Stop(self.replay_channel))
+            }
             ("replaylive", 1) => self.replay_command = Some(Action::Live),
             ("replayreverse", 1) => self.replay_command = Some(Action::Reverse),
             ("replaystep", 2) => {
                 let frames = fields[1].parse::<i8>().map_err(|_| "Invalid frame step")?;
-                if frames != 0 { self.replay_command = Some(Action::Step(frames)); }
+                if frames != 0 {
+                    self.replay_command = Some(Action::Step(frames));
+                }
             }
             ("replaysetspeed", 2) => {
                 let speed = crate::shortcut_ops::replay_speed(fields[1])?;
                 for (channel, current) in self.replay_speed.iter_mut().enumerate() {
-                    if self.replay_channel == channel || self.replay_channel == 2 { *current = speed; }
+                    if self.replay_channel == channel || self.replay_channel == 2 {
+                        *current = speed;
+                    }
                 }
             }
             ("replayselectcamera", 2) => {
                 let camera = value(fields[1], REPLAY_ANGLES as u32)?;
-                if camera == 0 { return Err("Replay cameras start at 1".into()); }
+                if camera == 0 {
+                    return Err("Replay cameras start at 1".into());
+                }
                 for (channel, current) in self.replay_cameras.iter_mut().enumerate() {
-                    if self.replay_channel == channel || self.replay_channel == 2 { *current = camera as usize - 1; }
+                    if self.replay_channel == channel || self.replay_channel == 2 {
+                        *current = camera as usize - 1;
+                    }
                 }
             }
             _ => {
@@ -3219,15 +3979,32 @@ impl Switcher {
         Ok(())
     }
 
-    fn numbered_shortcut(&mut self, op: &str, args: &[&str],
-        target: impl Fn(&Self, &str) -> Option<u32>) -> Result<bool, String>
-    {
-        let index = |text: &str, max: usize| text.parse::<usize>().ok()
-            .and_then(|n| n.checked_sub(1)).filter(|&n| n < max);
-        for (prefix, channel) in [("replayacamera", Some(0)), ("replaybcamera", Some(1)), ("replaycamera", None)] {
-            if let Some(camera) = op.strip_prefix(prefix).and_then(|n| index(n, REPLAY_ANGLES)) {
+    fn numbered_shortcut(
+        &mut self,
+        op: &str,
+        args: &[&str],
+        target: impl Fn(&Self, &str) -> Option<u32>,
+    ) -> Result<bool, String> {
+        let index = |text: &str, max: usize| {
+            text.parse::<usize>()
+                .ok()
+                .and_then(|n| n.checked_sub(1))
+                .filter(|&n| n < max)
+        };
+        for (prefix, channel) in [
+            ("replayacamera", Some(0)),
+            ("replaybcamera", Some(1)),
+            ("replaycamera", None),
+        ] {
+            if let Some(camera) = op
+                .strip_prefix(prefix)
+                .and_then(|n| index(n, REPLAY_ANGLES))
+            {
                 for (i, current) in self.replay_cameras.iter_mut().enumerate() {
-                    if channel.map_or(self.replay_channel == i || self.replay_channel == 2, |channel| channel == i) {
+                    if channel.map_or(
+                        self.replay_channel == i || self.replay_channel == 2,
+                        |channel| channel == i,
+                    ) {
                         *current = camera;
                     }
                 }
@@ -3235,17 +4012,29 @@ impl Switcher {
             }
         }
         let preview = op.starts_with("previewoverlayinput");
-        if let Some(rest) = op.strip_prefix(if preview { "previewoverlayinput" } else { "overlayinput" }) {
-            let end = rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len());
+        if let Some(rest) = op.strip_prefix(if preview {
+            "previewoverlayinput"
+        } else {
+            "overlayinput"
+        }) {
+            let end = rest
+                .find(|c: char| !c.is_ascii_digit())
+                .unwrap_or(rest.len());
             if let Some(channel) = index(&rest[..end], OVERLAY_CHANNELS) {
                 match &rest[end..] {
                     "off" | "out" => self.overlays[channel].on = false,
-                    "last" => { self.activate_overlay(channel); }
+                    "last" => {
+                        self.activate_overlay(channel);
+                    }
                     "" | "in" => {
-                        let source = args.first().and_then(|arg| target(self, arg)).or(self.preview)
+                        let source = args
+                            .first()
+                            .and_then(|arg| target(self, arg))
+                            .or(self.preview)
                             .ok_or("Select an overlay input")?;
-                        if end == rest.len() { self.press_input_overlay(channel, source, preview); }
-                        else {
+                        if end == rest.len() {
+                            self.press_input_overlay(channel, source, preview);
+                        } else {
                             self.assign_overlay(channel, source, preview);
                             self.activate_overlay(channel);
                         }
@@ -3255,14 +4044,29 @@ impl Switcher {
                 return Ok(true);
             }
         }
-        if let Some(slot) = op.strip_prefix("settransitionduration").and_then(|n| index(n, self.transitions.len())) {
-            let ms = args.first().and_then(|arg| arg.parse::<u32>().ok()).filter(|&ms| ms <= 60_000)
+        if let Some(slot) = op
+            .strip_prefix("settransitionduration")
+            .and_then(|n| index(n, self.transitions.len()))
+        {
+            let ms = args
+                .first()
+                .and_then(|arg| arg.parse::<u32>().ok())
+                .filter(|&ms| ms <= 60_000)
                 .ok_or("Invalid transition duration")?;
             self.transitions[slot].ms = ms;
             return Ok(true);
         }
-        if let Some(slot) = op.strip_prefix("settransitioneffect").and_then(|n| index(n, self.transitions.len())) {
-            let effect = args.first().and_then(|arg| ALL_EFFECTS.iter().find(|effect| effect.name().eq_ignore_ascii_case(arg)))
+        if let Some(slot) = op
+            .strip_prefix("settransitioneffect")
+            .and_then(|n| index(n, self.transitions.len()))
+        {
+            let effect = args
+                .first()
+                .and_then(|arg| {
+                    ALL_EFFECTS
+                        .iter()
+                        .find(|effect| effect.name().eq_ignore_ascii_case(arg))
+                })
                 .ok_or("Unknown transition effect")?;
             self.transitions[slot].effect = *effect;
             self.transitions[slot].stinger = None;
@@ -3283,7 +4087,11 @@ impl Switcher {
         }
         let value = (v * FULL).round().clamp(0.0, FULL);
         self.tbar = value;
-        let progress = if self.tbar_rest_bottom { value } else { FULL - value };
+        let progress = if self.tbar_rest_bottom {
+            value
+        } else {
+            FULL - value
+        };
         if self.trans.is_none() {
             if progress <= 0.0 {
                 return;
@@ -3292,7 +4100,16 @@ impl Switcher {
             self.on_transition_start(to);
             // hm::set_s uses the effect of transition 1 (ii::get_a).
             let e = self.transitions[0].effect;
-            self.trans = Some(Trans { from: self.output, to, effect: if e == Effect::Cut { Effect::Fade } else { e }, progress, step: 0.0, manual: true, direct: false, stinger: None });
+            self.trans = Some(Trans {
+                from: self.output,
+                to,
+                effect: if e == Effect::Cut { Effect::Fade } else { e },
+                progress,
+                step: 0.0,
+                manual: true,
+                direct: false,
+                stinger: None,
+            });
         }
         if let Some(t) = &mut self.trans {
             t.progress = progress;
@@ -3310,14 +4127,19 @@ impl Switcher {
     pub fn assign_overlay(&mut self, channel: usize, id: u32, on_preview: bool) {
         if self.input(id).is_some() {
             if let Some(ch) = self.overlays.get_mut(channel) {
-                ch.assigned = Some(OverlaySource { input: id, on_preview });
+                ch.assigned = Some(OverlaySource {
+                    input: id,
+                    on_preview,
+                });
             }
         }
     }
 
     /// An input button selects and activates its source, or clears it on a second click.
     pub fn press_input_overlay(&mut self, channel: usize, id: u32, on_preview: bool) {
-        let Some(ch) = self.overlays.get_mut(channel) else { return };
+        let Some(ch) = self.overlays.get_mut(channel) else {
+            return;
+        };
         if ch.assigned.is_some_and(|source| source.input == id) {
             ch.assigned = None;
             if ch.input == Some(id) {
@@ -3325,14 +4147,18 @@ impl Switcher {
             }
             return;
         }
-        if self.input(id).is_none() { return; }
+        if self.input(id).is_none() {
+            return;
+        }
         self.assign_overlay(channel, id, on_preview);
         self.activate_overlay(channel);
     }
 
     /// Centre overlay buttons. Turning a channel off leaves its assignment ready for the next use.
     pub fn toggle_overlay_channel(&mut self, c: usize) -> bool {
-        let Some(ch) = self.overlays.get_mut(c) else { return false };
+        let Some(ch) = self.overlays.get_mut(c) else {
+            return false;
+        };
         if ch.on {
             ch.on = false;
             return true;
@@ -3341,8 +4167,13 @@ impl Switcher {
     }
 
     fn activate_overlay(&mut self, channel: usize) -> bool {
-        let Some(source) = self.overlays[channel].assigned else { return false };
-        let authored_in = self.input(source.input).and_then(|inp| inp.kind.gt_seconds(false)).is_some();
+        let Some(source) = self.overlays[channel].assigned else {
+            return false;
+        };
+        let authored_in = self
+            .input(source.input)
+            .and_then(|inp| inp.kind.gt_seconds(false))
+            .is_some();
         let ch = &mut self.overlays[channel];
         if ch.effect == Effect::Cut && !authored_in {
             ch.level = FULL;
@@ -3368,7 +4199,10 @@ impl Switcher {
                 let v = custom.get(k).copied().unwrap_or(def);
                 let src = if v == MV_AUTO {
                     next.next().map(|i| i.id + 1)
-                } else if v == SRC_OUTPUT || v == SRC_PREVIEW || self.input(v.wrapping_sub(1)).is_some() {
+                } else if v == SRC_OUTPUT
+                    || v == SRC_PREVIEW
+                    || self.input(v.wrapping_sub(1)).is_some()
+                {
                     Some(v)
                 } else {
                     None
@@ -3382,7 +4216,12 @@ impl Switcher {
     /// otherwise the Duration (PlaylistItem: inputs that can't seek get 5 s).
     pub fn playlist_item_secs(&self) -> f32 {
         match self.output.and_then(|o| self.input(o)) {
-            Some(i) if matches!(i.kind, Kind::VideoFile { .. } | Kind::VideoList { .. }) && i.duration > 0.0 => i.duration,
+            Some(i)
+                if matches!(i.kind, Kind::VideoFile { .. } | Kind::VideoList { .. })
+                    && i.duration > 0.0 =>
+            {
+                i.duration
+            }
             _ => self.playlist_secs,
         }
     }
@@ -3390,12 +4229,24 @@ impl Switcher {
     /// The input the PlayList goes to next: the next ticked input after the one on Output, in
     /// list order. After the last one it starts again when Loop is on, otherwise it ends (None).
     pub fn playlist_next(&self) -> Option<u32> {
-        let items: Vec<u32> = self.inputs.iter().map(|i| i.id).filter(|id| !self.playlist_off.contains(id)).collect();
+        let items: Vec<u32> = self
+            .inputs
+            .iter()
+            .map(|i| i.id)
+            .filter(|id| !self.playlist_off.contains(id))
+            .collect();
         if items.is_empty() {
             return None;
         }
-        let cur = self.output.and_then(|o| self.inputs.iter().position(|i| i.id == o));
-        let after = cur.and_then(|c| self.inputs[c + 1..].iter().map(|i| i.id).find(|id| items.contains(id)));
+        let cur = self
+            .output
+            .and_then(|o| self.inputs.iter().position(|i| i.id == o));
+        let after = cur.and_then(|c| {
+            self.inputs[c + 1..]
+                .iter()
+                .map(|i| i.id)
+                .find(|id| items.contains(id))
+        });
         match (cur, after) {
             (_, Some(n)) => Some(n),
             (None, None) => Some(items[0]),
@@ -3411,7 +4262,12 @@ impl Switcher {
         if from == onto {
             return;
         }
-        let (Some(a), Some(b)) = (self.inputs.iter().position(|i| i.id == from), self.inputs.iter().position(|i| i.id == onto)) else { return };
+        let (Some(a), Some(b)) = (
+            self.inputs.iter().position(|i| i.id == from),
+            self.inputs.iter().position(|i| i.id == onto),
+        ) else {
+            return;
+        };
         let inp = self.inputs.remove(a);
         self.inputs.insert(b, inp);
     }
@@ -3422,7 +4278,12 @@ impl Switcher {
                 button.stinger = None;
             }
         }
-        if self.trans.as_ref().and_then(|tr| tr.stinger.as_ref()).is_some_and(|stinger| stinger.input == id) {
+        if self
+            .trans
+            .as_ref()
+            .and_then(|tr| tr.stinger.as_ref())
+            .is_some_and(|stinger| stinger.input == id)
+        {
             self.trans = None;
         }
         self.inputs.retain(|i| i.id != id);
@@ -3432,9 +4293,15 @@ impl Switcher {
             }
         }
         for stream in &mut self.cfg.streams {
-            if stream.direct == Some(id + 1) { stream.direct = None; }
+            if stream.direct == Some(id + 1) {
+                stream.direct = None;
+            }
         }
-        for src in self.cfg.outputs.iter_mut().map(|out| &mut out.source)
+        for src in self
+            .cfg
+            .outputs
+            .iter_mut()
+            .map(|out| &mut out.source)
             .chain(self.cfg.fs_source.iter_mut())
         {
             if *src == id + 1 {
@@ -3448,8 +4315,12 @@ impl Switcher {
                     cfg.last_voice = None;
                 }
             }
-            if i.mix_preview == Some(id) { i.mix_preview = None; }
-            if i.mix_fade.is_some_and(|(source, _)| source == id) { i.mix_fade = None; }
+            if i.mix_preview == Some(id) {
+                i.mix_preview = None;
+            }
+            if i.mix_fade.is_some_and(|(source, _)| source == id) {
+                i.mix_fade = None;
+            }
             for l in i.layers.iter_mut().filter(|l| l.input == Some(id)) {
                 *l = Layer::default();
             }
@@ -3514,9 +4385,15 @@ impl Switcher {
         }
         // Fade To Black: a black colour layer faded with the FTB duration (me::.ctor @0x11edbc).
         let ftb_step = step_for(sanitize_ms(self.ftb_ms));
-        self.ftb_level = if self.ftb_on { (self.ftb_level + ftb_step).min(FULL) } else { (self.ftb_level - ftb_step).max(0.0) };
+        self.ftb_level = if self.ftb_on {
+            (self.ftb_level + ftb_step).min(FULL)
+        } else {
+            (self.ftb_level - ftb_step).max(0.0)
+        };
         for ch in &mut self.overlays {
-            let storyboard = ch.input.and_then(|id| self.inputs.iter().find(|i| i.id == id))
+            let storyboard = ch
+                .input
+                .and_then(|id| self.inputs.iter().find(|i| i.id == id))
                 .and_then(|inp| inp.kind.gt_seconds(!ch.on));
             let step = match storyboard {
                 Some(seconds) => FULL / (seconds * output_fps() as f32).round().max(1.0),
@@ -3536,7 +4413,11 @@ impl Switcher {
 
     pub fn tick(&mut self, t: f64, dt: f32) {
         self.now = t;
-        if let Some(error) = SETTINGS_SAVE_ERROR.lock().ok().and_then(|mut pending| pending.take()) {
+        if let Some(error) = SETTINGS_SAVE_ERROR
+            .lock()
+            .ok()
+            .and_then(|mut pending| pending.take())
+        {
             self.alert(&error);
         }
         if !self.notice.is_empty() && t > self.notice_until {
@@ -3551,9 +4432,20 @@ impl Switcher {
         }
         // Pre-fader meters let a microphone drive the prompter while muted on air.
         let mut audio_peaks = Vec::new();
-        if self.inputs.iter().any(|input| matches!(&input.kind, Kind::Teleprompter(cfg) if cfg.audio_source.is_some())) {
-            audio_peaks.extend(self.inputs.iter().filter(|input| input.kind.has_audio())
-                .map(|input| (input.id, input.pre_fader_level[0].max(input.pre_fader_level[1]))));
+        if self.inputs.iter().any(
+            |input| matches!(&input.kind, Kind::Teleprompter(cfg) if cfg.audio_source.is_some()),
+        ) {
+            audio_peaks.extend(
+                self.inputs
+                    .iter()
+                    .filter(|input| input.kind.has_audio())
+                    .map(|input| {
+                        (
+                            input.id,
+                            input.pre_fader_level[0].max(input.pre_fader_level[1]),
+                        )
+                    }),
+            );
         }
         // playback
         for i in &mut self.inputs {
@@ -3561,10 +4453,21 @@ impl Switcher {
                 // Scroll in lines; the length comes from the renderer once the script is laid out.
                 let lines = cfg.lines();
                 i.duration = lines;
-                let peak = cfg.audio_source.and_then(|source| audio_peaks.iter().find(|&&(id, _)| id == source).map(|&(_, peak)| peak));
-                if !i.playing { cfg.last_voice = None; }
+                let peak = cfg.audio_source.and_then(|source| {
+                    audio_peaks
+                        .iter()
+                        .find(|&&(id, _)| id == source)
+                        .map(|&(_, peak)| peak)
+                });
+                if !i.playing {
+                    cfg.last_voice = None;
+                }
                 if i.playing && cfg.audio_allows_scroll(t, peak) {
-                    let elapsed = if cfg.audio_source.is_some() { dt.min(0.1) } else { dt };
+                    let elapsed = if cfg.audio_source.is_some() {
+                        dt.min(0.1)
+                    } else {
+                        dt
+                    };
                     i.pos += elapsed * cfg.lines_per_min.max(0.0) / 60.0;
                     if lines > 0.0 && i.pos >= lines {
                         if i.loop_on {
@@ -3610,16 +4513,24 @@ impl Switcher {
     /// Cameras include Blackmagic devices; the audio page has its own device list.
     pub fn dialog_devices(&self) -> Vec<DeviceChoice> {
         let d = &self.add_dialog;
-        d.devices.iter().filter(|x| match d.kind {
-            AddKind::AudioInput => x.link.starts_with("audio:"),
-            _ => !x.link.starts_with("audio:"),
-        }).cloned().collect()
+        d.devices
+            .iter()
+            .filter(|x| match d.kind {
+                AddKind::AudioInput => x.link.starts_with("audio:"),
+                _ => !x.link.starts_with("audio:"),
+            })
+            .cloned()
+            .collect()
     }
 
     /// Adds the input described by the Add Input dialog. Returns an error to show, if any.
     pub fn replay_live_source(&self, channel: usize) -> Option<u32> {
-        if !self.replay_live || !self.replay_setup.show_live_sources
-            || self.inputs.iter().any(|input| input.playing && matches!(input.kind, Kind::Replay { .. }))
+        if !self.replay_live
+            || !self.replay_setup.show_live_sources
+            || self
+                .inputs
+                .iter()
+                .any(|input| input.playing && matches!(input.kind, Kind::Replay { .. }))
         {
             return None;
         }
@@ -3629,7 +4540,9 @@ impl Switcher {
 
     pub fn replay_camera_source(&self, camera: usize) -> Option<u32> {
         let source = *self.replay_angles.get(camera)?;
-        if source == SRC_OUTPUT { return Some(source); }
+        if source == SRC_OUTPUT {
+            return Some(source);
+        }
         let input = self.input(source.checked_sub(1)?)?;
         (!matches!(input.kind, Kind::Replay { .. })).then_some(source)
     }
@@ -3641,8 +4554,14 @@ impl Switcher {
             }) {
                 return input.id;
             }
-            self.add(Input::new(0, if channel == 0 { "Replay A" } else { "Replay B" },
-                Kind::Replay { path: String::new(), channel }))
+            self.add(Input::new(
+                0,
+                if channel == 0 { "Replay A" } else { "Replay B" },
+                Kind::Replay {
+                    path: String::new(),
+                    channel,
+                },
+            ))
         })
     }
 
@@ -3651,11 +4570,16 @@ impl Switcher {
         let d = &self.add_dialog;
         let n = self.inputs.len() + 1;
         let seed = self.next_id;
-        let file_name = std::path::Path::new(d.path.trim()).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+        let file_name = std::path::Path::new(d.path.trim())
+            .file_stem()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_default();
         let mut call_settings = None;
         let (kind, default_name) = match d.kind {
             AddKind::Camera | AddKind::HyperDeck | AddKind::AudioInput => {
-                if d.kind == AddKind::HyperDeck && d.path.trim().parse::<std::net::IpAddr>().is_err() {
+                if d.kind == AddKind::HyperDeck
+                    && d.path.trim().parse::<std::net::IpAddr>().is_err()
+                {
                     return Err("Enter the HyperDeck IP address.".into());
                 }
                 let Some(dev) = devices.get(d.device) else {
@@ -3665,7 +4589,13 @@ impl Switcher {
                         "No camera or capture device found. Connect one and press Refresh.".into()
                     });
                 };
-                (Kind::Device { link: dev.link.clone(), blackmagic: dev.blackmagic }, dev.name.clone())
+                (
+                    Kind::Device {
+                        link: dev.link.clone(),
+                        blackmagic: dev.blackmagic,
+                    },
+                    dev.name.clone(),
+                )
             }
             AddKind::VideoFile | AddKind::ImageFile => {
                 let p = d.path.trim().to_string();
@@ -3679,41 +4609,83 @@ impl Switcher {
                 }
             }
             AddKind::List => {
-                let paths: Vec<String> = d.list.iter().filter(|p| std::path::Path::new(p).exists()).cloned().collect();
+                let paths: Vec<String> = d
+                    .list
+                    .iter()
+                    .filter(|p| std::path::Path::new(p).exists())
+                    .cloned()
+                    .collect();
                 if paths.is_empty() {
                     return Err("Add one or more video files to the list first (Add…).".into());
                 }
                 (Kind::VideoList { paths, idx: 0 }, "List".into())
             }
             AddKind::Desktop => match &d.ndi_source {
-                Some(link) if link.starts_with(crate::media_common::DESKTOP_MONITOR_PREFIX)
-                    || link.starts_with(crate::media_common::DESKTOP_WINDOW_PREFIX) => {
+                Some(link)
+                    if link.starts_with(crate::media_common::DESKTOP_MONITOR_PREFIX)
+                        || link.starts_with(crate::media_common::DESKTOP_WINDOW_PREFIX) =>
+                {
                     let label = crate::media_common::desktop_target_label(link);
                     (Kind::Desktop, label)
                 }
-                Some(link) => (Kind::Device { link: link.clone(), blackmagic: false }, link[4..].to_owned()),
+                Some(link) => (
+                    Kind::Device {
+                        link: link.clone(),
+                        blackmagic: false,
+                    },
+                    link[4..].to_owned(),
+                ),
                 None => (Kind::Desktop, "Desktop Capture".into()),
             },
             AddKind::AudioFile => {
                 let path = std::path::Path::new(d.path.trim());
-                if !path.is_file() { return Err("Choose an audio file first".into()); }
-                let name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-                (Kind::AudioFile { path: d.path.trim().into() }, name)
+                if !path.is_file() {
+                    return Err("Choose an audio file first".into());
+                }
+                let name = path
+                    .file_stem()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned();
+                (
+                    Kind::AudioFile {
+                        path: d.path.trim().into(),
+                    },
+                    name,
+                )
             }
             AddKind::StreamSrt | AddKind::SonySrt => {
                 let sony = d.kind == AddKind::SonySrt;
                 let connection = if sony { &d.sony_srt } else { &d.srt };
                 connection.url()?;
-                if d.kind == AddKind::SonySrt && self.inputs.iter().any(|input| {
-                    matches!(&input.kind, Kind::Device { link, .. } if link.strip_prefix("srt:")
+                if d.kind == AddKind::SonySrt
+                    && self.inputs.iter().any(|input| {
+                        matches!(&input.kind, Kind::Device { link, .. } if link.strip_prefix("srt:")
                         .and_then(|json| serde_json::from_str::<crate::srt::Connection>(json).ok())
                         .is_some_and(|other| other.listen && other.port == connection.port))
-                }) {
-                    return Err(format!("UDP port {} already belongs to a LiveMix SRT listener", connection.port));
+                    })
+                {
+                    return Err(format!(
+                        "UDP port {} already belongs to a LiveMix SRT listener",
+                        connection.port
+                    ));
                 }
-                let link = format!("srt:{}", serde_json::to_string(connection).map_err(|e| e.to_string())?);
-                let name = if sony { format!("Sony Camera · SRT :{}", connection.port) } else { connection.label() };
-                (Kind::Device { link, blackmagic: false }, name)
+                let link = format!(
+                    "srt:{}",
+                    serde_json::to_string(connection).map_err(|e| e.to_string())?
+                );
+                let name = if sony {
+                    format!("Sony Camera · SRT :{}", connection.port)
+                } else {
+                    connection.label()
+                };
+                (
+                    Kind::Device {
+                        link,
+                        blackmagic: false,
+                    },
+                    name,
+                )
             }
             AddKind::Replay => {
                 self.ensure_replay_inputs();
@@ -3724,8 +4696,16 @@ impl Switcher {
             }
             AddKind::WebBrowser => {
                 let url = d.path.trim();
-                if !crate::web_input::valid_url(url) { return Err("Enter an HTTP or HTTPS page URL.".into()); }
-                (Kind::Web { url: url.into(), transparent: false }, "Web Browser".into())
+                if !crate::web_input::valid_url(url) {
+                    return Err("Enter an HTTP or HTTPS page URL.".into());
+                }
+                (
+                    Kind::Web {
+                        url: url.into(),
+                        transparent: false,
+                    },
+                    "Web Browser".into(),
+                )
             }
             AddKind::VideoCall => {
                 let mut call = d.call.clone();
@@ -3733,30 +4713,56 @@ impl Switcher {
                 call.validate()?;
                 let url = call.view_link();
                 call_settings = Some(call);
-                (Kind::Web { url, transparent: false }, "Video Call".into())
+                (
+                    Kind::Web {
+                        url,
+                        transparent: false,
+                    },
+                    "Video Call".into(),
+                )
             }
             AddKind::PowerPoint => {
                 let path = std::path::Path::new(d.path.trim());
                 if !path.is_file() || !crate::slides::accepted(path) {
                     return Err("Choose a PowerPoint, LibreOffice or PDF presentation.".into());
                 }
-                (Kind::Presentation { path: d.path.trim().into() }, file_name)
+                (
+                    Kind::Presentation {
+                        path: d.path.trim().into(),
+                    },
+                    file_name,
+                )
             }
-            AddKind::VirtualSet => (Kind::VirtualSet { camera: 0, previous: 0, changed_at: 0.0 }, "Virtual Set".into()),
+            AddKind::VirtualSet => (
+                Kind::VirtualSet {
+                    camera: 0,
+                    previous: 0,
+                    changed_at: 0.0,
+                },
+                "Virtual Set".into(),
+            ),
             AddKind::Mix => (Kind::Mix { tally: true }, "Mix".into()),
             AddKind::ImageSequence | AddKind::Photos => {
                 let f = d.folder.trim().to_string();
                 if f.is_empty() || !std::path::Path::new(&f).is_dir() {
                     return Err("Choose a folder with pictures first (Browse…).".into());
                 }
-                let fname = std::path::Path::new(&f).file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+                let fname = std::path::Path::new(&f)
+                    .file_name()
+                    .map(|s| s.to_string_lossy().to_string())
+                    .unwrap_or_default();
                 if d.kind == AddKind::Photos {
                     (Kind::Photos { folder: f }, fname)
                 } else {
                     (Kind::ImageSequence { folder: f }, fname)
                 }
             }
-            AddKind::TestVideo => (Kind::Video { hue: (seed as f32 * 0.17) % 1.0 }, "Test Video".into()),
+            AddKind::TestVideo => (
+                Kind::Video {
+                    hue: (seed as f32 * 0.17) % 1.0,
+                },
+                "Test Video".into(),
+            ),
             AddKind::TestCamera => (Kind::Camera(seed), format!("Test Camera {n}")),
             AddKind::TestImage => (Kind::Image(seed), "Test Image".into()),
             AddKind::Colour => match d.colour_mode {
@@ -3766,16 +4772,26 @@ impl Switcher {
             },
             AddKind::Title => {
                 let path = std::path::Path::new(d.path.trim());
-                if !path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("gtzip")) {
+                if !path
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("gtzip"))
+                {
                     return Err("Choose a GT Designer title (.gtzip).".into());
                 }
                 let document = crate::gt::Document::load(path)?;
-                let name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-                (Kind::GtTitle {
-                    path: path.to_string_lossy().into_owned(),
-                    texts: Default::default(),
-                    document: Some(std::sync::Arc::new(document)),
-                }, name)
+                let name = path
+                    .file_stem()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned();
+                (
+                    Kind::GtTitle {
+                        path: path.to_string_lossy().into_owned(),
+                        texts: Default::default(),
+                        document: Some(std::sync::Arc::new(document)),
+                    },
+                    name,
+                )
             }
             AddKind::Clock => (Kind::Clock, "Production Clock".into()),
             AddKind::Teleprompter => {
@@ -3786,30 +4802,68 @@ impl Switcher {
                 (Kind::Teleprompter(prompter), "Teleprompter".into())
             }
             AddKind::VideoDelay => {
-                let Some(source) = d.delay_source.filter(|id| self.inputs.iter().any(|i| i.id == *id)) else {
+                let Some(source) = d
+                    .delay_source
+                    .filter(|id| self.inputs.iter().any(|i| i.id == *id))
+                else {
                     return Err("Choose the input the Video Delay copies first.".into());
                 };
-                let resolution = DELAY_RESOLUTIONS[d.delay_resolution.min(DELAY_RESOLUTIONS.len() - 1)];
+                let resolution =
+                    DELAY_RESOLUTIONS[d.delay_resolution.min(DELAY_RESOLUTIONS.len() - 1)];
                 let seconds = d.delay_seconds.clamp(0.0, 120.0);
-                (Kind::VideoDelay { source: Some(source), seconds, resolution },
-                    format!("Video Delay ({seconds:.1}s)"))
+                (
+                    Kind::VideoDelay {
+                        source: Some(source),
+                        seconds,
+                        resolution,
+                    },
+                    format!("Video Delay ({seconds:.1}s)"),
+                )
             }
-            AddKind::Telestrator => (Kind::Telestrator { strokes: Vec::new() }, "Telestrator".into()),
-            k => return Err(format!("{} is not available in this version yet.", k.label())),
+            AddKind::Telestrator => (
+                Kind::Telestrator {
+                    strokes: Vec::new(),
+                },
+                "Telestrator".into(),
+            ),
+            k => {
+                return Err(format!(
+                    "{} is not available in this version yet.",
+                    k.label()
+                ))
+            }
         };
-        let name = if d.name.trim().is_empty() { default_name } else { d.name.trim().to_string() };
+        let name = if d.name.trim().is_empty() {
+            default_name
+        } else {
+            d.name.trim().to_string()
+        };
         let mut i = Input::new(0, &name, kind);
         i.call = call_settings;
         if matches!(i.kind, Kind::Desktop) {
             i.desktop_target = match &d.ndi_source {
-                Some(link) if link.starts_with(crate::media_common::DESKTOP_MONITOR_PREFIX)
-                    || link.starts_with(crate::media_common::DESKTOP_WINDOW_PREFIX) => link.clone(),
+                Some(link)
+                    if link.starts_with(crate::media_common::DESKTOP_MONITOR_PREFIX)
+                        || link.starts_with(crate::media_common::DESKTOP_WINDOW_PREFIX) =>
+                {
+                    link.clone()
+                }
                 _ => crate::media_common::desktop_monitor_target(0),
             };
         }
         if matches!(i.kind, Kind::VirtualSet { .. }) {
-            i.layers[1].place = Position { zoom: 0.48, pan_x: -0.45, pan_y: -0.12, ..Default::default() };
-            i.layers[2].place = Position { zoom: 0.48, pan_x: 0.45, pan_y: -0.12, ..Default::default() };
+            i.layers[1].place = Position {
+                zoom: 0.48,
+                pan_x: -0.45,
+                pan_y: -0.12,
+                ..Default::default()
+            };
+            i.layers[2].place = Position {
+                zoom: 0.48,
+                pan_x: 0.45,
+                pan_y: -0.12,
+                ..Default::default()
+            };
         }
         if i.kind.has_audio() {
             i.bus_m = self.cfg.default_audio_bus == 0;
@@ -3823,11 +4877,15 @@ impl Switcher {
         }
         i.decklink_port = d.decklink_port;
         i.decklink_mode = d.decklink_mode;
-        if d.kind == AddKind::HyperDeck { i.hyperdeck_address = d.path.trim().into(); }
+        if d.kind == AddKind::HyperDeck {
+            i.hyperdeck_address = d.path.trim().into();
+        }
         if d.kind == AddKind::SonySrt {
             i.sony_camera = Some(String::new());
         }
-        if matches!(d.kind, AddKind::Camera | AddKind::HyperDeck) && matches!(&i.kind, Kind::Device { link, .. } if d.cam_modes_link == *link) {
+        if matches!(d.kind, AddKind::Camera | AddKind::HyperDeck)
+            && matches!(&i.kind, Kind::Device { link, .. } if d.cam_modes_link == *link)
+        {
             i.cam_mode = d.cam_mode.clone();
             i.cam_modes = d.cam_modes.clone();
             i.cam_audio = d.cam_audio.clone();
@@ -3835,15 +4893,26 @@ impl Switcher {
         if d.kind == AddKind::TestVideo {
             i.duration = d.length;
         }
-        if matches!(d.kind, AddKind::VideoFile | AddKind::List | AddKind::Replay | AddKind::ImageSequence | AddKind::Photos | AddKind::PowerPoint) {
+        if matches!(
+            d.kind,
+            AddKind::VideoFile
+                | AddKind::List
+                | AddKind::Replay
+                | AddKind::ImageSequence
+                | AddKind::Photos
+                | AddKind::PowerPoint
+        ) {
             i.duration = 0.0;
         }
         if matches!(d.kind, AddKind::ImageSequence | AddKind::Photos) {
             i.loop_on = true;
         }
-        let next_sony_port = (d.kind == AddKind::SonySrt).then(|| d.sony_srt.port.saturating_add(1));
+        let next_sony_port =
+            (d.kind == AddKind::SonySrt).then(|| d.sony_srt.port.saturating_add(1));
         let id = self.add(i);
-        if let Some(port) = next_sony_port { self.add_dialog.sony_srt.port = port; }
+        if let Some(port) = next_sony_port {
+            self.add_dialog.sony_srt.port = port;
+        }
         if self.preview.is_none() {
             self.select_preview(id);
         }
@@ -3870,7 +4939,11 @@ impl Switcher {
     }
 
     fn remember_preset(&mut self, path: &std::path::Path) -> Result<(), String> {
-        self.preset_name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+        self.preset_name = path
+            .file_stem()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
         self.preset_file = Some(path.to_path_buf());
         self.saved_text = Some(self.preset_text());
         let path = std::path::absolute(path).map_err(|error| error.to_string())?;
@@ -3878,7 +4951,10 @@ impl Switcher {
     }
 
     pub fn save_preset(&mut self) -> bool {
-        match self.preset_file.clone().filter(|path| path.extension().is_some_and(|v| v.eq_ignore_ascii_case("livemix"))) {
+        match self.preset_file.clone().filter(|path| {
+            path.extension()
+                .is_some_and(|v| v.eq_ignore_ascii_case("livemix"))
+        }) {
             Some(path) => self.save_preset_to(&path),
             None => {
                 self.browse_req = Some(crate::media::PickKind::PresetSave);
@@ -3888,11 +4964,16 @@ impl Switcher {
     }
 
     pub fn save_preset_to(&mut self, path: &std::path::Path) -> bool {
-        if !path.extension().is_some_and(|v| v.eq_ignore_ascii_case("livemix")) {
+        if !path
+            .extension()
+            .is_some_and(|v| v.eq_ignore_ascii_case("livemix"))
+        {
             self.notify("Use Save As to choose the supported project preset format.");
             return false;
         }
-        match crate::preset::encode(self).and_then(|xml| crate::preset::write_file(path, xml.as_bytes())) {
+        match crate::preset::encode(self)
+            .and_then(|xml| crate::preset::write_file(path, xml.as_bytes()))
+        {
             Ok(_) => {
                 let last = self.remember_preset(path);
                 self.notify(&match last {
@@ -3924,7 +5005,10 @@ impl Switcher {
     /// Recording, External Output, MultiCorder (or Streaming) running: the original refuses a
     /// new or opened preset then (frmmain::zzr @0x24ffe8, error 11004 "ClosePresets").
     pub fn outputs_busy(&self) -> bool {
-        self.rec.is_some() || self.multicorder.is_some() || self.replay_arm || self.external_active()
+        self.rec.is_some()
+            || self.multicorder.is_some()
+            || self.replay_arm
+            || self.external_active()
             || self.stream_active.contains(&true)
             || self.srt_active.contains(&true)
     }
@@ -3956,14 +5040,25 @@ impl Switcher {
         }
         // frmNewPreset::d (@0x259698) preselects the current OutputSize / FrameRate when they are
         // in its lists; otherwise the app falls back to 1920x1080 59.94i.
-        let size = if NEW_PRESET_SIZES.contains(&self.cfg.out_size) { self.cfg.out_size } else { 6 };
-        let (rate, il) = if NEW_PRESET_RATES.iter().any(|r| r.1 == self.cfg.out_rate && r.2 == self.cfg.interlaced) {
+        let size = if NEW_PRESET_SIZES.contains(&self.cfg.out_size) {
+            self.cfg.out_size
+        } else {
+            6
+        };
+        let (rate, il) = if NEW_PRESET_RATES
+            .iter()
+            .any(|r| r.1 == self.cfg.out_rate && r.2 == self.cfg.interlaced)
+        {
             (self.cfg.out_rate, self.cfg.interlaced)
         } else {
             (6, true)
         };
         self.new_format = (size, rate, il);
-        self.new_step = if self.preset_changed() { NewStep::SaveChanges } else { NewStep::Format };
+        self.new_step = if self.preset_changed() {
+            NewStep::SaveChanges
+        } else {
+            NewStep::Format
+        };
     }
 
     /// New Preset OK — frmNewPreset::c (0x06005c39 @0x25960c): set the chosen video format
@@ -3982,11 +5077,17 @@ impl Switcher {
         let mut out = String::from("livemix-preset 1\n");
         for i in &self.inputs {
             let (code, a, b) = match &i.kind {
-                Kind::Colour(c) => ("colour", format!("{},{},{}", c.r(), c.g(), c.b()), String::new()),
+                Kind::Colour(c) => (
+                    "colour",
+                    format!("{},{},{}", c.r(), c.g(), c.b()),
+                    String::new(),
+                ),
                 Kind::Bars => ("bars", String::new(), String::new()),
                 Kind::Title { text, sub } => ("title", text.clone(), sub.clone()),
                 Kind::GtTitle { path, texts, .. } => (
-                    "gttitle", path.clone(), serde_json::to_string(texts).unwrap_or_default(),
+                    "gttitle",
+                    path.clone(),
+                    serde_json::to_string(texts).unwrap_or_default(),
                 ),
                 Kind::Blank => ("blank", String::new(), String::new()),
                 Kind::Clock => ("clock", String::new(), String::new()),
@@ -3994,7 +5095,9 @@ impl Switcher {
                 Kind::Video { hue } => ("video", hue.to_string(), String::new()),
                 Kind::Image(s) => ("image", s.to_string(), String::new()),
                 Kind::AudioFile { path } => ("audiofile", path.clone(), String::new()),
-                Kind::Device { link, blackmagic } => ("device", link.clone(), (*blackmagic as u8).to_string()),
+                Kind::Device { link, blackmagic } => {
+                    ("device", link.clone(), (*blackmagic as u8).to_string())
+                }
                 Kind::VideoFile { path } => ("videofile", path.clone(), String::new()),
                 Kind::ImageFile { path } => ("imagefile", path.clone(), String::new()),
                 Kind::VideoList { paths, .. } => ("list", paths.join("|"), String::new()),
@@ -4003,17 +5106,35 @@ impl Switcher {
                 Kind::ImageSequence { folder } => ("imagesequence", folder.clone(), String::new()),
                 Kind::Photos { folder } => ("photos", folder.clone(), String::new()),
                 Kind::Presentation { path } => ("presentation", path.clone(), String::new()),
-                Kind::Web { url, transparent } => ("web", url.clone(), (*transparent as u8).to_string()),
-                Kind::VirtualSet { camera, .. } => ("virtualset", camera.to_string(), String::new()),
+                Kind::Web { url, transparent } => {
+                    ("web", url.clone(), (*transparent as u8).to_string())
+                }
+                Kind::VirtualSet { camera, .. } => {
+                    ("virtualset", camera.to_string(), String::new())
+                }
                 Kind::Mix { tally } => ("mix", u8::from(*tally).to_string(), String::new()),
-                Kind::VideoDelay { source, seconds, resolution } => ("videodelay",
+                Kind::VideoDelay {
+                    source,
+                    seconds,
+                    resolution,
+                } => (
+                    "videodelay",
                     self.number_of(source.unwrap_or(0)).to_string(),
-                    format!("{},{},{}", resolution[0], resolution[1], seconds)),
-                Kind::Telestrator { strokes } => ("telestrator",
-                    serde_json::to_string(strokes).unwrap_or_else(|_| "[]".into()), String::new()),
-                Kind::Teleprompter(prompter) => ("teleprompter",
+                    format!("{},{},{}", resolution[0], resolution[1], seconds),
+                ),
+                Kind::Telestrator { strokes } => (
+                    "telestrator",
+                    serde_json::to_string(strokes).unwrap_or_else(|_| "[]".into()),
+                    String::new(),
+                ),
+                Kind::Teleprompter(prompter) => (
+                    "teleprompter",
                     serde_json::to_string(prompter).unwrap_or_else(|_| "{}".into()),
-                    prompter.audio_source.map(|id| self.number_of(id).to_string()).unwrap_or_default()),
+                    prompter
+                        .audio_source
+                        .map(|id| self.number_of(id).to_string())
+                        .unwrap_or_default(),
+                ),
             };
             let cat = i.category.map(|c| c.to_string()).unwrap_or_default();
             let k = i.key;
@@ -4035,16 +5156,40 @@ impl Switcher {
             ));
         }
         let num = |o: Option<u32>| o.map(|i| self.number_of(i)).unwrap_or(0);
-        out.push_str(&format!("preview\t{}\noutput\t{}\n", num(self.preview), num(self.output)));
-        if let Some(line) = self.cam_match.save_line(|id| num(id)) { out.push_str(&line); }
+        out.push_str(&format!(
+            "preview\t{}\noutput\t{}\n",
+            num(self.preview),
+            num(self.output)
+        ));
+        if let Some(line) = self.cam_match.save_line(|id| num(id)) {
+            out.push_str(&line);
+        }
         // Position and layers of each input (by input number).
-        let fmt_pos = |p: &Position| format!("{},{},{},{},{},{},{}", p.zoom, p.pan_x, p.pan_y, p.crop[0], p.crop[1], p.crop[2], p.crop[3]);
+        let fmt_pos = |p: &Position| {
+            format!(
+                "{},{},{},{},{},{},{}",
+                p.zoom, p.pan_x, p.pan_y, p.crop[0], p.crop[1], p.crop[2], p.crop[3]
+            )
+        };
         for (n, i) in self.inputs.iter().enumerate() {
-            out.push_str(&format!("input_options\t{}\t{}\t{}\t{}\t{}\t{}\n",
-                n + 1, i.collapsed as u8, i.audio_on as u8, i.bus_m as u8, i.bus_a as u8, i.bus_b as u8));
+            out.push_str(&format!(
+                "input_options\t{}\t{}\t{}\t{}\t{}\t{}\n",
+                n + 1,
+                i.collapsed as u8,
+                i.audio_on as u8,
+                i.bus_m as u8,
+                i.bus_a as u8,
+                i.bus_b as u8
+            ));
             if i.extra_buses.contains(&true) {
-                out.push_str(&format!("extra_buses\t{}\t{}\n", n + 1,
-                    i.extra_buses.map(|on| if on { '1' } else { '0' }).iter().collect::<String>()));
+                out.push_str(&format!(
+                    "extra_buses\t{}\t{}\n",
+                    n + 1,
+                    i.extra_buses
+                        .map(|on| if on { '1' } else { '0' })
+                        .iter()
+                        .collect::<String>()
+                ));
             }
             if i.place != Position::default() {
                 out.push_str(&format!("place\t{}\t{}\n", n + 1, fmt_pos(&i.place)));
@@ -4071,20 +5216,48 @@ impl Switcher {
                 out.push_str(&format!("tally\t{}\t{r}\t{g}\t{b}\n", n + 1));
             }
             if i.click_action != 0 || i.delay_frames != 0 {
-                out.push_str(&format!("advanced\t{}\t{}\t{}\n", n + 1, i.click_action, i.delay_frames));
+                out.push_str(&format!(
+                    "advanced\t{}\t{}\t{}\n",
+                    n + 1,
+                    i.click_action,
+                    i.delay_frames
+                ));
             }
             if !i.go_action.is_empty() {
-                out.push_str(&format!("go_action\t{}\t{}\n", n + 1, serde_json::to_string(&i.go_action).unwrap_or_default()));
+                out.push_str(&format!(
+                    "go_action\t{}\t{}\n",
+                    n + 1,
+                    serde_json::to_string(&i.go_action).unwrap_or_default()
+                ));
             }
             let c = i.colour_adjust;
             if c != ColourAdjust::default() {
-                out.push_str(&format!("colour\t{}\t{},{},{},{},{},{},{},{},{}\n", n + 1, c.brightness,
-                    c.contrast, c.saturation, c.red, c.green, c.blue, c.alpha, c.black, c.white));
+                out.push_str(&format!(
+                    "colour\t{}\t{},{},{},{},{},{},{},{},{}\n",
+                    n + 1,
+                    c.brightness,
+                    c.contrast,
+                    c.saturation,
+                    c.red,
+                    c.green,
+                    c.blue,
+                    c.alpha,
+                    c.black,
+                    c.white
+                ));
             }
             if let Some(audio) = &i.cam_audio {
-                out.push_str(&format!("camaudio\t{}\t{}\n", n + 1, audio.replace(['\t', '\n'], " ")));
+                out.push_str(&format!(
+                    "camaudio\t{}\t{}\n",
+                    n + 1,
+                    audio.replace(['\t', '\n'], " ")
+                ));
             }
-            if let Some(json) = i.timing.as_ref().and_then(|source| serde_json::to_string(source).ok()) {
+            if let Some(json) = i
+                .timing
+                .as_ref()
+                .and_then(|source| serde_json::to_string(source).ok())
+            {
                 out.push_str(&format!("timing\t{}\t{}\n", n + 1, json));
             }
             if i.audio_effects != crate::audio::Effects::default() {
@@ -4106,25 +5279,51 @@ impl Switcher {
                 out.push_str(&format!("cammode\t{}\t{}\n", n + 1, m.code()));
             }
             if i.decklink_port != 0 || i.decklink_mode != 0 || i.decklink_audio_channels != 2 {
-                out.push_str(&format!("decklink_port\t{}\t{}\t{}\t{}\n", n + 1,
-                    i.decklink_port, i.decklink_mode, i.decklink_audio_channels));
+                out.push_str(&format!(
+                    "decklink_port\t{}\t{}\t{}\t{}\n",
+                    n + 1,
+                    i.decklink_port,
+                    i.decklink_mode,
+                    i.decklink_audio_channels
+                ));
             }
             for (k, l) in i.layers.iter().enumerate() {
                 if l.input.is_some() {
-                    out.push_str(&format!("layer\t{}\t{}\t{}\t{}\t{}\t{}\t{},{},{}\t{}\t{}\t{}\n", n + 1, k,
-                        l.on as u8, num(l.input), fmt_pos(&l.place), l.border as u8,
-                        l.border_colour[0], l.border_colour[1], l.border_colour[2], l.border_width,
-                        l.scale[0], l.scale[1]));
+                    out.push_str(&format!(
+                        "layer\t{}\t{}\t{}\t{}\t{}\t{}\t{},{},{}\t{}\t{}\t{}\n",
+                        n + 1,
+                        k,
+                        l.on as u8,
+                        num(l.input),
+                        fmt_pos(&l.place),
+                        l.border as u8,
+                        l.border_colour[0],
+                        l.border_colour[1],
+                        l.border_colour[2],
+                        l.border_width,
+                        l.scale[0],
+                        l.scale[1]
+                    ));
                 }
             }
         }
         for (k, tb) in self.transitions.iter().enumerate() {
-            out.push_str(&format!("transition\t{}\t{}\t{}\t{}\n", k, tb.effect.code(), tb.ms, num(tb.stinger)));
+            out.push_str(&format!(
+                "transition\t{}\t{}\t{}\t{}\n",
+                k,
+                tb.effect.code(),
+                tb.ms,
+                num(tb.stinger)
+            ));
         }
         for (channel, overlay) in self.overlays.iter().enumerate() {
             if let Some(source) = overlay.assigned {
-                out.push_str(&format!("overlay_source\t{}\t{}\t{}\n",
-                    channel, self.number_of(source.input), source.on_preview as u8));
+                out.push_str(&format!(
+                    "overlay_source\t{}\t{}\t{}\n",
+                    channel,
+                    self.number_of(source.input),
+                    source.on_preview as u8
+                ));
             }
         }
         out
@@ -4136,7 +5335,8 @@ impl Switcher {
             self.open_preset(&recovery, true);
             return;
         }
-        let path = std::fs::read_to_string(Self::last_preset_path()).ok()
+        let path = std::fs::read_to_string(Self::last_preset_path())
+            .ok()
             .and_then(|text| last_preset_entry(&text))
             .or_else(|| self.preset_file.clone())
             .or_else(|| {
@@ -4164,18 +5364,24 @@ impl Switcher {
             return;
         }
         let now = self.now;
-        let result = std::fs::read_to_string(path).map_err(|e| e.to_string()).and_then(|text| {
-            if text.starts_with("livemix-preset 1") {
-                self.load_preset_text(&text);
-                Ok(Vec::new())
-            } else {
-                crate::preset::decode(self, path, &text)
-            }
-        });
+        let result = std::fs::read_to_string(path)
+            .map_err(|e| e.to_string())
+            .and_then(|text| {
+                if text.starts_with("livemix-preset 1") {
+                    self.load_preset_text(&text);
+                    Ok(Vec::new())
+                } else {
+                    crate::preset::decode(self, path, &text)
+                }
+            });
         match result {
             Ok(warnings) => {
                 if !recovery {
-                    self.import_report = Some(crate::preset::ImportReport::collect(path, &self.inputs, warnings.clone()));
+                    self.import_report = Some(crate::preset::ImportReport::collect(
+                        path,
+                        &self.inputs,
+                        warnings.clone(),
+                    ));
                 }
                 self.now = now;
                 if recovery {
@@ -4189,7 +5395,10 @@ impl Switcher {
                 let last = self.remember_preset(path);
                 set_output_fps(self.cfg.rate());
                 self.notify(&match (last, warnings.is_empty()) {
-                    (_, false) => format!("Preset opened. Unsupported inputs shown as blank: {}", warnings.join(", ")),
+                    (_, false) => format!(
+                        "Preset opened. Unsupported inputs shown as blank: {}",
+                        warnings.join(", ")
+                    ),
                     (Err(error), _) => format!("Preset opened. Could not update Last: {error}"),
                     (Ok(()), _) => format!("Preset opened: {}", path.display()),
                 });
@@ -4197,8 +5406,13 @@ impl Switcher {
             Err(error) => {
                 // Name the file and keep the message long enough to be read: the desk on screen
                 // is still the previous one, and recording it believing otherwise is easy.
-                let name = path.file_name().map_or_else(|| path.display().to_string(), |name| name.to_string_lossy().into_owned());
-                self.notify(&format!("Could not open {name}: {error}. The previous project is still shown."));
+                let name = path.file_name().map_or_else(
+                    || path.display().to_string(),
+                    |name| name.to_string_lossy().into_owned(),
+                );
+                self.notify(&format!(
+                    "Could not open {name}: {error}. The previous project is still shown."
+                ));
                 self.notice_until = self.now + 30.0;
             }
         }
@@ -4216,11 +5430,19 @@ impl Switcher {
                 Some("input") if f.len() >= 9 => {
                     let kind = match f[1] {
                         "colour" => {
-                            let c: Vec<u8> = f[3].split(',').filter_map(|x| x.parse().ok()).collect();
-                            Kind::Colour(if c.len() == 3 { Color32::from_rgb(c[0], c[1], c[2]) } else { Color32::BLACK })
+                            let c: Vec<u8> =
+                                f[3].split(',').filter_map(|x| x.parse().ok()).collect();
+                            Kind::Colour(if c.len() == 3 {
+                                Color32::from_rgb(c[0], c[1], c[2])
+                            } else {
+                                Color32::BLACK
+                            })
                         }
                         "bars" => Kind::Bars,
-                        "title" => Kind::Title { text: f[3].into(), sub: f[4].into() },
+                        "title" => Kind::Title {
+                            text: f[3].into(),
+                            sub: f[4].into(),
+                        },
                         "gttitle" => Kind::GtTitle {
                             path: f[3].into(),
                             texts: serde_json::from_str(f[4]).unwrap_or_default(),
@@ -4228,33 +5450,75 @@ impl Switcher {
                         },
                         "clock" => Kind::Clock,
                         "camera" => Kind::Camera(f[3].parse().unwrap_or(1)),
-                        "video" => Kind::Video { hue: f[3].parse().unwrap_or(0.5) },
+                        "video" => Kind::Video {
+                            hue: f[3].parse().unwrap_or(0.5),
+                        },
                         "image" => Kind::Image(f[3].parse().unwrap_or(1)),
                         "audiofile" => Kind::AudioFile { path: f[3].into() },
-                        "device" => Kind::Device { link: f[3].into(), blackmagic: f[4] == "1" },
+                        "device" => Kind::Device {
+                            link: f[3].into(),
+                            blackmagic: f[4] == "1",
+                        },
                         "videofile" => Kind::VideoFile { path: f[3].into() },
                         "imagefile" => Kind::ImageFile { path: f[3].into() },
-                        "list" => Kind::VideoList { paths: f[3].split('|').filter(|p| !p.is_empty()).map(String::from).collect(), idx: 0 },
-                        "replay" => Kind::Replay { path: String::new(), channel: f[4].parse::<usize>().unwrap_or(0).min(1) },
+                        "list" => Kind::VideoList {
+                            paths: f[3]
+                                .split('|')
+                                .filter(|p| !p.is_empty())
+                                .map(String::from)
+                                .collect(),
+                            idx: 0,
+                        },
+                        "replay" => Kind::Replay {
+                            path: String::new(),
+                            channel: f[4].parse::<usize>().unwrap_or(0).min(1),
+                        },
                         "desktop" => Kind::Desktop,
-                        "imagesequence" => Kind::ImageSequence { folder: f[3].into() },
-                        "photos" => Kind::Photos { folder: f[3].into() },
+                        "imagesequence" => Kind::ImageSequence {
+                            folder: f[3].into(),
+                        },
+                        "photos" => Kind::Photos {
+                            folder: f[3].into(),
+                        },
                         "presentation" => Kind::Presentation { path: f[3].into() },
-                        "web" => Kind::Web { url: f[3].into(), transparent: f[4] == "1" },
+                        "web" => Kind::Web {
+                            url: f[3].into(),
+                            transparent: f[4] == "1",
+                        },
                         "virtualset" => {
                             let camera = f[3].parse::<u8>().unwrap_or(0).min(2);
-                            Kind::VirtualSet { camera, previous: camera, changed_at: 0.0 }
-                        }
-                        "videodelay" => {
-                            let r: Vec<u32> = f[4].split(',').take(2).filter_map(|x| x.parse().ok()).collect();
-                            Kind::VideoDelay {
-                                source: None,
-                                seconds: f[4].split(',').nth(2).and_then(|x| x.parse().ok()).unwrap_or(1.0),
-                                resolution: if r.len() == 2 { [r[0], r[1]] } else { DELAY_RESOLUTIONS[3] },
+                            Kind::VirtualSet {
+                                camera,
+                                previous: camera,
+                                changed_at: 0.0,
                             }
                         }
-                        "telestrator" => Kind::Telestrator { strokes: serde_json::from_str(f[3]).unwrap_or_default() },
-                        "teleprompter" => Kind::Teleprompter(serde_json::from_str(f[3]).unwrap_or_default()),
+                        "videodelay" => {
+                            let r: Vec<u32> = f[4]
+                                .split(',')
+                                .take(2)
+                                .filter_map(|x| x.parse().ok())
+                                .collect();
+                            Kind::VideoDelay {
+                                source: None,
+                                seconds: f[4]
+                                    .split(',')
+                                    .nth(2)
+                                    .and_then(|x| x.parse().ok())
+                                    .unwrap_or(1.0),
+                                resolution: if r.len() == 2 {
+                                    [r[0], r[1]]
+                                } else {
+                                    DELAY_RESOLUTIONS[3]
+                                },
+                            }
+                        }
+                        "telestrator" => Kind::Telestrator {
+                            strokes: serde_json::from_str(f[3]).unwrap_or_default(),
+                        },
+                        "teleprompter" => {
+                            Kind::Teleprompter(serde_json::from_str(f[3]).unwrap_or_default())
+                        }
                         "mix" => Kind::Mix { tally: f[3] == "1" },
                         _ => Kind::Blank,
                     };
@@ -4272,7 +5536,11 @@ impl Switcher {
                         let c: Vec<u8> = f[10].split(',').filter_map(|x| x.parse().ok()).collect();
                         i.key = Key {
                             on: f[9] == "1",
-                            colour: if c.len() == 3 { [c[0], c[1], c[2]] } else { Key::default().colour },
+                            colour: if c.len() == 3 {
+                                [c[0], c[1], c[2]]
+                            } else {
+                                Key::default().colour
+                            },
                             tolerance: f[11].parse().unwrap_or(60),
                         };
                     }
@@ -4286,33 +5554,54 @@ impl Switcher {
                         }
                     }
                     if matches!(i.kind, Kind::Teleprompter(_)) {
-                        if let Ok(source) = f[4].parse::<usize>() { prompter_sources.push((ids.len(), source)); }
+                        if let Ok(source) = f[4].parse::<usize>() {
+                            prompter_sources.push((ids.len(), source));
+                        }
                     }
                     ids.push(s.add(i));
                 }
                 Some("timing") if f.len() >= 3 => {
                     let n: usize = f[1].parse().unwrap_or(0);
-                    if let Some(i) = n.checked_sub(1).and_then(|k| ids.get(k)).copied().and_then(|id| s.input_mut(id)) {
-                        i.timing = serde_json::from_str::<crate::timing::Source>(f[2]).ok().map(crate::timing::Source::normalized);
+                    if let Some(i) = n
+                        .checked_sub(1)
+                        .and_then(|k| ids.get(k))
+                        .copied()
+                        .and_then(|id| s.input_mut(id))
+                    {
+                        i.timing = serde_json::from_str::<crate::timing::Source>(f[2])
+                            .ok()
+                            .map(crate::timing::Source::normalized);
                     }
                 }
                 Some("camaudio") if f.len() >= 3 => {
                     let n: usize = f[1].parse().unwrap_or(0);
-                    if let Some(i) = n.checked_sub(1).and_then(|k| ids.get(k)).copied().and_then(|id| s.input_mut(id)) {
+                    if let Some(i) = n
+                        .checked_sub(1)
+                        .and_then(|k| ids.get(k))
+                        .copied()
+                        .and_then(|id| s.input_mut(id))
+                    {
                         i.cam_audio = Some(f[2].to_string());
                     }
                 }
                 Some("cammode") if f.len() >= 3 => {
                     let n: usize = f[1].parse().unwrap_or(0);
-                    if let (Some(id), Some(m)) = (n.checked_sub(1).and_then(|k| ids.get(k)).copied(), crate::media::CamMode::parse(f[2])) {
+                    if let (Some(id), Some(m)) = (
+                        n.checked_sub(1).and_then(|k| ids.get(k)).copied(),
+                        crate::media::CamMode::parse(f[2]),
+                    ) {
                         if let Some(i) = s.input_mut(id) {
                             i.cam_mode = Some(m);
                         }
                     }
                 }
                 Some("input_options") if f.len() >= 7 => {
-                    if let Some(i) = f[1].parse::<usize>().ok()
-                        .and_then(|n| n.checked_sub(1)).and_then(|n| ids.get(n)).and_then(|&id| s.input_mut(id))
+                    if let Some(i) = f[1]
+                        .parse::<usize>()
+                        .ok()
+                        .and_then(|n| n.checked_sub(1))
+                        .and_then(|n| ids.get(n))
+                        .and_then(|&id| s.input_mut(id))
                     {
                         i.collapsed = f[2] == "1";
                         i.audio_on = f[3] == "1";
@@ -4322,18 +5611,27 @@ impl Switcher {
                     }
                 }
                 Some("decklink_port") if f.len() >= 3 => {
-                    if let Some(i) = f[1].parse::<usize>().ok()
-                        .and_then(|n| n.checked_sub(1)).and_then(|n| ids.get(n)).and_then(|&id| s.input_mut(id))
+                    if let Some(i) = f[1]
+                        .parse::<usize>()
+                        .ok()
+                        .and_then(|n| n.checked_sub(1))
+                        .and_then(|n| ids.get(n))
+                        .and_then(|&id| s.input_mut(id))
                     {
                         i.decklink_port = f[2].parse().unwrap_or(0);
                         i.decklink_mode = f.get(3).and_then(|v| v.parse().ok()).unwrap_or(0);
-                        i.decklink_audio_channels = f.get(4).and_then(|v| v.parse().ok())
-                            .filter(|n| matches!(n, 2 | 8 | 16)).unwrap_or(2);
+                        i.decklink_audio_channels = f
+                            .get(4)
+                            .and_then(|v| v.parse().ok())
+                            .filter(|n| matches!(n, 2 | 8 | 16))
+                            .unwrap_or(2);
                     }
                 }
                 Some("place") if f.len() >= 3 => {
                     let n: usize = f[1].parse().unwrap_or(0);
-                    if let (Some(id), Some(p)) = (ids.get(n.wrapping_sub(1)).copied(), parse_pos(f[2])) {
+                    if let (Some(id), Some(p)) =
+                        (ids.get(n.wrapping_sub(1)).copied(), parse_pos(f[2]))
+                    {
                         if let Some(i) = s.input_mut(id) {
                             i.place = p;
                         }
@@ -4343,15 +5641,23 @@ impl Switcher {
                     let n: usize = f[1].parse().unwrap_or(0);
                     let k: usize = f[2].parse().unwrap_or(LAYERS);
                     let target: usize = f[4].parse().unwrap_or(0);
-                    if let (Some(id), Some(p)) = (ids.get(n.wrapping_sub(1)).copied(), parse_pos(f[5])) {
+                    if let (Some(id), Some(p)) =
+                        (ids.get(n.wrapping_sub(1)).copied(), parse_pos(f[5]))
+                    {
                         let tid = ids.get(target.wrapping_sub(1)).copied();
                         if let Some(l) = s.input_mut(id).and_then(|i| i.layers.get_mut(k)) {
-                            let mut layer = Layer { on: f[3] == "1", input: tid, place: p, ..Layer::default() };
+                            let mut layer = Layer {
+                                on: f[3] == "1",
+                                input: tid,
+                                place: p,
+                                ..Layer::default()
+                            };
                             if let Some(v) = f.get(6) {
                                 layer.border = *v == "1";
                             }
                             if let Some(v) = f.get(7) {
-                                let c: Vec<u8> = v.split(',').filter_map(|x| x.parse().ok()).collect();
+                                let c: Vec<u8> =
+                                    v.split(',').filter_map(|x| x.parse().ok()).collect();
                                 if c.len() == 3 {
                                     layer.border_colour = [c[0], c[1], c[2]];
                                 }
@@ -4360,7 +5666,11 @@ impl Switcher {
                                 layer.border_width = v;
                             }
                             for (axis, scale) in layer.scale.iter_mut().enumerate() {
-                                if let Some(value) = f.get(9 + axis).and_then(|v| v.parse::<f32>().ok()).filter(|v| v.is_finite()) {
+                                if let Some(value) = f
+                                    .get(9 + axis)
+                                    .and_then(|v| v.parse::<f32>().ok())
+                                    .filter(|v| v.is_finite())
+                                {
                                     *scale = value.clamp(0.0025, 5.0);
                                 }
                             }
@@ -4371,7 +5681,11 @@ impl Switcher {
                 Some("input_flags") if f.len() >= 3 => {
                     let n: usize = f[1].parse().unwrap_or(0);
                     let bits: u16 = f[2].parse().unwrap_or(0);
-                    if let Some(i) = ids.get(n.wrapping_sub(1)).copied().and_then(|id| s.input_mut(id)) {
+                    if let Some(i) = ids
+                        .get(n.wrapping_sub(1))
+                        .copied()
+                        .and_then(|id| s.input_mut(id))
+                    {
                         i.mirror = bits & 1 != 0;
                         i.sharpen = bits & 2 != 0;
                         i.deinterlace = bits & 4 != 0;
@@ -4388,20 +5702,32 @@ impl Switcher {
                 }
                 Some("aspect") if f.len() >= 3 => {
                     let n: usize = f[1].parse().unwrap_or(0);
-                    if let Some(i) = ids.get(n.wrapping_sub(1)).copied().and_then(|id| s.input_mut(id)) {
+                    if let Some(i) = ids
+                        .get(n.wrapping_sub(1))
+                        .copied()
+                        .and_then(|id| s.input_mut(id))
+                    {
                         i.aspect = f[2].parse().unwrap_or(0.0);
                     }
                 }
                 Some("tally") if f.len() >= 5 => {
                     let n: usize = f[1].parse().unwrap_or(0);
                     let v: Vec<u8> = f[2..5].iter().filter_map(|x| x.parse().ok()).collect();
-                    if let Some(i) = ids.get(n.wrapping_sub(1)).copied().and_then(|id| s.input_mut(id)) {
+                    if let Some(i) = ids
+                        .get(n.wrapping_sub(1))
+                        .copied()
+                        .and_then(|id| s.input_mut(id))
+                    {
                         i.tally_colour = (v.len() == 3).then(|| [v[0], v[1], v[2]]);
                     }
                 }
                 Some("advanced") if f.len() >= 4 => {
                     let n: usize = f[1].parse().unwrap_or(0);
-                    if let Some(i) = ids.get(n.wrapping_sub(1)).copied().and_then(|id| s.input_mut(id)) {
+                    if let Some(i) = ids
+                        .get(n.wrapping_sub(1))
+                        .copied()
+                        .and_then(|id| s.input_mut(id))
+                    {
                         i.click_action = f[2].parse().unwrap_or(0);
                         i.delay_frames = f[3].parse().unwrap_or(0);
                     }
@@ -4410,21 +5736,42 @@ impl Switcher {
                     let n: usize = f[1].parse().unwrap_or(0);
                     let v: Vec<f32> = f[2].split(',').filter_map(|x| x.parse().ok()).collect();
                     if v.len() == 9 {
-                        if let Some(i) = ids.get(n.wrapping_sub(1)).copied().and_then(|id| s.input_mut(id)) {
-                            i.colour_adjust = ColourAdjust { brightness: v[0], contrast: v[1], saturation: v[2],
-                                red: v[3], green: v[4], blue: v[5], alpha: v[6], black: v[7], white: v[8] };
+                        if let Some(i) = ids
+                            .get(n.wrapping_sub(1))
+                            .copied()
+                            .and_then(|id| s.input_mut(id))
+                        {
+                            i.colour_adjust = ColourAdjust {
+                                brightness: v[0],
+                                contrast: v[1],
+                                saturation: v[2],
+                                red: v[3],
+                                green: v[4],
+                                blue: v[5],
+                                alpha: v[6],
+                                black: v[7],
+                                white: v[8],
+                            };
                         }
                     }
                 }
                 Some("extra_buses") if f.len() >= 3 => {
-                    if let Some(input) = f[1].parse::<usize>().ok().and_then(|n| n.checked_sub(1))
+                    if let Some(input) = f[1]
+                        .parse::<usize>()
+                        .ok()
+                        .and_then(|n| n.checked_sub(1))
                         .and_then(|index| s.inputs.get_mut(index))
                     {
-                        for (enabled, value) in input.extra_buses.iter_mut().zip(f[2].bytes()) { *enabled = value == b'1'; }
+                        for (enabled, value) in input.extra_buses.iter_mut().zip(f[2].bytes()) {
+                            *enabled = value == b'1';
+                        }
                     }
                 }
                 Some("go_action") if f.len() >= 3 => {
-                    if let Some(input) = f[1].parse::<usize>().ok().and_then(|n| n.checked_sub(1))
+                    if let Some(input) = f[1]
+                        .parse::<usize>()
+                        .ok()
+                        .and_then(|n| n.checked_sub(1))
                         .and_then(|index| s.inputs.get_mut(index))
                     {
                         input.go_action = serde_json::from_str(f[2]).unwrap_or_default();
@@ -4432,25 +5779,34 @@ impl Switcher {
                 }
                 Some("audio_effects") if f.len() >= 3 => {
                     let n: usize = f[1].parse().unwrap_or(0);
-                    if let (Some(i), Ok(fx)) = (ids.get(n.wrapping_sub(1)).copied().and_then(|id| s.input_mut(id)),
-                        serde_json::from_str::<crate::audio::Effects>(f[2]))
-                    {
+                    if let (Some(i), Ok(fx)) = (
+                        ids.get(n.wrapping_sub(1))
+                            .copied()
+                            .and_then(|id| s.input_mut(id)),
+                        serde_json::from_str::<crate::audio::Effects>(f[2]),
+                    ) {
                         i.audio_effects = fx.normalized();
                     }
                 }
                 Some("video_call") if f.len() >= 3 => {
                     let n: usize = f[1].parse().unwrap_or(0);
-                    if let (Some(i), Ok(call)) = (ids.get(n.wrapping_sub(1)).copied().and_then(|id| s.input_mut(id)),
-                        serde_json::from_str::<crate::video_call::Call>(f[2]))
-                    {
+                    if let (Some(i), Ok(call)) = (
+                        ids.get(n.wrapping_sub(1))
+                            .copied()
+                            .and_then(|id| s.input_mut(id)),
+                        serde_json::from_str::<crate::video_call::Call>(f[2]),
+                    ) {
                         i.call = Some(call);
                     }
                 }
                 Some("audio_plugins") if f.len() >= 3 => {
                     let n: usize = f[1].parse().unwrap_or(0);
-                    if let (Some(i), Ok(plugins)) = (ids.get(n.wrapping_sub(1)).copied().and_then(|id| s.input_mut(id)),
-                        serde_json::from_str::<Vec<crate::clap::PluginSlot>>(f[2]))
-                    {
+                    if let (Some(i), Ok(plugins)) = (
+                        ids.get(n.wrapping_sub(1))
+                            .copied()
+                            .and_then(|id| s.input_mut(id)),
+                        serde_json::from_str::<Vec<crate::clap::PluginSlot>>(f[2]),
+                    ) {
                         i.plugins = plugins;
                     }
                 }
@@ -4459,8 +5815,13 @@ impl Switcher {
                     s.preview = ids.get(n.wrapping_sub(1)).copied();
                 }
                 Some("cammatch") if f.len() >= 5 => {
-                    let pick = |text: &str| text.parse::<usize>().ok().and_then(|n| n.checked_sub(1))
-                        .and_then(|n| ids.get(n)).copied();
+                    let pick = |text: &str| {
+                        text.parse::<usize>()
+                            .ok()
+                            .and_then(|n| n.checked_sub(1))
+                            .and_then(|n| ids.get(n))
+                            .copied()
+                    };
                     s.cam_match.load_fields(pick(f[1]), pick(f[2]), f[3], f[4]);
                 }
                 Some("output") if f.len() >= 2 => {
@@ -4470,16 +5831,28 @@ impl Switcher {
                 Some("transition") if f.len() >= 4 => {
                     if let Ok(k) = f[1].parse::<usize>() {
                         if k < 4 {
-                            let stinger = f.get(4).and_then(|n| n.parse::<usize>().ok()).and_then(|n| n.checked_sub(1))
-                                .and_then(|n| ids.get(n)).copied();
-                            s.transitions[k] = TransBtn { effect: Effect::from_code(f[2].parse().unwrap_or(0)), ms: f[3].parse().unwrap_or(DEFAULT_TRANSITION_MS), stinger };
+                            let stinger = f
+                                .get(4)
+                                .and_then(|n| n.parse::<usize>().ok())
+                                .and_then(|n| n.checked_sub(1))
+                                .and_then(|n| ids.get(n))
+                                .copied();
+                            s.transitions[k] = TransBtn {
+                                effect: Effect::from_code(f[2].parse().unwrap_or(0)),
+                                ms: f[3].parse().unwrap_or(DEFAULT_TRANSITION_MS),
+                                stinger,
+                            };
                         }
                     }
                 }
                 Some("overlay_source") if f.len() >= 4 => {
                     let channel = f[1].parse().unwrap_or(OVERLAY_CHANNELS);
-                    let input = f[2].parse::<usize>().ok()
-                        .and_then(|n| n.checked_sub(1)).and_then(|n| ids.get(n)).copied();
+                    let input = f[2]
+                        .parse::<usize>()
+                        .ok()
+                        .and_then(|n| n.checked_sub(1))
+                        .and_then(|n| ids.get(n))
+                        .copied();
                     if let Some(id) = input {
                         s.assign_overlay(channel, id, f[3] == "1");
                     }
@@ -4496,8 +5869,14 @@ impl Switcher {
             }
         }
         for (index, number) in prompter_sources {
-            let source = number.checked_sub(1).and_then(|n| ids.get(n)).copied().unwrap_or(0);
-            if let Some(Kind::Teleprompter(cfg)) = s.inputs.get_mut(index).map(|input| &mut input.kind) {
+            let source = number
+                .checked_sub(1)
+                .and_then(|n| ids.get(n))
+                .copied()
+                .unwrap_or(0);
+            if let Some(Kind::Teleprompter(cfg)) =
+                s.inputs.get_mut(index).map(|input| &mut input.kind)
+            {
                 cfg.audio_source = Some(source);
             }
         }
@@ -4526,7 +5905,12 @@ impl Switcher {
 
 fn parse_pos(s: &str) -> Option<Position> {
     let v: Vec<f32> = s.split(',').filter_map(|x| x.parse().ok()).collect();
-    (v.len() == 7).then(|| Position { zoom: v[0], pan_x: v[1], pan_y: v[2], crop: [v[3], v[4], v[5], v[6]] })
+    (v.len() == 7).then(|| Position {
+        zoom: v[0],
+        pan_x: v[1],
+        pan_y: v[2],
+        crop: [v[3], v[4], v[5], v[6]],
+    })
 }
 
 fn clean(s: &str) -> String {
@@ -4580,7 +5964,15 @@ mod tests {
     fn defaults_match_ii_ctor() {
         let s = Switcher::demo();
         let t: Vec<(Effect, u32)> = s.transitions.iter().map(|b| (b.effect, b.ms)).collect();
-        assert_eq!(t, vec![(Effect::Fade, 500), (Effect::Merge, 1000), (Effect::Wipe, 1000), (Effect::CubeZoom, 1000)]);
+        assert_eq!(
+            t,
+            vec![
+                (Effect::Fade, 500),
+                (Effect::Merge, 1000),
+                (Effect::Wipe, 1000),
+                (Effect::CubeZoom, 1000)
+            ]
+        );
     }
 
     #[test]
@@ -4660,7 +6052,10 @@ mod tests {
         // Unsaved inputs: ask to save first, with the current format preselected.
         s.press_new();
         assert_eq!(s.new_step, NewStep::SaveChanges);
-        assert_eq!(s.new_format, (s.cfg.out_size, s.cfg.out_rate, s.cfg.interlaced));
+        assert_eq!(
+            s.new_format,
+            (s.cfg.out_size, s.cfg.out_rate, s.cfg.interlaced)
+        );
         // OK: blank preset in the chosen format (720p25), nothing unsaved.
         s.new_step = NewStep::Idle;
         s.cfg = Settings::default();
@@ -4696,9 +6091,18 @@ mod tests {
         assert_eq!(pic, Some([0.5, 0.25, 0.5, 0.5]));
         assert_eq!(sc, vec![(SCOPE_Y, [0.0, 0.25, 0.5, 0.5])]);
         // Alone: both full size, scope on top.
-        assert_eq!(scope_layout(10), (Some([0.0, 0.0, 1.0, 1.0]), vec![(SCOPE_PARADE, [0.0, 0.0, 1.0, 1.0])]));
+        assert_eq!(
+            scope_layout(10),
+            (
+                Some([0.0, 0.0, 1.0, 1.0]),
+                vec![(SCOPE_PARADE, [0.0, 0.0, 1.0, 1.0])]
+            )
+        );
         // Vectorscope alone: 0.5625 × 1 centred, picture hidden.
-        assert_eq!(scope_layout(15), (None, vec![(SCOPE_VECTOR, [0.21875, 0.0, 0.5625, 1.0])]));
+        assert_eq!(
+            scope_layout(15),
+            (None, vec![(SCOPE_VECTOR, [0.21875, 0.0, 0.5625, 1.0])])
+        );
         // Vectorscope + Waveform Y + Preview: three parts.
         let (pic, sc) = scope_layout(60);
         assert_eq!(pic, Some([0.5, 0.25, 0.5, 0.5]));
@@ -4738,7 +6142,14 @@ mod tests {
         assert_eq!(c.out_dims(), (1280, 720));
         assert_eq!(crate::media::rate_fraction(29.97), (30000, 1001));
         assert_eq!(crate::media::rate_fraction(25.0), (25, 1));
-        let m = crate::media::CamMode { w: 1280, h: 720, fps_n: 30, fps_d: 1, format: "MJPG".into(), interlaced: true };
+        let m = crate::media::CamMode {
+            w: 1280,
+            h: 720,
+            fps_n: 30,
+            fps_d: 1,
+            format: "MJPG".into(),
+            interlaced: true,
+        };
         assert_eq!(crate::media::CamMode::parse(&m.code()), Some(m.clone()));
         assert_eq!(m.label(), "1280x720i 30 fps MJPG");
     }
@@ -4773,7 +6184,13 @@ mod tests {
         s.toggle_overlay_channel(channel);
         let preset = s.preset_text();
         s.load_preset_text(&preset);
-        assert_eq!(s.overlays[channel].assigned, Some(OverlaySource { input: s.inputs[3].id, on_preview: true }));
+        assert_eq!(
+            s.overlays[channel].assigned,
+            Some(OverlaySource {
+                input: s.inputs[3].id,
+                on_preview: true
+            })
+        );
         assert!(!s.overlays[channel].on);
         assert!(s.overlays[channel].input.is_none());
         s.remove_input(s.inputs[3].id);
@@ -4802,15 +6219,48 @@ mod tests {
             i.click_action = 2;
             i.delay_frames = 7;
             i.audio_effects.pan = -0.4;
-            i.call = Some(crate::video_call::Call { domain: "vdo.ninja".into(), room: "roomA1".into(),
-                password: "pw9".into(), guest: "g_1".into(), control: true, api_key: "k3y".into() });
-            i.plugins = vec![crate::clap::PluginSlot { uid: 7, path: "x.clap".into(), id: "a.b".into(),
-                name: "Plug".into(), enabled: true, state: "AAEC".into(), params: vec![(1, 0.5)] }];
-            i.colour_adjust = ColourAdjust { brightness: 0.1, contrast: -0.2, saturation: 0.3,
-                red: 0.4, green: -0.5, blue: 0.6, alpha: -0.7, black: 0.125, white: -0.157 };
-            i.layers[3] = Layer { on: true, input: Some(b),
-                place: Position { zoom: 0.25, pan_x: 0.5, pan_y: -0.5, crop: [0.1, 0.2, 0.9, 0.8] },
-                scale: [1.0; 2], border: true, border_colour: [9, 8, 7], border_width: 0.05 };
+            i.call = Some(crate::video_call::Call {
+                domain: "vdo.ninja".into(),
+                room: "roomA1".into(),
+                password: "pw9".into(),
+                guest: "g_1".into(),
+                control: true,
+                api_key: "k3y".into(),
+            });
+            i.plugins = vec![crate::clap::PluginSlot {
+                uid: 7,
+                path: "x.clap".into(),
+                id: "a.b".into(),
+                name: "Plug".into(),
+                enabled: true,
+                state: "AAEC".into(),
+                params: vec![(1, 0.5)],
+            }];
+            i.colour_adjust = ColourAdjust {
+                brightness: 0.1,
+                contrast: -0.2,
+                saturation: 0.3,
+                red: 0.4,
+                green: -0.5,
+                blue: 0.6,
+                alpha: -0.7,
+                black: 0.125,
+                white: -0.157,
+            };
+            i.layers[3] = Layer {
+                on: true,
+                input: Some(b),
+                place: Position {
+                    zoom: 0.25,
+                    pan_x: 0.5,
+                    pan_y: -0.5,
+                    crop: [0.1, 0.2, 0.9, 0.8],
+                },
+                scale: [1.0; 2],
+                border: true,
+                border_colour: [9, 8, 7],
+                border_width: 0.05,
+            };
         }
         let text = s.preset_text();
         let mut reopened = Switcher::empty();
@@ -4825,7 +6275,10 @@ mod tests {
         assert_eq!((i.click_action, i.delay_frames), (2, 7));
         assert!((i.audio_effects.pan + 0.4).abs() < 1e-6);
         assert_eq!(i.call, s.input(a).unwrap().call);
-        assert_eq!(i.call.as_ref().map(|call| call.room.as_str()), Some("roomA1"));
+        assert_eq!(
+            i.call.as_ref().map(|call| call.room.as_str()),
+            Some("roomA1")
+        );
         assert_eq!(i.plugins, s.input(a).unwrap().plugins);
         assert_eq!(i.plugins.len(), 1);
         assert_eq!(i.colour_adjust, s.input(a).unwrap().colour_adjust);
@@ -4841,23 +6294,46 @@ mod tests {
     fn preset_keeps_video_delay_and_telestrator() {
         let mut s = Switcher::demo();
         let source = s.inputs[0].id;
-        s.add(Input::new(0, "Delay", Kind::VideoDelay {
-            source: Some(source), seconds: 4.5, resolution: [1280, 720],
-        }));
-        s.add(Input::new(0, "Telestrator", Kind::Telestrator { strokes: vec![Telestroke {
-            points: vec![[0.1, 0.2], [0.3, 0.4]], colour: [10, 20, 30], width: 0.008,
-        }] }));
+        s.add(Input::new(
+            0,
+            "Delay",
+            Kind::VideoDelay {
+                source: Some(source),
+                seconds: 4.5,
+                resolution: [1280, 720],
+            },
+        ));
+        s.add(Input::new(
+            0,
+            "Telestrator",
+            Kind::Telestrator {
+                strokes: vec![Telestroke {
+                    points: vec![[0.1, 0.2], [0.3, 0.4]],
+                    colour: [10, 20, 30],
+                    width: 0.008,
+                }],
+            },
+        ));
         let text = s.preset_text();
         let mut reopened = Switcher::empty();
         reopened.load_preset_text(&text);
         let delay = reopened.inputs.iter().find(|i| i.title == "Delay").unwrap();
-        let Kind::VideoDelay { source: restored, seconds, resolution } = &delay.kind else {
+        let Kind::VideoDelay {
+            source: restored,
+            seconds,
+            resolution,
+        } = &delay.kind
+        else {
             panic!("Video Delay lost its kind")
         };
         assert_eq!(*restored, Some(reopened.inputs[0].id));
         assert!((seconds - 4.5).abs() < 0.001);
         assert_eq!(*resolution, [1280, 720]);
-        let tele = reopened.inputs.iter().find(|i| i.title == "Telestrator").unwrap();
+        let tele = reopened
+            .inputs
+            .iter()
+            .find(|i| i.title == "Telestrator")
+            .unwrap();
         let Kind::Telestrator { strokes } = &tele.kind else {
             panic!("Telestrator lost its kind")
         };
@@ -4871,15 +6347,29 @@ mod tests {
     fn teleprompter_keeps_its_script_and_scrolls_to_the_end() {
         let mut s = Switcher::demo();
         let script = "First line\n\tIndented, with \"quotes\"\nLast line".to_string();
-        let id = s.add(Input::new(0, "Prompter", Kind::Teleprompter(Prompter {
-            text: script.clone(), lines_per_min: 120.0, mirror_x: true, centre: true, ..Prompter::default()
-        })));
+        let id = s.add(Input::new(
+            0,
+            "Prompter",
+            Kind::Teleprompter(Prompter {
+                text: script.clone(),
+                lines_per_min: 120.0,
+                mirror_x: true,
+                centre: true,
+                ..Prompter::default()
+            }),
+        ));
         let reopened = {
             let mut r = Switcher::empty();
             r.load_preset_text(&s.preset_text());
             r
         };
-        let Kind::Teleprompter(saved) = &reopened.inputs.iter().find(|i| i.title == "Prompter").unwrap().kind else {
+        let Kind::Teleprompter(saved) = &reopened
+            .inputs
+            .iter()
+            .find(|i| i.title == "Prompter")
+            .unwrap()
+            .kind
+        else {
             panic!("Teleprompter lost its kind")
         };
         assert_eq!(saved.text, script);
@@ -4888,7 +6378,8 @@ mod tests {
 
         // 120 lines per minute is 2 lines per second; the renderer reported a 5-line script.
         if let Some(Kind::Teleprompter(cfg)) = s.input(id).map(|i| &i.kind) {
-            cfg.measured.store(5.0f32.to_bits(), std::sync::atomic::Ordering::Relaxed);
+            cfg.measured
+                .store(5.0f32.to_bits(), std::sync::atomic::Ordering::Relaxed);
         }
         s.input_mut(id).unwrap().playing = true;
         s.tick(0.0, 1.0);
@@ -4904,10 +6395,23 @@ mod tests {
     fn teleprompter_follows_audio_without_releasing_manual_pause() {
         let mut s = Switcher::empty();
         let discarded = s.add(Input::new(0, "Discard", Kind::Blank));
-        let mic = s.add(Input::new(0, "Mic", Kind::Device { link: "audio:test".into(), blackmagic: false }));
-        let id = s.add(Input::new(0, "Prompter", Kind::Teleprompter(Prompter {
-            audio_source: Some(mic), lines_per_min: 60.0, ..Default::default()
-        })));
+        let mic = s.add(Input::new(
+            0,
+            "Mic",
+            Kind::Device {
+                link: "audio:test".into(),
+                blackmagic: false,
+            },
+        ));
+        let id = s.add(Input::new(
+            0,
+            "Prompter",
+            Kind::Teleprompter(Prompter {
+                audio_source: Some(mic),
+                lines_per_min: 60.0,
+                ..Default::default()
+            }),
+        ));
         s.remove_input(discarded);
         s.input_mut(id).unwrap().playing = true;
         s.tick(0.0, 0.1);
@@ -4928,7 +6432,9 @@ mod tests {
         assert_eq!(s.input(id).unwrap().pos, 0.2);
         let mut reopened = Switcher::empty();
         reopened.load_preset_text(&s.preset_text());
-        let Kind::Teleprompter(cfg) = &reopened.inputs[1].kind else { panic!("expected Teleprompter") };
+        let Kind::Teleprompter(cfg) = &reopened.inputs[1].kind else {
+            panic!("expected Teleprompter")
+        };
         assert_eq!(cfg.audio_source, Some(reopened.inputs[0].id));
         assert!(cfg.last_voice.is_none());
         s.input_mut(id).unwrap().playing = true;
@@ -4979,9 +6485,15 @@ mod tests {
         // Everything fits in the frame, names included.
         let th = mv_title_height(0);
         for (r, _) in &pro {
-            assert!(r[0] >= 0.0 && r[0] + r[2] <= 1.0 && r[1] + r[3] + th <= 1.0 + 1e-6, "{r:?}");
+            assert!(
+                r[0] >= 0.0 && r[0] + r[2] <= 1.0 && r[1] + r[3] + th <= 1.0 + 1e-6,
+                "{r:?}"
+            );
         }
-        assert_eq!(mv_layout_boxes(2).iter().map(|b| b.1).collect::<Vec<_>>(), vec![SRC_PREVIEW, SRC_OUTPUT, MV_AUTO, MV_AUTO]);
+        assert_eq!(
+            mv_layout_boxes(2).iter().map(|b| b.1).collect::<Vec<_>>(),
+            vec![SRC_PREVIEW, SRC_OUTPUT, MV_AUTO, MV_AUTO]
+        );
         assert_eq!(mv_layout_boxes(3).len(), 16);
         assert_eq!(mv_layout_boxes(4).len(), 1);
         // The added layouts: every box inside the frame with its name strip, none overlapping,
@@ -4992,10 +6504,15 @@ mod tests {
             assert_eq!(boxes.iter().filter(|b| b.1 == SRC_OUTPUT).count(), 1);
             let th = mv_title_height(layout);
             for (k, (r, _)) in boxes.iter().enumerate() {
-                assert!(r[0] >= 0.0 && r[0] + r[2] <= 1.0 + 1e-6 && r[1] + r[3] + th <= 1.0 + 1e-6, "{layout}: {r:?}");
+                assert!(
+                    r[0] >= 0.0 && r[0] + r[2] <= 1.0 + 1e-6 && r[1] + r[3] + th <= 1.0 + 1e-6,
+                    "{layout}: {r:?}"
+                );
                 for (other, _) in &boxes[k + 1..] {
-                    let apart = r[0] + r[2] <= other[0] + 1e-6 || other[0] + other[2] <= r[0] + 1e-6
-                        || r[1] + r[3] + th <= other[1] + 1e-6 || other[1] + other[3] + th <= r[1] + 1e-6;
+                    let apart = r[0] + r[2] <= other[0] + 1e-6
+                        || other[0] + other[2] <= r[0] + 1e-6
+                        || r[1] + r[3] + th <= other[1] + 1e-6
+                        || other[1] + other[3] + th <= r[1] + 1e-6;
                     assert!(apart, "layout {layout}: {r:?} overlaps {other:?}");
                 }
             }
@@ -5074,9 +6591,15 @@ mod portable_settings_tests {
         let mut s = Switcher::empty();
         let mut previous = vec![crate::srt::Settings::default(); 4];
         previous[3].connection.port = 9111;
-        s.apply_settings_text(&format!("srt_outputs={}", serde_json::to_string(&previous).unwrap()));
+        s.apply_settings_text(&format!(
+            "srt_outputs={}",
+            serde_json::to_string(&previous).unwrap()
+        ));
         assert_eq!(s.cfg.srt_outputs[3].connection.port, 9111);
-        assert_eq!(s.cfg.srt_outputs[7].connection.port, crate::srt::Settings::default().connection.port);
+        assert_eq!(
+            s.cfg.srt_outputs[7].connection.port,
+            crate::srt::Settings::default().connection.port
+        );
     }
 
     #[test]
@@ -5085,7 +6608,12 @@ mod portable_settings_tests {
         s.inputs[0].go_action = "Preview @input".into();
         let mut restored = Switcher::empty();
         let project = crate::preset::encode(&s).unwrap();
-        crate::preset::decode(&mut restored, std::path::Path::new("test.livemix"), &project).unwrap();
+        crate::preset::decode(
+            &mut restored,
+            std::path::Path::new("test.livemix"),
+            &project,
+        )
+        .unwrap();
         let id = restored.inputs[0].id;
         restored.go_input(id, 1.0);
         assert_eq!(restored.preview, Some(id));
@@ -5102,7 +6630,12 @@ mod portable_settings_tests {
         assert!(s.tally_contains(Some(mix), source));
         let project = crate::preset::encode(&s).unwrap();
         let mut restored = Switcher::empty();
-        crate::preset::decode(&mut restored, std::path::Path::new("test.livemix"), &project).unwrap();
+        crate::preset::decode(
+            &mut restored,
+            std::path::Path::new("test.livemix"),
+            &project,
+        )
+        .unwrap();
         let (source, mix) = (restored.inputs[0].id, restored.inputs[1].id);
         assert!(restored.tally_contains(Some(mix), source));
         restored.input_mut(mix).unwrap().layers[0].on = false;
@@ -5130,8 +6663,16 @@ mod portable_settings_tests {
 
     #[test]
     fn portable_settings_reject_invalid_fields() {
-        let encode = |settings| serde_json::json!({"application": "LiveMix", "schema": 1, "settings": settings}).to_string();
-        for bad in ["rec_mbps=bad", "bad_key=1", "theme=classic\ntheme=classic", "broken"] {
+        let encode = |settings| {
+            serde_json::json!({"application": "LiveMix", "schema": 1, "settings": settings})
+                .to_string()
+        };
+        for bad in [
+            "rec_mbps=bad",
+            "bad_key=1",
+            "theme=classic\ntheme=classic",
+            "broken",
+        ] {
             assert!(Switcher::parse_portable_settings(&encode(bad)).is_err());
         }
     }
@@ -5141,14 +6682,26 @@ mod portable_settings_tests {
         let mut s = Switcher::empty();
         s.play_active = true;
         s.restart_active = true;
-        let mut deck = Input::new(0, "Deck", Kind::Presentation { path: "deck.pptx".into() });
+        let mut deck = Input::new(
+            0,
+            "Deck",
+            Kind::Presentation {
+                path: "deck.pptx".into(),
+            },
+        );
         deck.pos = 2.0;
         let deck_id = s.add(deck);
         s.preview = Some(deck_id);
         s.start_transition(Effect::Fade, 500);
         let deck = s.input(deck_id).unwrap();
-        assert!(!deck.playing, "global play_active must not autoplay a paused PowerPoint deck");
-        assert_eq!(deck.pos, 2.0, "global restart_active must not reset the selected slide");
+        assert!(
+            !deck.playing,
+            "global play_active must not autoplay a paused PowerPoint deck"
+        );
+        assert_eq!(
+            deck.pos, 2.0,
+            "global restart_active must not reset the selected slide"
+        );
     }
 
     #[test]
@@ -5166,7 +6719,12 @@ mod portable_settings_tests {
         s.cfg.vertical_layout.bg_color = [20, 30, 40];
         s.cfg.vertical_layout.include_program_overlays = true;
         s.cfg.vertical_layout.overlays[0] = VerticalOverlay {
-            input: Some(3), x: 0.0, y: 0.0, w: 1.0, h: 1.0, opacity: 0.85,
+            input: Some(3),
+            x: 0.0,
+            y: 0.0,
+            w: 1.0,
+            h: 1.0,
+            opacity: 0.85,
         };
 
         let encoded = s.portable_settings().unwrap();

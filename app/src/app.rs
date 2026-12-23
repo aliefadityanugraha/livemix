@@ -2,18 +2,26 @@
 use super::*;
 
 fn thumbnail_image(frame: &media::Frame, [max_w, max_h]: [usize; 2]) -> egui::ColorImage {
-    let ratio = (max_w as f64 / frame.w as f64).min(max_h as f64 / frame.h as f64).min(1.0);
+    let ratio = (max_w as f64 / frame.w as f64)
+        .min(max_h as f64 / frame.h as f64)
+        .min(1.0);
     let w = ((frame.w as f64 * ratio).round() as usize).max(1);
     let h = ((frame.h as f64 * ratio).round() as usize).max(1);
-    let pixels = (0..h).flat_map(|y| {
-        (0..w).map(move |x| {
-            let offset = ((2 * y + 1) * frame.h / (2 * h) * frame.w
-                + (2 * x + 1) * frame.w / (2 * w)) * 4;
-            let p = &frame.rgba[offset..offset + 4];
-            Color32::from_rgba_unmultiplied(p[0], p[1], p[2], p[3])
+    let pixels = (0..h)
+        .flat_map(|y| {
+            (0..w).map(move |x| {
+                let offset = ((2 * y + 1) * frame.h / (2 * h) * frame.w
+                    + (2 * x + 1) * frame.w / (2 * w))
+                    * 4;
+                let p = &frame.rgba[offset..offset + 4];
+                Color32::from_rgba_unmultiplied(p[0], p[1], p[2], p[3])
+            })
         })
-    }).collect();
-    egui::ColorImage { size: [w, h], pixels }
+        .collect();
+    egui::ColorImage {
+        size: [w, h],
+        pixels,
+    }
 }
 
 fn update_video_texture(texture: &mut egui::TextureHandle, image: egui::ColorImage) {
@@ -32,7 +40,10 @@ fn tile_thumbnail_preserves_aspect_and_alpha() {
     let frame = media::Frame { w: 8, h: 4, rgba };
     let thumbnail = thumbnail_image(&frame, [4, 4]);
     assert_eq!(thumbnail.size, [4, 2]);
-    assert!(thumbnail.pixels.iter().all(|pixel| *pixel == Color32::from_rgba_unmultiplied(255, 0, 0, 128)));
+    assert!(thumbnail
+        .pixels
+        .iter()
+        .all(|pixel| *pixel == Color32::from_rgba_unmultiplied(255, 0, 0, 128)));
 }
 
 impl App {
@@ -41,7 +52,10 @@ impl App {
             decklink::refresh_devices();
             ctx.data_mut(|data| {
                 let generation = egui::Id::new("decklink-device-generation");
-                let next = data.get_temp::<u64>(generation).unwrap_or(0).wrapping_add(1);
+                let next = data
+                    .get_temp::<u64>(generation)
+                    .unwrap_or(0)
+                    .wrapping_add(1);
                 data.insert_temp(generation, next);
             });
             ctx.request_repaint();
@@ -58,9 +72,14 @@ impl App {
         }
         s.external[0].open = s.cfg.start_external;
         s.fullscreen[0] = s.cfg.start_fullscreen;
-        if s.cfg.start_fullscreen2 { toggle_fullscreen(&mut s, 1); }
+        if s.cfg.start_fullscreen2 {
+            toggle_fullscreen(&mut s, 1);
+        }
         // Testing aid: LIVEMIX_EXTRA_INPUTS=N adds N test cameras (to check the input grid).
-        let extra: usize = std::env::var("LIVEMIX_EXTRA_INPUTS").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+        let extra: usize = std::env::var("LIVEMIX_EXTRA_INPUTS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0);
         for _ in 0..extra.min(200) {
             s.add_dialog.kind = AddKind::TestCamera;
             let _ = s.add_from_dialog();
@@ -81,12 +100,16 @@ impl App {
         // freezes a transition part-way, so that each effect can be looked at.
         if let Ok(spec) = std::env::var("LIVEMIX_TEST_TRANSITION") {
             let mut parts = spec.split(',');
-            if let (Some(index), Some(percent)) = (parts.next().and_then(|v| v.trim().parse::<usize>().ok()),
-                parts.next().and_then(|v| v.trim().parse::<f32>().ok()))
-            {
+            if let (Some(index), Some(percent)) = (
+                parts.next().and_then(|v| v.trim().parse::<usize>().ok()),
+                parts.next().and_then(|v| v.trim().parse::<f32>().ok()),
+            ) {
                 if let Some(effect) = ALL_EFFECTS.get(index).copied() {
                     s.start_transition(effect, 2000);
-                    if let Some(trans) = &mut s.trans { trans.manual = true; trans.progress = FULL * percent / 100.0; }
+                    if let Some(trans) = &mut s.trans {
+                        trans.manual = true;
+                        trans.progress = FULL * percent / 100.0;
+                    }
                 }
             }
         }
@@ -94,7 +117,12 @@ impl App {
         match std::env::var("LIVEMIX_OPEN").unwrap_or_default().as_str() {
             "settings" => {
                 s.settings_open = true;
-                if let Some(page) = std::env::var("LIVEMIX_SETTINGS_PAGE").ok().and_then(|v| v.parse().ok()) { s.cfg.page = page; }
+                if let Some(page) = std::env::var("LIVEMIX_SETTINGS_PAGE")
+                    .ok()
+                    .and_then(|v| v.parse().ok())
+                {
+                    s.cfg.page = page;
+                }
             }
             "decoders" => {
                 s.settings_open = true;
@@ -105,7 +133,9 @@ impl App {
                 s.settings_open = true;
                 s.cfg.page = 11;
             }
-            "replay-strip" => { s.ensure_replay_inputs(); }
+            "replay-strip" => {
+                s.ensure_replay_inputs();
+            }
             "outputs" => {
                 s.settings_open = true;
                 s.cfg.page = 1;
@@ -113,7 +143,14 @@ impl App {
             "camera" => {
                 // The first real camera, with its Input Settings → General open.
                 if let Some(dev) = media::list_devices().into_iter().next() {
-                    let id = s.add(Input::new(0, &dev.name, Kind::Device { link: dev.link.clone(), blackmagic: dev.blackmagic }));
+                    let id = s.add(Input::new(
+                        0,
+                        &dev.name,
+                        Kind::Device {
+                            link: dev.link.clone(),
+                            blackmagic: dev.blackmagic,
+                        },
+                    ));
                     s.settings_input = Some(id);
                     s.cfg.input_page = 0;
                 }
@@ -132,14 +169,20 @@ impl App {
             "tools" => {
                 // Preview safe areas and waveform on.
                 s.cfg.safe_type = 20;
-                s.cfg.wave_type = screenshot.as_ref().and_then(|_| std::env::var("LIVEMIX_SCOPE_MODE").ok())
-                    .and_then(|mode| mode.parse().ok()).unwrap_or(60);
+                s.cfg.wave_type = screenshot
+                    .as_ref()
+                    .and_then(|_| std::env::var("LIVEMIX_SCOPE_MODE").ok())
+                    .and_then(|mode| mode.parse().ok())
+                    .unwrap_or(60);
             }
             "studio" if screenshot.is_some() => {
                 s.external[0].open = false;
                 s.cfg.safe_type = 0;
                 s.cfg.wave_type = 0;
-                for overlay in &mut s.overlays { overlay.on = false; overlay.level = 0.0; }
+                for overlay in &mut s.overlays {
+                    overlay.on = false;
+                    overlay.level = 0.0;
+                }
                 s.add_dialog.kind = AddKind::VirtualSet;
                 if s.add_from_dialog().is_ok() {
                     let presenters = [s.inputs[1].id, s.inputs[2].id];
@@ -164,10 +207,16 @@ impl App {
                     s.cfg.video_adapter = std::env::var("LIVEMIX_TEST_ADAPTER").unwrap_or_default();
                     s.external[0].open = false;
                     let mut input = Input::new(0, "GPU effects fixture", Kind::VideoFile { path });
-                    input.key = Key { on: true, colour: [0, 255, 0], tolerance: 45 };
+                    input.key = Key {
+                        on: true,
+                        colour: [0, 255, 0],
+                        tolerance: 45,
+                    };
                     input.colour_adjust.green = 0.75;
                     if let Ok(path) = std::env::var("LIVEMIX_TEST_LUT") {
-                        if let Err(error) = input.colour_fx.load(std::path::Path::new(&path)) { eprintln!("{error}"); }
+                        if let Err(error) = input.colour_fx.load(std::path::Path::new(&path)) {
+                            eprintln!("{error}");
+                        }
                         input.colour_fx.luma.enabled = true;
                         input.colour_fx.luma.threshold = 24;
                     }
@@ -204,11 +253,23 @@ impl App {
                 // Camera 1 (on Output) with Camera 2 as a picture-in-picture layer.
                 let (a, b) = (s.inputs[1].id, s.inputs[2].id);
                 if let Some(i) = s.input_mut(a) {
-                    i.layers[0] = Layer { on: true, input: Some(b), place: Position { zoom: 0.3, pan_x: 0.6, pan_y: -0.6, ..Position::default() }, ..Layer::default() };
+                    i.layers[0] = Layer {
+                        on: true,
+                        input: Some(b),
+                        place: Position {
+                            zoom: 0.3,
+                            pan_x: 0.6,
+                            pan_y: -0.6,
+                            ..Position::default()
+                        },
+                        ..Layer::default()
+                    };
                 }
                 s.settings_input = Some(a);
-                s.cfg.input_page = std::env::var("LIVEMIX_INPUT_PAGE").ok()
-                    .and_then(|v| v.parse().ok()).unwrap_or(7);
+                s.cfg.input_page = std::env::var("LIVEMIX_INPUT_PAGE")
+                    .ok()
+                    .and_then(|v| v.parse().ok())
+                    .unwrap_or(7);
             }
             "add" => {
                 s.add_dialog.open = true;
@@ -217,21 +278,43 @@ impl App {
             "timing" if screenshot.is_some() => {
                 // A timing tower over Camera 1. LIVEMIX_TIMING_TEMPLATE and LIVEMIX_TIMING_DATA pick other files,
                 // LIVEMIX_TIMING_MODE (0 lap, 1 gap, 2 interval) and LIVEMIX_TIMING_CLASS the view.
-                let examples = concat!(env!("CARGO_MANIFEST_DIR"), "/../docs/examples/timing-tower/");
-                let template = std::env::var("LIVEMIX_TIMING_TEMPLATE").unwrap_or_else(|_| format!("{examples}timing-tower.gtzip"));
-                let data = std::env::var("LIVEMIX_TIMING_DATA").unwrap_or_else(|_| format!("{examples}timing-sample.json"));
-                let mut tower = Input::new(0, "Timing Tower", Kind::GtTitle { path: template, texts: Default::default(), document: None });
-                if let Err(error) = tower.reload_gt() { eprintln!("timing template: {error}"); }
+                let examples = concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../docs/examples/timing-tower/"
+                );
+                let template = std::env::var("LIVEMIX_TIMING_TEMPLATE")
+                    .unwrap_or_else(|_| format!("{examples}timing-tower.gtzip"));
+                let data = std::env::var("LIVEMIX_TIMING_DATA")
+                    .unwrap_or_else(|_| format!("{examples}timing-sample.json"));
+                let mut tower = Input::new(
+                    0,
+                    "Timing Tower",
+                    Kind::GtTitle {
+                        path: template,
+                        texts: Default::default(),
+                        document: None,
+                    },
+                );
+                if let Err(error) = tower.reload_gt() {
+                    eprintln!("timing template: {error}");
+                }
                 tower.timing = Some(crate::timing::Source {
                     location: data,
-                    mode: std::env::var("LIVEMIX_TIMING_MODE").ok().and_then(|v| v.parse().ok()).unwrap_or(0),
+                    mode: std::env::var("LIVEMIX_TIMING_MODE")
+                        .ok()
+                        .and_then(|v| v.parse().ok())
+                        .unwrap_or(0),
                     class: std::env::var("LIVEMIX_TIMING_CLASS").unwrap_or_default(),
                     ..Default::default()
                 });
                 let tower = s.add(tower);
                 let camera = s.inputs[1].id;
                 if let Some(i) = s.input_mut(camera) {
-                    i.layers[0] = Layer { on: true, input: Some(tower), ..Layer::default() };
+                    i.layers[0] = Layer {
+                        on: true,
+                        input: Some(tower),
+                        ..Layer::default()
+                    };
                 }
             }
             "teleprompter" if screenshot.is_some() => {
@@ -240,7 +323,9 @@ impl App {
                 s.add_dialog.kind = AddKind::Teleprompter;
                 s.add_dialog.script = "Good evening and welcome to the show.\n\nTonight we look at the match highlights, the replay of the winning goal and the results from the other grounds.\n\nStay with us after the break for the full analysis.\n\nThe script scrolls at the reading speed, and the highlighted line marks where the presenter is reading.".into();
                 if s.add_from_dialog().is_ok() {
-                    if let Some(i) = s.inputs.last_mut() { i.pos = 1.0; }
+                    if let Some(i) = s.inputs.last_mut() {
+                        i.pos = 1.0;
+                    }
                     s.preview = s.inputs.last().map(|i| i.id);
                 }
             }
@@ -253,18 +338,37 @@ impl App {
                 s.replay_angles[1] = s.inputs[2].id + 1;
                 s.replay_cameras = [0, 1];
                 // Synthetic highlights, tags and a playlist for the controller screenshot.
-                for (index, tag) in ["Goal", "Foul", "Penalty", "Reacts", "Half Time", "Injury"].into_iter().enumerate() {
+                for (index, tag) in ["Goal", "Foul", "Penalty", "Reacts", "Half Time", "Injury"]
+                    .into_iter()
+                    .enumerate()
+                {
                     s.replay_ui.tags[index] = tag.into();
                 }
-                for (id, name) in ["Goal 11", "Foul 07", "Goal reacts"].into_iter().enumerate() {
+                for (id, name) in ["Goal 11", "Foul 07", "Goal reacts"]
+                    .into_iter()
+                    .enumerate()
+                {
                     let start = 60_000 + id as u64 * 95_000;
-                    let mut event = replay::Event { id: id as u64 + 1, start, end: start + 8_000 + id as u64 * 2_000,
-                        description: name.into(), speed: 100, ..Default::default() };
+                    let mut event = replay::Event {
+                        id: id as u64 + 1,
+                        start,
+                        end: start + 8_000 + id as u64 * 2_000,
+                        description: name.into(),
+                        speed: 100,
+                        ..Default::default()
+                    };
                     event.angles[..2].fill(true);
                     event.selected[0] = id != 1;
                     event.favourite[1] = id == 1;
-                    s.replay_ui.playlists[0].push(replay::Clip { id: 10 + id as u64, angle: id % 2, comment: name.into(),
-                        start: event.start, end: event.end, speed: if id == 2 { 50 } else { 100 }, mix_ms: 400 });
+                    s.replay_ui.playlists[0].push(replay::Clip {
+                        id: 10 + id as u64,
+                        angle: id % 2,
+                        comment: name.into(),
+                        start: event.start,
+                        end: event.end,
+                        speed: if id == 2 { 50 } else { 100 },
+                        mix_ms: 400,
+                    });
                     s.replay_events.insert(0, event);
                 }
                 s.replay_event = Some(3);
@@ -277,7 +381,9 @@ impl App {
             "audio" => {
                 // Input Settings > Audio on a video input, to check the fader, meter and graphs.
                 if let Some(i) = s.inputs.get_mut(1) {
-                    i.kind = Kind::VideoFile { path: String::new() };
+                    i.kind = Kind::VideoFile {
+                        path: String::new(),
+                    };
                 }
                 s.settings_input = s.inputs.get(1).map(|i| i.id);
                 s.cfg.input_page = 4;
@@ -359,60 +465,160 @@ impl App {
         let now = ctx.input(|i| i.time);
         crate::ffmpeg_media::set_stream_deinterlace(self.s.cfg.decoder_deinterlace);
         let picture_time = self.video_clock.picture_time;
-        let display_sources: Vec<_> = self.s.cfg.outputs.iter().zip(&self.s.external)
-            .filter(|(_, window)| window.open).map(|(route, _)| route.source)
-            .chain(self.s.fullscreen.into_iter().zip(self.s.cfg.fs_source).filter_map(|(open, source)| open.then_some(source)))
-            .chain(self.composed_recordings().map(|r| r.route(&self.s.cfg).source))
-            .chain(self.s.cfg.outputs.iter().enumerate().filter(|(channel, _)| {
-                self.ndi_outputs[*channel].as_ref().is_some_and(|(_, sender)| sender.subscribed())
-                    || self.omt_outputs[*channel].as_ref().is_some_and(|(_, sender)| sender.subscribed())
-                    || self.s.srt_active[*channel] || self.s.decklink_active[*channel]
-            }).map(|(_, route)| route.source))
-            .chain(self.s.cfg.streams.iter().zip(&self.s.stream_active).filter(|(_, active)| **active)
-                .map(|(stream, _)| stream_route(&self.s, stream).source))
+        let display_sources: Vec<_> = self
+            .s
+            .cfg
+            .outputs
+            .iter()
+            .zip(&self.s.external)
+            .filter(|(_, window)| window.open)
+            .map(|(route, _)| route.source)
+            .chain(
+                self.s
+                    .fullscreen
+                    .into_iter()
+                    .zip(self.s.cfg.fs_source)
+                    .filter_map(|(open, source)| open.then_some(source)),
+            )
+            .chain(
+                self.composed_recordings()
+                    .map(|r| r.route(&self.s.cfg).source),
+            )
+            .chain(
+                self.s
+                    .cfg
+                    .outputs
+                    .iter()
+                    .enumerate()
+                    .filter(|(channel, _)| {
+                        self.ndi_outputs[*channel]
+                            .as_ref()
+                            .is_some_and(|(_, sender)| sender.subscribed())
+                            || self.omt_outputs[*channel]
+                                .as_ref()
+                                .is_some_and(|(_, sender)| sender.subscribed())
+                            || self.s.srt_active[*channel]
+                            || self.s.decklink_active[*channel]
+                    })
+                    .map(|(_, route)| route.source),
+            )
+            .chain(
+                self.s
+                    .cfg
+                    .streams
+                    .iter()
+                    .zip(&self.s.stream_active)
+                    .filter(|(_, active)| **active)
+                    .map(|(stream, _)| stream_route(&self.s, stream).source),
+            )
             .collect();
         #[cfg(windows)]
         let pending_gpu = &mut self.pending_gpu;
-        let App { s, media: feeds, delays, multi, multi_ndi, multi_omt, multi_started, multi_audio, .. } = self;
+        let App {
+            s,
+            media: feeds,
+            delays,
+            multi,
+            multi_ndi,
+            multi_omt,
+            multi_started,
+            multi_audio,
+            ..
+        } = self;
         // Keep the selected audio feeds available while the input loop mutates the switcher.
         let bus_sources: Vec<_> = if s.multicorder.is_some() && s.cfg.mc_audio_bus != 0 {
-            s.inputs.iter().filter_map(|input| {
-                let (id, delay) = match input.kind {
-                    Kind::VideoDelay { source, seconds, .. } => (source?, seconds),
-                    _ => (input.id, 0.0),
-                };
-                let original = s.input(id)?;
-                let source = feeds.get(&id)?.shared.clone()?;
-                let file = matches!(original.kind, Kind::VideoFile { .. } | Kind::AudioFile { .. }
-                    | Kind::VideoList { .. } | Kind::Replay { .. });
-                let gain = if input.audio_on { audio::fader_gain(input.volume) * s.automatic_audio_gain(input) } else { 0.0 };
-                Some((source, file, gain, delay, mixer::input_bus_mask(input), input.audio_effects.direct_routes))
-            }).collect()
-        } else { Vec::new() };
+            s.inputs
+                .iter()
+                .filter_map(|input| {
+                    let (id, delay) = match input.kind {
+                        Kind::VideoDelay {
+                            source, seconds, ..
+                        } => (source?, seconds),
+                        _ => (input.id, 0.0),
+                    };
+                    let original = s.input(id)?;
+                    let source = feeds.get(&id)?.shared.clone()?;
+                    let file = matches!(
+                        original.kind,
+                        Kind::VideoFile { .. }
+                            | Kind::AudioFile { .. }
+                            | Kind::VideoList { .. }
+                            | Kind::Replay { .. }
+                    );
+                    let gain = if input.audio_on {
+                        audio::fader_gain(input.volume) * s.automatic_audio_gain(input)
+                    } else {
+                        0.0
+                    };
+                    Some((
+                        source,
+                        file,
+                        gain,
+                        delay,
+                        mixer::input_bus_mask(input),
+                        input.audio_effects.direct_routes,
+                    ))
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
         let mc_bus = s.cfg.mc_audio_bus;
         let master_gain = if s.master_on {
-            audio::fader_gain(s.master_volume) * if s.ftb_audio { 1.0 - s.ftb_level / FULL } else { 1.0 }
-        } else { 0.0 };
+            audio::fader_gain(s.master_volume)
+                * if s.ftb_audio {
+                    1.0 - s.ftb_level / FULL
+                } else {
+                    1.0
+                }
+        } else {
+            0.0
+        };
         let ids: std::collections::HashSet<u32> = s.inputs.iter().map(|i| i.id).collect();
-        let direct_audio_inputs: std::collections::HashSet<_> = s.inputs.iter()
-            .filter(|input| input.audio_effects.direct_routes.iter().any(Option::is_some))
-            .filter_map(|input| match input.kind { Kind::VideoDelay { source, .. } => source, _ => None })
+        let direct_audio_inputs: std::collections::HashSet<_> = s
+            .inputs
+            .iter()
+            .filter(|input| {
+                input
+                    .audio_effects
+                    .direct_routes
+                    .iter()
+                    .any(Option::is_some)
+            })
+            .filter_map(|input| match input.kind {
+                Kind::VideoDelay { source, .. } => source,
+                _ => None,
+            })
             .collect();
         let mut audio_history = std::collections::HashMap::<u32, f32>::new();
         for input in &s.inputs {
-            if let Kind::VideoDelay { source: Some(source), seconds, .. } = input.kind {
-                audio_history.entry(source).and_modify(|current| *current = current.max(seconds)).or_insert(seconds);
+            if let Kind::VideoDelay {
+                source: Some(source),
+                seconds,
+                ..
+            } = input.kind
+            {
+                audio_history
+                    .entry(source)
+                    .and_modify(|current| *current = current.max(seconds))
+                    .or_insert(seconds);
             }
         }
         #[cfg(windows)]
-        let delay_sources: std::collections::HashSet<u32> = s.inputs.iter().filter_map(|input| match input.kind {
-            Kind::VideoDelay { source, .. } => source,
-            _ => None,
-        }).collect();
+        let delay_sources: std::collections::HashSet<u32> = s
+            .inputs
+            .iter()
+            .filter_map(|input| match input.kind {
+                Kind::VideoDelay { source, .. } => source,
+                _ => None,
+            })
+            .collect();
         feeds.retain(|id, _| ids.contains(id));
         let multicorder = s.multicorder.is_some();
         let mc_split = s.cfg.mc_split_min as f64 * 60.0;
-        let mc_ndi_tool = (multicorder && s.cfg.mc_ndi_direct).then(ndi::record_tool).flatten();
+        let mc_ndi_tool = (multicorder && s.cfg.mc_ndi_direct)
+            .then(ndi::record_tool)
+            .flatten();
         multi_ndi.retain(|id, _| mc_ndi_tool.is_some() && !s.mc_off.contains(id)
             && s.input(*id).is_some_and(|input| matches!(&input.kind, Kind::Device { link, .. } if link.starts_with("ndi:"))));
         multi_omt.retain(|id, _| multicorder && s.cfg.mc_omt_direct && !s.mc_off.contains(id)
@@ -424,46 +630,95 @@ impl App {
         } else {
             // Inputs ticked off in the MultiCorder window stop recording; "New File Every"
             // closes a file once it is old enough (a new one starts with the next frame).
-            multi.retain(|id, _| ids.contains(id) && !s.mc_off.contains(id) && !(mc_split > 0.0 && now - multi_started.get(id).copied().unwrap_or(now) >= mc_split));
+            multi.retain(|id, _| {
+                ids.contains(id)
+                    && !s.mc_off.contains(id)
+                    && !(mc_split > 0.0
+                        && now - multi_started.get(id).copied().unwrap_or(now) >= mc_split)
+            });
             multi_audio.retain(|id, _| multi.contains_key(id));
         }
         let (mc_dir, mc_mbps, mc_fps, mc_hw, mc_format, mc_audio) = (
-            s.cfg.mc_folder.clone(), s.cfg.mc_mbps, s.cfg.frame_rate(), s.cfg.hw_encoder, s.cfg.mc_codec, s.cfg.record_audio[2],
+            s.cfg.mc_folder.clone(),
+            s.cfg.mc_mbps,
+            s.cfg.frame_rate(),
+            s.cfg.hw_encoder,
+            s.cfg.mc_codec,
+            s.cfg.record_audio[2],
         );
         // Inputs seen big right now (Preview, Output, transitions, overlays and their layers).
         let skip = u64::from(s.cfg.preview_skip.max(1));
         let ui_frame = s.ui_frame;
         let thumbnail_size = [s.cfg.input_w, s.cfg.input_h]
             .map(|points| (points * ctx.pixels_per_point()).ceil().max(1.0) as usize);
-        let mut live: std::collections::HashSet<u32> = [s.preview, s.output].into_iter().flatten().collect();
+        let mut live: std::collections::HashSet<u32> =
+            [s.preview, s.output].into_iter().flatten().collect();
         live.extend(s.input_preview);
         if s.replay_arm || s.replay_open {
-            live.extend(s.replay_angles.into_iter().filter_map(|source| source.checked_sub(1))
-                .filter(|id| s.input(*id).is_some()));
+            live.extend(
+                s.replay_angles
+                    .into_iter()
+                    .filter_map(|source| source.checked_sub(1))
+                    .filter(|id| s.input(*id).is_some()),
+            );
         }
         if let Some(tr) = &s.trans {
             live.insert(tr.to);
             live.extend(tr.from);
             live.extend(tr.stinger.as_ref().map(|stinger| stinger.input));
         }
-        live.extend(s.overlays.iter().filter(|c| c.on || c.level > 0.0).filter_map(|c| c.input));
+        live.extend(
+            s.overlays
+                .iter()
+                .filter(|c| c.on || c.level > 0.0)
+                .filter_map(|c| c.input),
+        );
         let custom_vertical_active = s.vertical_editor_open
-            || ctx.data(|d| d.get_temp::<u8>(egui::Id::new("output-monitor-view")).unwrap_or(0) > 0)
-            || s.cfg.streams.iter().zip(&s.stream_active).any(|(d, active)| *active && d.vertical && d.custom_vertical);
+            || ctx.data(|d| {
+                d.get_temp::<u8>(egui::Id::new("output-monitor-view"))
+                    .unwrap_or(0)
+                    > 0
+            })
+            || s.cfg
+                .streams
+                .iter()
+                .zip(&s.stream_active)
+                .any(|(d, active)| *active && d.vertical && d.custom_vertical);
         if custom_vertical_active {
-            live.extend(s.cfg.vertical_layout.main_input.filter(|id| s.input(*id).is_some()));
-            live.extend(s.cfg.vertical_layout.overlays.iter().filter(|o| o.opacity > 0.0).filter_map(|o| o.input).filter(|id| s.input(*id).is_some()));
+            live.extend(
+                s.cfg
+                    .vertical_layout
+                    .main_input
+                    .filter(|id| s.input(*id).is_some()),
+            );
+            live.extend(
+                s.cfg
+                    .vertical_layout
+                    .overlays
+                    .iter()
+                    .filter(|o| o.opacity > 0.0)
+                    .filter_map(|o| o.input)
+                    .filter(|id| s.input(*id).is_some()),
+            );
         }
         // A Video Delay keeps its source reading even while the source is not on screen.
-        live.extend(s.inputs.iter().filter_map(|input| match &input.kind {
-            Kind::VideoDelay { source, .. } => *source,
-            _ => None,
-        }).filter(|id| s.input(*id).is_some()));
+        live.extend(
+            s.inputs
+                .iter()
+                .filter_map(|input| match &input.kind {
+                    Kind::VideoDelay { source, .. } => *source,
+                    _ => None,
+                })
+                .filter(|id| s.input(*id).is_some()),
+        );
         for source in display_sources {
             if source == SRC_MV1 || source == SRC_MV2 {
-                live.extend(s.mv_resolve(usize::from(source == SRC_MV2)).into_iter()
-                    .filter_map(|(_, code)| code.and_then(|code| code.checked_sub(1)))
-                    .filter(|id| s.input(*id).is_some()));
+                live.extend(
+                    s.mv_resolve(usize::from(source == SRC_MV2))
+                        .into_iter()
+                        .filter_map(|(_, code)| code.and_then(|code| code.checked_sub(1)))
+                        .filter(|id| s.input(*id).is_some()),
+                );
             } else if let Some(id) = source.checked_sub(1).filter(|id| s.input(*id).is_some()) {
                 live.insert(id);
             }
@@ -471,28 +726,55 @@ impl App {
         // The renderer draws layers and their children (depth two).
         let mut layer_parents: Vec<u32> = live.iter().copied().collect();
         for _ in 0..2 {
-            let children: Vec<u32> = layer_parents.iter().filter_map(|id| s.input(*id))
-                .flat_map(|input| input.layers.iter().filter(|layer| layer.on).filter_map(|layer| layer.input)
-                    .chain(input.mix_fade.filter(|(_, until)| now < *until).map(|(source, _)| source)))
-                .filter(|id| live.insert(*id)).collect();
+            let children: Vec<u32> = layer_parents
+                .iter()
+                .filter_map(|id| s.input(*id))
+                .flat_map(|input| {
+                    input
+                        .layers
+                        .iter()
+                        .filter(|layer| layer.on)
+                        .filter_map(|layer| layer.input)
+                        .chain(
+                            input
+                                .mix_fade
+                                .filter(|(_, until)| now < *until)
+                                .map(|(source, _)| source),
+                        )
+                })
+                .filter(|id| live.insert(*id))
+                .collect();
             layer_parents = children;
         }
         let cam_watch = s.cam_match.watching();
-        let cam_areas = [(s.cam_match.reference, s.cam_match.ref_area), (s.cam_match.target, s.cam_match.tgt_area)];
-        let mut cam_samples: Vec<(u32, Option<cammatch::Stats>, Option<cammatch::Stats>)> = Vec::new();
+        let cam_areas = [
+            (s.cam_match.reference, s.cam_match.ref_area),
+            (s.cam_match.target, s.cam_match.tgt_area),
+        ];
+        let mut cam_samples: Vec<(u32, Option<cammatch::Stats>, Option<cammatch::Stats>)> =
+            Vec::new();
         for inp in &mut s.inputs {
             match &inp.kind {
                 k if k.streamed() => {
                     // Which reader this input needs; a different key restarts the reader.
                     let (src, key, is_file, is_device) = match &inp.kind {
                         Kind::Device { link, .. } if link.starts_with("audio:") => (
-                            media::Source::AudioDevice(link[6..].to_owned()), link.clone(), false, false,
+                            media::Source::AudioDevice(link[6..].to_owned()),
+                            link.clone(),
+                            false,
+                            false,
                         ),
                         Kind::Device { link, .. } if link.starts_with("ndi:") => (
-                            media::Source::Ndi(link[4..].to_owned()), link.clone(), false, true,
+                            media::Source::Ndi(link[4..].to_owned()),
+                            link.clone(),
+                            false,
+                            true,
                         ),
                         Kind::Device { link, .. } if link.starts_with("omt:") => (
-                            media::Source::Omt(link[4..].to_owned()), link.clone(), false, true,
+                            media::Source::Omt(link[4..].to_owned()),
+                            link.clone(),
+                            false,
+                            true,
                         ),
                         Kind::Device { link, .. } if link.starts_with("srt:") => {
                             let Ok(config) = serde_json::from_str(&link[4..]) else {
@@ -504,68 +786,155 @@ impl App {
                         // The chosen camera mode is part of the key: picking another restarts it.
                         Kind::Device { link, .. } if decklink::device_index(link).is_some() => (
                             media::Source::DeckLink(decklink::CaptureConfig {
-                                device: decklink::device_index(link).unwrap(), port: inp.decklink_port, mode: inp.decklink_mode,
+                                device: decklink::device_index(link).unwrap(),
+                                port: inp.decklink_port,
+                                mode: inp.decklink_mode,
                                 audio_channels: inp.decklink_audio_channels,
                             }),
-                            format!("{link}|{}|{}|{}", inp.decklink_port, inp.decklink_mode, inp.decklink_audio_channels), false, true,
+                            format!(
+                                "{link}|{}|{}|{}",
+                                inp.decklink_port, inp.decklink_mode, inp.decklink_audio_channels
+                            ),
+                            false,
+                            true,
                         ),
                         Kind::Device { link, .. } => (
-                            media::Source::Device(link.clone(), inp.cam_mode.clone(), inp.cam_audio.clone()),
-                            format!("{link}|{}|{}|{}", inp.cam_mode.as_ref().map(|m| m.code()).unwrap_or_default(), s.cfg.low_latency_capture,
-                                inp.cam_audio.as_deref().unwrap_or_default()),
+                            media::Source::Device(
+                                link.clone(),
+                                inp.cam_mode.clone(),
+                                inp.cam_audio.clone(),
+                            ),
+                            format!(
+                                "{link}|{}|{}|{}",
+                                inp.cam_mode.as_ref().map(|m| m.code()).unwrap_or_default(),
+                                s.cfg.low_latency_capture,
+                                inp.cam_audio.as_deref().unwrap_or_default()
+                            ),
                             false,
                             true,
                         ),
                         Kind::VideoFile { path } => {
                             let (source, key) = file_decoder(&s.cfg, path);
                             (source, key, true, false)
-                        },
-                        Kind::AudioFile { path } => (media::Source::AudioFile(path.clone()), format!("audio-file:{path}"), true, false),
+                        }
+                        Kind::AudioFile { path } => (
+                            media::Source::AudioFile(path.clone()),
+                            format!("audio-file:{path}"),
+                            true,
+                            false,
+                        ),
                         Kind::VideoList { paths, idx } => {
                             let p = paths.get(*idx).cloned().unwrap_or_default();
                             let (source, key) = file_decoder(&s.cfg, &p);
                             (source, format!("{idx}:{key}"), true, false)
                         }
                         Kind::Replay { path, .. } => (
-                            if replay::fragmented_mp4(path) || std::path::Path::new(path).extension().is_some_and(|ext| ext == "mkv") {
+                            if replay::fragmented_mp4(path)
+                                || std::path::Path::new(path)
+                                    .extension()
+                                    .is_some_and(|ext| ext == "mkv")
+                            {
                                 media::Source::FfmpegFile(path.clone(), 0, false)
-                            } else { media::Source::File(path.clone()) }, format!("replay:{path}"), true, false,
+                            } else {
+                                media::Source::File(path.clone())
+                            },
+                            format!("replay:{path}"),
+                            true,
+                            false,
                         ),
-                        Kind::Desktop => (media::Source::Desktop(inp.desktop_target.clone()), format!("desktop:{}", inp.desktop_target), false, false),
+                        Kind::Desktop => (
+                            media::Source::Desktop(inp.desktop_target.clone()),
+                            format!("desktop:{}", inp.desktop_target),
+                            false,
+                            false,
+                        ),
                         Kind::Web { url, transparent } => (
-                            media::Source::Web(url.clone(), *transparent), format!("web:{transparent}:{url}"), false, false),
-                        Kind::Presentation { path } => (media::Source::Presentation(path.clone()), format!("slides:{path}"), true, false),
-                        Kind::ImageSequence { folder } => (media::Source::Sequence(folder.clone(), output_fps()), folder.clone(), true, false),
-                        Kind::Photos { folder } => (media::Source::Photos(folder.clone(), PHOTO_SECS), folder.clone(), true, false),
+                            media::Source::Web(url.clone(), *transparent),
+                            format!("web:{transparent}:{url}"),
+                            false,
+                            false,
+                        ),
+                        Kind::Presentation { path } => (
+                            media::Source::Presentation(path.clone()),
+                            format!("slides:{path}"),
+                            true,
+                            false,
+                        ),
+                        Kind::ImageSequence { folder } => (
+                            media::Source::Sequence(folder.clone(), output_fps()),
+                            folder.clone(),
+                            true,
+                            false,
+                        ),
+                        Kind::Photos { folder } => (
+                            media::Source::Photos(folder.clone(), PHOTO_SECS),
+                            folder.clone(),
+                            true,
+                            false,
+                        ),
                         _ => continue,
                     };
                     let is_list = matches!(inp.kind, Kind::VideoList { .. });
-                    let reload_page = matches!(inp.kind, Kind::Web { .. }) && std::mem::take(&mut inp.restart_req);
-                    if feeds.get(&inp.id).is_some_and(|f| f.key != key || reload_page) {
+                    let reload_page = matches!(inp.kind, Kind::Web { .. })
+                        && std::mem::take(&mut inp.restart_req);
+                    if feeds
+                        .get(&inp.id)
+                        .is_some_and(|f| f.key != key || reload_page)
+                    {
                         // keep the last picture while the next list item starts
-                        let (old_tex, thumbnail_source) = feeds.remove(&inp.id).map(|mut feed| {
-                            #[cfg(windows)]
-                            if feed.gpu_size.is_some() { return (None, None); }
-                            (feed.tex.take(), feed.thumbnail_source.take())
-                        }).unwrap_or_default();
-                        feeds.insert(inp.id, Feed { shared: Some(media::start_for_gl(src.clone(), is_file && !inp.playing)),
-                            tex: old_tex, thumbnail_source, seen: 0, recorded: 0, key: key.clone(), prev_tex: None, fade_start: 0.0,
-                            colour_adjust: Default::default(),
-                            colour_fx: Default::default(),
-                            #[cfg(windows)]
-                            gpu_size: None,
-                        });
+                        let (old_tex, thumbnail_source) = feeds
+                            .remove(&inp.id)
+                            .map(|mut feed| {
+                                #[cfg(windows)]
+                                if feed.gpu_size.is_some() {
+                                    return (None, None);
+                                }
+                                (feed.tex.take(), feed.thumbnail_source.take())
+                            })
+                            .unwrap_or_default();
+                        feeds.insert(
+                            inp.id,
+                            Feed {
+                                shared: Some(media::start_for_gl(
+                                    src.clone(),
+                                    is_file && !inp.playing,
+                                )),
+                                tex: old_tex,
+                                thumbnail_source,
+                                seen: 0,
+                                recorded: 0,
+                                key: key.clone(),
+                                prev_tex: None,
+                                fade_start: 0.0,
+                                colour_adjust: Default::default(),
+                                colour_fx: Default::default(),
+                                #[cfg(windows)]
+                                gpu_size: None,
+                            },
+                        );
                     }
-                    let feed = feeds.entry(inp.id).or_insert_with(|| Feed { shared: Some(media::start_for_gl(src, is_file && !inp.playing)),
-                        tex: None, thumbnail_source: None, seen: 0, recorded: 0, key, prev_tex: None, fade_start: 0.0,
+                    let feed = feeds.entry(inp.id).or_insert_with(|| Feed {
+                        shared: Some(media::start_for_gl(src, is_file && !inp.playing)),
+                        tex: None,
+                        thumbnail_source: None,
+                        seen: 0,
+                        recorded: 0,
+                        key,
+                        prev_tex: None,
+                        fade_start: 0.0,
                         colour_adjust: Default::default(),
                         colour_fx: Default::default(),
                         #[cfg(windows)]
                         gpu_size: None,
                     });
-                    let Some(sh) = feed.shared.clone() else { continue };
-                    sh.direct_audio.store(inp.audio_effects.direct_routes.iter().any(Option::is_some)
-                        || direct_audio_inputs.contains(&inp.id), Relaxed);
+                    let Some(sh) = feed.shared.clone() else {
+                        continue;
+                    };
+                    sh.direct_audio.store(
+                        inp.audio_effects.direct_routes.iter().any(Option::is_some)
+                            || direct_audio_inputs.contains(&inp.id),
+                        Relaxed,
+                    );
                     inp.audio_channels = sh.audio_channels.load(Relaxed).min(16) as u8;
                     if let Ok(mut buffer) = sh.audio.try_lock() {
                         buffer.retain_for_delay(audio_history.get(&inp.id).copied().unwrap_or(0.0));
@@ -576,21 +945,40 @@ impl App {
                             || (multicorder && is_device && !s.mc_off.contains(&inp.id))
                             // A replay camera recorded from its capture thread needs system-memory frames.
                             || sh.tapped();
-                        sh.cpu_frames_required.swap(required, std::sync::atomic::Ordering::AcqRel) != required
+                        sh.cpu_frames_required
+                            .swap(required, std::sync::atomic::Ordering::AcqRel)
+                            != required
                     };
                     #[cfg(not(windows))]
                     let delay_changed = false;
                     let k = inp.key;
-                    let key = if k.on { (1u64 << 40) | ((k.tolerance as u64) << 24) | ((k.colour[0] as u64) << 16) | ((k.colour[1] as u64) << 8) | k.colour[2] as u64 } else { 0 };
+                    let key = if k.on {
+                        (1u64 << 40)
+                            | ((k.tolerance as u64) << 24)
+                            | ((k.colour[0] as u64) << 16)
+                            | ((k.colour[1] as u64) << 8)
+                            | k.colour[2] as u64
+                    } else {
+                        0
+                    };
                     let key_changed = sh.key.swap(key, Relaxed) != key;
                     sh.deinterlace_blend.store(inp.deinterlace, Relaxed);
                     if matches!(inp.kind, Kind::Web { .. }) {
-                        sh.browser_fps.store(if live.contains(&inp.id) { 30 } else { 2 }, Relaxed);
+                        sh.browser_fps
+                            .store(if live.contains(&inp.id) { 30 } else { 2 }, Relaxed);
                     }
-                    if feed.colour_adjust != inp.colour_adjust || feed.colour_fx != inp.colour_fx || key_changed || delay_changed {
+                    if feed.colour_adjust != inp.colour_adjust
+                        || feed.colour_fx != inp.colour_fx
+                        || key_changed
+                        || delay_changed
+                    {
                         feed.colour_adjust = inp.colour_adjust;
                         feed.colour_fx = inp.colour_fx.clone();
-                        if is_file && inp.kind.supports_picture_fx() && !inp.playing && inp.seek_ms.is_none() {
+                        if is_file
+                            && inp.kind.supports_picture_fx()
+                            && !inp.playing
+                            && inp.seek_ms.is_none()
+                        {
                             inp.seek_ms = Some(sh.pos_ms.load(Relaxed));
                         }
                     }
@@ -598,7 +986,8 @@ impl App {
                         buffer.set_effects(&inp.audio_effects);
                     }
                     if is_file {
-                        sh.precise_seek.store(matches!(inp.kind, Kind::Replay { .. }), Relaxed);
+                        sh.precise_seek
+                            .store(matches!(inp.kind, Kind::Replay { .. }), Relaxed);
                         sh.paused.store(!inp.playing, Relaxed);
                         sh.looping.store(inp.loop_on && !is_list, Relaxed);
                         if inp.restart_req {
@@ -617,12 +1006,22 @@ impl App {
                             inp.pos = ms as f32 / 1000.0;
                             sh.seek_ms.store(ms + 1, Relaxed);
                         }
-                        if seeking.is_none() && sh.seek_ms.load(Relaxed) == 0 && !sh.restart.load(Relaxed) {
+                        if seeking.is_none()
+                            && sh.seek_ms.load(Relaxed) == 0
+                            && !sh.restart.load(Relaxed)
+                        {
                             inp.pos = sh.pos_ms.load(Relaxed) as f32 / 1000.0;
                         }
                         let d = sh.dur_ms.load(Relaxed) as f32 / 1000.0;
-                        inp.duration = if d > 0.0 { d } else { inp.duration.max(inp.pos) };
-                        if seeking.is_none() && sh.seek_ms.load(Relaxed) == 0 && sh.ended.load(Relaxed) {
+                        inp.duration = if d > 0.0 {
+                            d
+                        } else {
+                            inp.duration.max(inp.pos)
+                        };
+                        if seeking.is_none()
+                            && sh.seek_ms.load(Relaxed) == 0
+                            && sh.ended.load(Relaxed)
+                        {
                             let loop_on = inp.loop_on;
                             if let Kind::VideoList { paths, idx } = &mut inp.kind {
                                 // List: next file; at the end start over when Loop is on.
@@ -640,10 +1039,16 @@ impl App {
                     }
                     inp.status = sh.status.lock().map(|x| x.clone()).unwrap_or_default();
                     if matches!(inp.kind, Kind::Presentation { .. }) {
-                        inp.slide_folder = sh.slide_folder.try_lock().ok().and_then(|folder| folder.clone());
+                        inp.slide_folder = sh
+                            .slide_folder
+                            .try_lock()
+                            .ok()
+                            .and_then(|folder| folder.clone());
                     }
                     if let Ok(decoder) = sh.decoder.try_lock() {
-                        if inp.decoder != *decoder { inp.decoder.clone_from(&decoder); }
+                        if inp.decoder != *decoder {
+                            inp.decoder.clone_from(&decoder);
+                        }
                     }
                     if is_device {
                         // Camera modes the device offers and the one in use (Input Settings).
@@ -660,102 +1065,190 @@ impl App {
                         // picture on screen with nothing to say so: count the seconds without a new one.
                         let now = std::time::Instant::now();
                         // A paused input sends nothing on purpose.
-                        if seq != inp.picture_seq || inp.picture_at.is_none() || sh.paused.load(Relaxed) { inp.picture_seq = seq; inp.picture_at = Some(now); }
-                        inp.stale_secs = crate::reconnect::stale_seconds(seq, inp.picture_at.map(|at| now.duration_since(at)), &inp.status);
+                        if seq != inp.picture_seq
+                            || inp.picture_at.is_none()
+                            || sh.paused.load(Relaxed)
+                        {
+                            inp.picture_seq = seq;
+                            inp.picture_at = Some(now);
+                        }
+                        inp.stale_secs = crate::reconnect::stale_seconds(
+                            seq,
+                            inp.picture_at.map(|at| now.duration_since(at)),
+                            &inp.status,
+                        );
                     }
                     let recording_this = multicorder && is_device && !s.mc_off.contains(&inp.id);
                     // MultiCorder has its own source cadence, independent of display uploads.
                     let direct_ndi = match (&inp.kind, &mc_ndi_tool) {
-                        (Kind::Device { link, .. }, Some(tool)) if recording_this => link.strip_prefix("ndi:").map(|name| (name, tool)),
+                        (Kind::Device { link, .. }, Some(tool)) if recording_this => {
+                            link.strip_prefix("ndi:").map(|name| (name, tool))
+                        }
                         _ => None,
                     };
                     let direct_omt = match &inp.kind {
-                        Kind::Device { link, .. } if recording_this && s.cfg.mc_omt_direct => link.strip_prefix("omt:"),
+                        Kind::Device { link, .. } if recording_this && s.cfg.mc_omt_direct => {
+                            link.strip_prefix("omt:")
+                        }
                         _ => None,
                     };
                     if let Some(address) = direct_omt {
                         multi.remove(&inp.id);
                         let (_, error) = multi_omt.entry(inp.id).or_insert_with(|| {
-                            let filename = format!("{}-omt-{}.mkv", safe_name(&inp.title), replay_stamp());
-                            let (recording, error, _, _) = omt::record_compressed(address.to_owned(),
-                                rec_dir(&mc_dir).join(filename), Instant::now(), mc_audio, false);
+                            let filename =
+                                format!("{}-omt-{}.mkv", safe_name(&inp.title), replay_stamp());
+                            let (recording, error, _, _) = omt::record_compressed(
+                                address.to_owned(),
+                                rec_dir(&mc_dir).join(filename),
+                                Instant::now(),
+                                mc_audio,
+                                false,
+                            );
                             (recording, error)
                         });
                         if let Ok(message) = error.try_lock() {
-                            if !message.is_empty() { inp.status.clone_from(&message); }
+                            if !message.is_empty() {
+                                inp.status.clone_from(&message);
+                            }
                         }
                     } else if let Some((name, tool)) = direct_ndi {
                         multi.remove(&inp.id);
                         let recording = multi_ndi.entry(inp.id).or_insert_with(|| {
                             let extension = if s.cfg.mc_ndi_mkv { "mkv" } else { "mov" };
-                            let filename = format!("{}-ndi-{}.{extension}", safe_name(&inp.title), replay_stamp());
-                            ndi::DirectRecording::start(tool.clone(), name.to_owned(), rec_dir(&mc_dir).join(filename))
+                            let filename = format!(
+                                "{}-ndi-{}.{extension}",
+                                safe_name(&inp.title),
+                                replay_stamp()
+                            );
+                            ndi::DirectRecording::start(
+                                tool.clone(),
+                                name.to_owned(),
+                                rec_dir(&mc_dir).join(filename),
+                            )
                         });
-                        if let Ok(status) = recording.status.try_lock() { inp.status.clone_from(&status); }
+                        if let Ok(status) = recording.status.try_lock() {
+                            inp.status.clone_from(&status);
+                        }
                     } else if recording_this && seq != feed.recorded {
-                        let frame = sh.frame.lock().ok().and_then(|slot| slot.as_ref()
-                            .map(|fr| (fr.rgba.clone(), fr.w, fr.h)));
+                        let frame =
+                            sh.frame.lock().ok().and_then(|slot| {
+                                slot.as_ref().map(|fr| (fr.rgba.clone(), fr.w, fr.h))
+                            });
                         if let Some((rgba, w, h)) = frame {
                             feed.recorded = seq;
                             let rec = multi.entry(inp.id).or_insert_with(|| {
                                 multi_started.insert(inp.id, now);
-                                let p = rec_dir(&mc_dir).join(format!("{}.{}", media::recording_name(&safe_name(&inp.title)), mc_format.extension()));
-                                media::Recorder::start_opts(p.to_string_lossy().to_string(), media::RecOpts { mbps: mc_mbps, size: None, fps: mc_fps, hw: mc_hw, format: mc_format, audio: mc_audio, quality: None })
+                                let p = rec_dir(&mc_dir).join(format!(
+                                    "{}.{}",
+                                    media::recording_name(&safe_name(&inp.title)),
+                                    mc_format.extension()
+                                ));
+                                media::Recorder::start_opts(
+                                    p.to_string_lossy().to_string(),
+                                    media::RecOpts {
+                                        mbps: mc_mbps,
+                                        size: None,
+                                        fps: mc_fps,
+                                        hw: mc_hw,
+                                        format: mc_format,
+                                        audio: mc_audio,
+                                        quality: None,
+                                    },
+                                )
                             });
                             let at = Instant::now();
-                            let nominal = (f64::from(audio::RATE) / f64::from(mc_fps)).round() as usize;
-                            let (end, count) = multi_audio.entry(inp.id).or_default().window(at, nominal);
+                            let nominal =
+                                (f64::from(audio::RATE) / f64::from(mc_fps)).round() as usize;
+                            let (end, count) =
+                                multi_audio.entry(inp.id).or_default().window(at, nominal);
                             let packet = if mc_bus == 0 {
                                 audio::mix([(&*sh, false, 1.0)], end, count)
                             } else {
-                                mixer::mix_selected_buses(bus_sources.iter().map(|(source, file, gain, delay, buses, routes)| {
-                                    (source.as_ref(), *file, *gain, *delay, *buses, routes)
-                                }), mc_bus, master_gain, end, count)
+                                mixer::mix_selected_buses(
+                                    bus_sources.iter().map(
+                                        |(source, file, gain, delay, buses, routes)| {
+                                            (source.as_ref(), *file, *gain, *delay, *buses, routes)
+                                        },
+                                    ),
+                                    mc_bus,
+                                    master_gain,
+                                    end,
+                                    count,
+                                )
                             };
                             rec.push_audio(rgba, w, h, at, packet);
                         }
                     }
                     // Preview Skip counts project pictures, even during rapid UI events.
                     let grade_only = !live.contains(&inp.id) && !recording_this;
-                    let skip_now = feed.tex.is_some() && skip > 1 && grade_only && ui_frame % skip != 0;
+                    let skip_now =
+                        feed.tex.is_some() && skip > 1 && grade_only && ui_frame % skip != 0;
                     if video_due && seq != feed.seen && !skip_now {
                         feed.seen = seq;
                         #[cfg(windows)]
-                        if let Some(picture) = sh.gpu_frame.lock().unwrap().take()
-                        {
+                        if let Some(picture) = sh.gpu_frame.lock().unwrap().take() {
                             feed.thumbnail_source = None;
                             let resize = feed.gpu_size != Some(picture.size);
                             if feed.gpu_size.is_none() {
-                                feed.tex = Some(ctx.load_texture(format!("gpu-input-{}", inp.id),
-                                    egui::ColorImage::new([1, 1], Color32::BLACK), egui::TextureOptions::LINEAR));
+                                feed.tex = Some(ctx.load_texture(
+                                    format!("gpu-input-{}", inp.id),
+                                    egui::ColorImage::new([1, 1], Color32::BLACK),
+                                    egui::TextureOptions::LINEAR,
+                                ));
                             }
                             feed.gpu_size = Some(picture.size);
                             if let Some(texture) = &feed.tex {
-                                pending_gpu.push(GpuUpload { picture, texture: texture.clone(), resize, source: sh.clone(),
-                                    effects: dx_interop::Effects { key, colour: inp.colour_adjust, extra: inp.colour_fx.clone() } });
+                                pending_gpu.push(GpuUpload {
+                                    picture,
+                                    texture: texture.clone(),
+                                    resize,
+                                    source: sh.clone(),
+                                    effects: dx_interop::Effects {
+                                        key,
+                                        colour: inp.colour_adjust,
+                                        extra: inp.colour_fx.clone(),
+                                    },
+                                });
                             }
                         }
                         let fr = sh.frame.lock().ok().and_then(|mut f| f.take());
                         if let Some(mut fr) = fr {
                             // Camera Match measures the picture as delivered and as corrected.
                             let matching = cam_watch.contains(&Some(inp.id));
-                            let cam_area = cam_areas.iter().find(|(id, _)| *id == Some(inp.id)).map_or(cammatch::DEFAULT_AREA, |(_, area)| *area);
-                            let raw_stats = if matching { cammatch::measure(&fr.rgba, fr.w, fr.h, cam_area) } else { None };
+                            let cam_area = cam_areas
+                                .iter()
+                                .find(|(id, _)| *id == Some(inp.id))
+                                .map_or(cammatch::DEFAULT_AREA, |(_, area)| *area);
+                            let raw_stats = if matching {
+                                cammatch::measure(&fr.rgba, fr.w, fr.h, cam_area)
+                            } else {
+                                None
+                            };
                             inp.colour_fx.luma.apply(&mut fr.rgba);
                             inp.colour_adjust.apply(&mut fr.rgba);
                             inp.colour_fx.apply_lut(&mut fr.rgba);
                             inp.colour_fx.apply_spatial(&mut fr.rgba, fr.w, fr.h);
                             if matching {
-                                cam_samples.push((inp.id, raw_stats, cammatch::measure(&fr.rgba, fr.w, fr.h, cam_area)));
+                                cam_samples.push((
+                                    inp.id,
+                                    raw_stats,
+                                    cammatch::measure(&fr.rgba, fr.w, fr.h, cam_area),
+                                ));
                             }
                             // Video Delay inputs that copy this one take the new picture.
-                            for delay in delays.values_mut().filter(|delay| delay.source == inp.id) {
+                            for delay in delays.values_mut().filter(|delay| delay.source == inp.id)
+                            {
                                 delay.capture(&fr.rgba, fr.w, fr.h, now);
                             }
                             #[cfg(windows)]
-                            if feed.gpu_size.take().is_some() { feed.tex = None; }
+                            if feed.gpu_size.take().is_some() {
+                                feed.tex = None;
+                            }
                             let photos = matches!(inp.kind, Kind::Photos { .. });
-                            let img = if grade_only && !photos && (fr.w > thumbnail_size[0] || fr.h > thumbnail_size[1]) {
+                            let img = if grade_only
+                                && !photos
+                                && (fr.w > thumbnail_size[0] || fr.h > thumbnail_size[1])
+                            {
                                 let image = thumbnail_image(&fr, thumbnail_size);
                                 feed.thumbnail_source = Some(fr);
                                 image
@@ -767,11 +1260,21 @@ impl App {
                                 // Keep the old picture and fade the new one in over it.
                                 feed.prev_tex = feed.tex.take();
                                 feed.fade_start = now;
-                                feed.tex = Some(ctx.load_texture(format!("input-{}-{}", inp.id, seq), img, egui::TextureOptions::LINEAR));
+                                feed.tex = Some(ctx.load_texture(
+                                    format!("input-{}-{}", inp.id, seq),
+                                    img,
+                                    egui::TextureOptions::LINEAR,
+                                ));
                             } else {
                                 match &mut feed.tex {
                                     Some(t) => update_video_texture(t, img),
-                                    None => feed.tex = Some(ctx.load_texture(format!("input-{}", inp.id), img, egui::TextureOptions::LINEAR)),
+                                    None => {
+                                        feed.tex = Some(ctx.load_texture(
+                                            format!("input-{}", inp.id),
+                                            img,
+                                            egui::TextureOptions::LINEAR,
+                                        ))
+                                    }
                                 }
                             }
                         }
@@ -779,9 +1282,16 @@ impl App {
                     // If a new picture arrived, it already replaced the retained frame.
                     // Otherwise promote the retained picture, including for paused clips.
                     if !grade_only {
-                        if let (Some(frame), Some(tex)) = (feed.thumbnail_source.take(), &mut feed.tex) {
-                            update_video_texture(tex,
-                                egui::ColorImage::from_rgba_unmultiplied([frame.w, frame.h], &frame.rgba));
+                        if let (Some(frame), Some(tex)) =
+                            (feed.thumbnail_source.take(), &mut feed.tex)
+                        {
+                            update_video_texture(
+                                tex,
+                                egui::ColorImage::from_rgba_unmultiplied(
+                                    [frame.w, frame.h],
+                                    &frame.rgba,
+                                ),
+                            );
                         }
                     }
                     inp.tex = feed.tex.as_ref().map(|t| (t.id(), t.size()));
@@ -790,16 +1300,30 @@ impl App {
                         inp.tex = Some((texture.id(), size));
                     }
                     // na::c @0x14aa30: step = mr::zzy(500 ms) per output frame; na::Render @0x14a75c adds it up to 255.
-                    let frames = ((picture_time - feed.fade_start) * output_fps() as f64).floor() as f32;
+                    let frames =
+                        ((picture_time - feed.fade_start) * output_fps() as f64).floor() as f32;
                     let k = frames * step_for(PHOTO_FADE_MS) / FULL;
                     if k >= 1.0 {
                         feed.prev_tex = None;
                     }
-                    inp.prev_tex = feed.prev_tex.as_ref().map(|t| (t.id(), t.size(), k.clamp(0.0, 1.0)));
+                    inp.prev_tex = feed
+                        .prev_tex
+                        .as_ref()
+                        .map(|t| (t.id(), t.size(), k.clamp(0.0, 1.0)));
                 }
                 Kind::ImageFile { path } => {
-                    if feeds.get(&inp.id).is_none_or(|feed| feed.colour_adjust != inp.colour_adjust || feed.colour_fx != inp.colour_fx) {
-                        let mut f = Feed { shared: None, tex: None, thumbnail_source: None, seen: 0, recorded: 0, key: String::new(), prev_tex: None, fade_start: 0.0,
+                    if feeds.get(&inp.id).is_none_or(|feed| {
+                        feed.colour_adjust != inp.colour_adjust || feed.colour_fx != inp.colour_fx
+                    }) {
+                        let mut f = Feed {
+                            shared: None,
+                            tex: None,
+                            thumbnail_source: None,
+                            seen: 0,
+                            recorded: 0,
+                            key: String::new(),
+                            prev_tex: None,
+                            fade_start: 0.0,
                             colour_adjust: inp.colour_adjust,
                             colour_fx: inp.colour_fx.clone(),
                             #[cfg(windows)]
@@ -812,26 +1336,49 @@ impl App {
                                 inp.colour_adjust.apply(im.as_mut());
                                 inp.colour_fx.apply_lut(im.as_mut());
                                 let (width, height) = im.dimensions();
-                                inp.colour_fx.apply_spatial(im.as_mut(), width as usize, height as usize);
+                                inp.colour_fx.apply_spatial(
+                                    im.as_mut(),
+                                    width as usize,
+                                    height as usize,
+                                );
                                 let (w, h) = im.dimensions();
-                                let ci = egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], im.as_raw());
-                                f.tex = Some(ctx.load_texture(format!("input-{}", inp.id), ci, egui::TextureOptions::LINEAR));
+                                let ci = egui::ColorImage::from_rgba_unmultiplied(
+                                    [w as usize, h as usize],
+                                    im.as_raw(),
+                                );
+                                f.tex = Some(ctx.load_texture(
+                                    format!("input-{}", inp.id),
+                                    ci,
+                                    egui::TextureOptions::LINEAR,
+                                ));
                                 inp.status.clear();
                             }
                             Err(e) => inp.status = format!("Can't open picture: {e}"),
                         }
                         feeds.insert(inp.id, f);
                     }
-                    inp.tex = feeds.get(&inp.id).and_then(|f| f.tex.as_ref()).map(|t| (t.id(), t.size()));
+                    inp.tex = feeds
+                        .get(&inp.id)
+                        .and_then(|f| f.tex.as_ref())
+                        .map(|t| (t.id(), t.size()));
                 }
                 _ => {}
             }
         }
-        for (id, raw, processed) in cam_samples { s.cam_match.feed(id, raw, processed); }
+        for (id, raw, processed) in cam_samples {
+            s.cam_match.feed(id, raw, processed);
+        }
         // Video Delay: show (and upload) the picture that is `seconds` old.
         delays.retain(|id, _| ids.contains(id));
         for inp in &mut s.inputs {
-            let Kind::VideoDelay { source, seconds, resolution } = &inp.kind else { continue };
+            let Kind::VideoDelay {
+                source,
+                seconds,
+                resolution,
+            } = &inp.kind
+            else {
+                continue;
+            };
             let size = [resolution[0].max(1) as usize, resolution[1].max(1) as usize];
             let seconds = *seconds;
             let feed = delays.entry(inp.id).or_insert_with(|| DelayFeed::new(size));
@@ -854,15 +1401,23 @@ impl App {
                         };
                         match &mut feed.tex {
                             Some(texture) => update_video_texture(texture, img),
-                            None => feed.tex = Some(ctx.load_texture(format!("delay-{}", inp.id), img,
-                                egui::TextureOptions::LINEAR)),
+                            None => {
+                                feed.tex = Some(ctx.load_texture(
+                                    format!("delay-{}", inp.id),
+                                    img,
+                                    egui::TextureOptions::LINEAR,
+                                ))
+                            }
                         }
                     }
                     inp.status = format!("Video Delay {seconds:.1} s");
                 }
                 None => inp.status = "Loading VideoDelay".into(),
             }
-            inp.tex = feed.tex.as_ref().map(|texture| (texture.id(), texture.size()));
+            inp.tex = feed
+                .tex
+                .as_ref()
+                .map(|texture| (texture.id(), texture.size()));
         }
     }
 
@@ -870,23 +1425,47 @@ impl App {
     pub(crate) fn finish_frame(&mut self, ctx: &egui::Context, now: f64, started: Instant) {
         let (available, scopes_available, pending) = {
             let state = self.program.lock().unwrap();
-            (state.error.is_none(), state.scope_error.is_none(),
-                state.target.as_ref().is_some_and(program::Target::has_pending)
-                || state.vertical_target.as_ref().is_some_and(program::Target::has_pending)
-                || state.scope_target.as_ref().is_some_and(program::Target::has_pending))
+            (
+                state.error.is_none(),
+                state.scope_error.is_none(),
+                state
+                    .target
+                    .as_ref()
+                    .is_some_and(program::Target::has_pending)
+                    || state
+                        .vertical_target
+                        .as_ref()
+                        .is_some_and(program::Target::has_pending)
+                    || state
+                        .scope_target
+                        .as_ref()
+                        .is_some_and(program::Target::has_pending),
+            )
         };
         let mut frames = Vec::new();
         let any_output = self.decklink_outputs.iter().any(Option::is_some)
-            || self.ndi_outputs.iter().flatten().any(|(_, sink)| sink.subscribed())
-            || self.omt_outputs.iter().flatten().any(|(_, sink)| sink.subscribed())
+            || self
+                .ndi_outputs
+                .iter()
+                .flatten()
+                .any(|(_, sink)| sink.subscribed())
+            || self
+                .omt_outputs
+                .iter()
+                .flatten()
+                .any(|(_, sink)| sink.subscribed())
             || self.srt_outputs.iter().any(Option::is_some)
             || self.stream_outputs.iter().any(Option::is_some)
             || self.composed_recordings().next().is_some();
         if available && now >= self.next_record_frame && any_output {
             self.advance_record_clock(now);
             let size = self.record_format.0;
-            let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(size[0] as f32, size[1] as f32));
-            let layer = egui::LayerId::new(egui::Order::Background, egui::Id::new("program-offscreen"));
+            let rect = egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(size[0] as f32, size[1] as f32),
+            );
+            let layer =
+                egui::LayerId::new(egui::Order::Background, egui::Id::new("program-offscreen"));
             let mut groups: Vec<(OutputRoute, u32, program::Destinations)> = Vec::new();
             // Replay cameras recorded from their capture threads only need their audio here.
             let mut captured: Vec<(OutputRoute, u32, Arc<media::Recorder>)> = Vec::new();
@@ -897,88 +1476,219 @@ impl App {
                     captured.push((route, audio_source, Arc::clone(&recording.recorder)));
                     continue;
                 }
-                if let Some((_, _, destinations)) = groups.iter_mut().find(|(existing, audio, destinations)| *existing == route && *audio == audio_source && !destinations.key_fill) {
+                if let Some((_, _, destinations)) =
+                    groups.iter_mut().find(|(existing, audio, destinations)| {
+                        *existing == route && *audio == audio_source && !destinations.key_fill
+                    })
+                {
                     destinations.recorders.push(Arc::clone(&recording.recorder));
                 } else {
-                    groups.push((route, audio_source, program::Destinations { recorders: vec![Arc::clone(&recording.recorder)], ..Default::default() }));
+                    groups.push((
+                        route,
+                        audio_source,
+                        program::Destinations {
+                            recorders: vec![Arc::clone(&recording.recorder)],
+                            ..Default::default()
+                        },
+                    ));
                 }
             }
-            for (channel, (config, sink)) in self.decklink_outputs.iter().enumerate().filter_map(|(channel, sink)| sink.as_ref().map(|sink| (channel, sink))) {
+            for (channel, (config, sink)) in self
+                .decklink_outputs
+                .iter()
+                .enumerate()
+                .filter_map(|(channel, sink)| sink.as_ref().map(|sink| (channel, sink)))
+            {
                 let route = self.s.cfg.outputs[channel];
                 if config.key_fill {
-                    groups.push((route, route.source, program::Destinations {
-                        key_fill: true, decklinks: vec![(channel, sink.clone(), Default::default())], ..Default::default()
-                    }));
+                    groups.push((
+                        route,
+                        route.source,
+                        program::Destinations {
+                            key_fill: true,
+                            decklinks: vec![(channel, sink.clone(), Default::default())],
+                            ..Default::default()
+                        },
+                    ));
                     continue;
                 }
-                if let Some((_, _, destinations)) = groups.iter_mut().find(|(existing, audio, destinations)| *existing == route && *audio == route.source && !destinations.key_fill) {
-                    destinations.decklinks.push((channel, sink.clone(), Default::default()));
+                if let Some((_, _, destinations)) =
+                    groups.iter_mut().find(|(existing, audio, destinations)| {
+                        *existing == route && *audio == route.source && !destinations.key_fill
+                    })
+                {
+                    destinations
+                        .decklinks
+                        .push((channel, sink.clone(), Default::default()));
                 } else {
-                    groups.push((route, route.source, program::Destinations { decklinks: vec![(channel, sink.clone(), Default::default())], ..Default::default() }));
+                    groups.push((
+                        route,
+                        route.source,
+                        program::Destinations {
+                            decklinks: vec![(channel, sink.clone(), Default::default())],
+                            ..Default::default()
+                        },
+                    ));
                 }
             }
-            for (channel, (_, sink)) in self.ndi_outputs.iter().enumerate().filter_map(|(channel, sink)| sink.as_ref().map(|sink| (channel, sink))).filter(|(_, (_, sink))| sink.subscribed()) {
+            for (channel, (_, sink)) in self
+                .ndi_outputs
+                .iter()
+                .enumerate()
+                .filter_map(|(channel, sink)| sink.as_ref().map(|sink| (channel, sink)))
+                .filter(|(_, (_, sink))| sink.subscribed())
+            {
                 let route = self.s.cfg.outputs[channel];
-                if let Some((_, _, destinations)) = groups.iter_mut().find(|(existing, audio, destinations)| *existing == route && *audio == route.source && !destinations.key_fill) {
+                if let Some((_, _, destinations)) =
+                    groups.iter_mut().find(|(existing, audio, destinations)| {
+                        *existing == route && *audio == route.source && !destinations.key_fill
+                    })
+                {
                     destinations.ndi.push(sink.clone());
                 } else {
-                    groups.push((route, route.source, program::Destinations { ndi: vec![sink.clone()], ..Default::default() }));
+                    groups.push((
+                        route,
+                        route.source,
+                        program::Destinations {
+                            ndi: vec![sink.clone()],
+                            ..Default::default()
+                        },
+                    ));
                 }
             }
-            for (channel, (_, sink)) in self.omt_outputs.iter().enumerate().filter_map(|(channel, sink)| sink.as_ref().map(|sink| (channel, sink))).filter(|(_, (_, sink))| sink.subscribed()) {
+            for (channel, (_, sink)) in self
+                .omt_outputs
+                .iter()
+                .enumerate()
+                .filter_map(|(channel, sink)| sink.as_ref().map(|sink| (channel, sink)))
+                .filter(|(_, (_, sink))| sink.subscribed())
+            {
                 let route = self.s.cfg.outputs[channel];
-                if let Some((_, _, destinations)) = groups.iter_mut().find(|(existing, audio, destinations)| *existing == route && *audio == route.source && !destinations.key_fill) {
+                if let Some((_, _, destinations)) =
+                    groups.iter_mut().find(|(existing, audio, destinations)| {
+                        *existing == route && *audio == route.source && !destinations.key_fill
+                    })
+                {
                     destinations.omt.push(sink.clone());
                 } else {
-                    groups.push((route, route.source, program::Destinations { omt: vec![sink.clone()], ..Default::default() }));
+                    groups.push((
+                        route,
+                        route.source,
+                        program::Destinations {
+                            omt: vec![sink.clone()],
+                            ..Default::default()
+                        },
+                    ));
                 }
             }
-            for (channel, (_, sink)) in self.srt_outputs.iter().enumerate().filter_map(|(channel, sink)| sink.as_ref().map(|sink| (channel, sink))) {
+            for (channel, (_, sink)) in self
+                .srt_outputs
+                .iter()
+                .enumerate()
+                .filter_map(|(channel, sink)| sink.as_ref().map(|sink| (channel, sink)))
+            {
                 let route = self.s.cfg.outputs[channel];
-                if let Some((_, _, destinations)) = groups.iter_mut().find(|(existing, audio, destinations)| *existing == route && *audio == route.source && !destinations.key_fill) {
+                if let Some((_, _, destinations)) =
+                    groups.iter_mut().find(|(existing, audio, destinations)| {
+                        *existing == route && *audio == route.source && !destinations.key_fill
+                    })
+                {
                     destinations.streams.push(sink.clone());
                 } else {
-                    groups.push((route, route.source, program::Destinations { streams: vec![sink.clone()], ..Default::default() }));
+                    groups.push((
+                        route,
+                        route.source,
+                        program::Destinations {
+                            streams: vec![sink.clone()],
+                            ..Default::default()
+                        },
+                    ));
                 }
             }
             let mut vertical_groups: Vec<([u32; 2], u32, program::Destinations)> = Vec::new();
-            for (index, (_, _, sink)) in self.stream_outputs.iter().enumerate().filter_map(|(index, sink)| sink.as_ref().map(|sink| (index, sink))) {
+            for (index, (_, _, sink)) in self
+                .stream_outputs
+                .iter()
+                .enumerate()
+                .filter_map(|(index, sink)| sink.as_ref().map(|sink| (index, sink)))
+            {
                 let destination = &self.s.cfg.streams[index];
                 let route = stream_route(&self.s, destination);
-                let audio_source = if destination.source_audio { route.source } else { SRC_OUTPUT };
+                let audio_source = if destination.source_audio {
+                    route.source
+                } else {
+                    SRC_OUTPUT
+                };
                 if destination.vertical && destination.custom_vertical {
                     let vsize = destination.target_resolution();
-                    if let Some((_, _, destinations)) = vertical_groups.iter_mut().find(|(s0, audio, _)| *s0 == vsize && *audio == audio_source) {
+                    if let Some((_, _, destinations)) = vertical_groups
+                        .iter_mut()
+                        .find(|(s0, audio, _)| *s0 == vsize && *audio == audio_source)
+                    {
                         destinations.streams.push(sink.clone());
                     } else {
-                        vertical_groups.push((vsize, audio_source, program::Destinations { streams: vec![sink.clone()], ..Default::default() }));
+                        vertical_groups.push((
+                            vsize,
+                            audio_source,
+                            program::Destinations {
+                                streams: vec![sink.clone()],
+                                ..Default::default()
+                            },
+                        ));
                     }
                     continue;
                 }
-                if let Some((_, _, destinations)) = groups.iter_mut().find(|(existing, audio, destinations)| *existing == route && *audio == audio_source && !destinations.key_fill) {
+                if let Some((_, _, destinations)) =
+                    groups.iter_mut().find(|(existing, audio, destinations)| {
+                        *existing == route && *audio == audio_source && !destinations.key_fill
+                    })
+                {
                     destinations.streams.push(sink.clone());
                 } else {
-                    groups.push((route, audio_source, program::Destinations { streams: vec![sink.clone()], ..Default::default() }));
+                    groups.push((
+                        route,
+                        audio_source,
+                        program::Destinations {
+                            streams: vec![sink.clone()],
+                            ..Default::default()
+                        },
+                    ));
                 }
             }
             let captured_at = Instant::now();
             let nominal = (f64::from(audio::RATE) / self.record_format.1).round() as usize;
             // Groups that ended lose their cursor, so a new output starts a new run.
-            self.group_audio.retain(|(key, _)| groups.iter().any(|(route, audio, _)| (*route, *audio) == *key)
-                || captured.iter().any(|(route, audio, _)| (*route, *audio) == *key));
+            self.group_audio.retain(|(key, _)| {
+                groups
+                    .iter()
+                    .any(|(route, audio, _)| (*route, *audio) == *key)
+                    || captured
+                        .iter()
+                        .any(|(route, audio, _)| (*route, *audio) == *key)
+            });
             let mut captured_audio: Vec<((OutputRoute, u32), audio::Packet)> = Vec::new();
             // A camera whose audio matches a composed group takes that group's packet below,
             // so one cursor is read once per frame.
-            let (shared_audio, captured): (Vec<_>, Vec<_>) = captured.into_iter()
-                .partition(|(route, audio, _)| groups.iter().any(|(existing, source, _)| (existing, source) == (route, audio)));
+            let (shared_audio, captured): (Vec<_>, Vec<_>) =
+                captured.into_iter().partition(|(route, audio, _)| {
+                    groups
+                        .iter()
+                        .any(|(existing, source, _)| (existing, source) == (route, audio))
+                });
             for (route, audio_source, recorder) in captured {
                 let key = (route, audio_source);
                 // Cameras with the same audio share one packet, like a composed group.
-                if let Some((_, packet)) = captured_audio.iter().find(|(existing, _)| *existing == key) {
+                if let Some((_, packet)) =
+                    captured_audio.iter().find(|(existing, _)| *existing == key)
+                {
                     recorder.push_audio_only(captured_at, packet.clone());
                     continue;
                 }
-                let cursor = match self.group_audio.iter().position(|(existing, _)| *existing == key) {
+                let cursor = match self
+                    .group_audio
+                    .iter()
+                    .position(|(existing, _)| *existing == key)
+                {
                     Some(index) => &mut self.group_audio[index].1,
                     None => {
                         self.group_audio.push((key, audio::AudioCursor::default()));
@@ -991,37 +1701,62 @@ impl App {
                 captured_audio.push((key, packet));
             }
             for (route, audio_source, mut recorders) in groups {
-                let cursor = match self.group_audio.iter().position(|(key, _)| *key == (route, audio_source)) {
+                let cursor = match self
+                    .group_audio
+                    .iter()
+                    .position(|(key, _)| *key == (route, audio_source))
+                {
                     Some(index) => &mut self.group_audio[index].1,
                     None => {
-                        self.group_audio.push(((route, audio_source), audio::AudioCursor::default()));
+                        self.group_audio
+                            .push(((route, audio_source), audio::AudioCursor::default()));
                         &mut self.group_audio.last_mut().unwrap().1
                     }
                 };
                 let (end, count) = cursor.window(captured_at, nominal);
-                let sharing: Vec<_> = shared_audio.iter().filter(|(existing, source, _)| (*existing, *source) == (route, audio_source))
-                    .map(|(_, _, recorder)| recorder).collect();
-                if !recorders.recorders.is_empty() || !recorders.ndi.is_empty() || !recorders.omt.is_empty()
-                    || !recorders.streams.is_empty() || !sharing.is_empty()
+                let sharing: Vec<_> = shared_audio
+                    .iter()
+                    .filter(|(existing, source, _)| (*existing, *source) == (route, audio_source))
+                    .map(|(_, _, recorder)| recorder)
+                    .collect();
+                if !recorders.recorders.is_empty()
+                    || !recorders.ndi.is_empty()
+                    || !recorders.omt.is_empty()
+                    || !recorders.streams.is_empty()
+                    || !sharing.is_empty()
                 {
                     recorders.audio = self.mix_audio(audio_source, end, count);
                 }
-                for recorder in sharing { recorder.push_audio_only(captured_at, recorders.audio.clone()); }
+                for recorder in sharing {
+                    recorder.push_audio_only(captured_at, recorders.audio.clone());
+                }
                 for (channel, _, packet) in &mut recorders.decklinks {
-                    if recorders.key_fill { continue; }
+                    if recorders.key_fill {
+                        continue;
+                    }
                     let config = self.s.cfg.decklink_outputs[*channel];
                     if config.multichannel_audio {
                         let mut interleaved = vec![0i16; count * 16];
                         for bus in 0..AUDIO_BUS_NAMES.len() {
-                            let stereo = self.mix_external_audio(bus as u8, config.audio_delay_ms, end, count);
-                            for (frame, pair) in interleaved.chunks_exact_mut(16).zip(stereo.iter()) {
+                            let stereo = self.mix_external_audio(
+                                bus as u8,
+                                config.audio_delay_ms,
+                                end,
+                                count,
+                            );
+                            for (frame, pair) in interleaved.chunks_exact_mut(16).zip(stereo.iter())
+                            {
                                 frame[bus * 2..bus * 2 + 2].copy_from_slice(pair);
                             }
                         }
                         *packet = interleaved.into();
                     } else {
-                        *packet = self.mix_external_audio(config.audio_bus, config.audio_delay_ms, end, count)
-                            .iter().flatten().copied().collect();
+                        *packet = self
+                            .mix_external_audio(config.audio_bus, config.audio_delay_ms, end, count)
+                            .iter()
+                            .flatten()
+                            .copied()
+                            .collect();
                     }
                 }
                 let painter = egui::Painter::new(ctx.clone(), layer, rect);
@@ -1031,26 +1766,43 @@ impl App {
                     draw_src(&painter, rect, &self.s, now, route.source, route.overlays);
                 }
                 let shapes = ctx.graphics_mut(|graphics| {
-                    std::mem::take(graphics.entry(layer)).all_entries().cloned().collect()
+                    std::mem::take(graphics.entry(layer))
+                        .all_entries()
+                        .cloned()
+                        .collect()
                 });
                 frames.push((size, ctx.tessellate(shapes, 1.0), captured_at, recorders));
             }
             for (vsize, audio_source, mut recorders) in vertical_groups {
-                let vroute = OutputRoute { source: audio_source, overlays: false };
-                let cursor = match self.group_audio.iter().position(|(key, _)| *key == (vroute, audio_source)) {
+                let vroute = OutputRoute {
+                    source: audio_source,
+                    overlays: false,
+                };
+                let cursor = match self
+                    .group_audio
+                    .iter()
+                    .position(|(key, _)| *key == (vroute, audio_source))
+                {
                     Some(index) => &mut self.group_audio[index].1,
                     None => {
-                        self.group_audio.push(((vroute, audio_source), audio::AudioCursor::default()));
+                        self.group_audio
+                            .push(((vroute, audio_source), audio::AudioCursor::default()));
                         &mut self.group_audio.last_mut().unwrap().1
                     }
                 };
                 let (end, count) = cursor.window(captured_at, nominal);
                 recorders.audio = self.mix_audio(audio_source, end, count);
-                let vrect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(vsize[0] as f32, vsize[1] as f32));
+                let vrect = egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(vsize[0] as f32, vsize[1] as f32),
+                );
                 let painter = egui::Painter::new(ctx.clone(), layer, vrect);
                 draw_vertical_canvas(&painter, vrect, &self.s, now);
                 let shapes = ctx.graphics_mut(|graphics| {
-                    std::mem::take(graphics.entry(layer)).all_entries().cloned().collect()
+                    std::mem::take(graphics.entry(layer))
+                        .all_entries()
+                        .cloned()
+                        .collect()
                 });
                 frames.push((vsize, ctx.tessellate(shapes, 1.0), captured_at, recorders));
             }
@@ -1058,8 +1810,12 @@ impl App {
         if scopes_available && self.scope_key.1 != 0 && now >= self.next_wave {
             self.next_wave = now + 0.1;
             let size = [640, 360];
-            let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(size[0] as f32, size[1] as f32));
-            let layer = egui::LayerId::new(egui::Order::Background, egui::Id::new("scopes-offscreen"));
+            let rect = egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(size[0] as f32, size[1] as f32),
+            );
+            let layer =
+                egui::LayerId::new(egui::Order::Background, egui::Id::new("scopes-offscreen"));
             let painter = egui::Painter::new(ctx.clone(), layer, rect);
             if let Some(input) = self.scope_key.0.and_then(|id| self.s.input(id)) {
                 draw_source(&painter, rect, input, 1.0, now, &self.s.inputs);
@@ -1068,102 +1824,171 @@ impl App {
                 draw_overlay_channels(&painter, rect, &self.s, now, true);
             }
             let shapes = ctx.graphics_mut(|graphics| {
-                std::mem::take(graphics.entry(layer)).all_entries().cloned().collect()
+                std::mem::take(graphics.entry(layer))
+                    .all_entries()
+                    .cloned()
+                    .collect()
             });
-            frames.push((size, ctx.tessellate(shapes, 1.0), Instant::now(), program::Destinations {
-                scope: Some((self.scope_key, Arc::clone(&self.scope_frame))),
-                scope_textures: self.scopes.iter().map(|(&kind, texture)| (kind, texture.clone())).collect(),
-                ..Default::default()
-            }));
+            frames.push((
+                size,
+                ctx.tessellate(shapes, 1.0),
+                Instant::now(),
+                program::Destinations {
+                    scope: Some((self.scope_key, Arc::clone(&self.scope_frame))),
+                    scope_textures: self
+                        .scopes
+                        .iter()
+                        .map(|(&kind, texture)| (kind, texture.clone()))
+                        .collect(),
+                    ..Default::default()
+                },
+            ));
         }
         let program = Arc::clone(&self.program);
         let peak = Arc::clone(&self.performance.render_peak);
         #[cfg(windows)]
         let uploads = std::mem::take(&mut self.pending_gpu);
-        ctx.layer_painter(egui::LayerId::new(egui::Order::Debug, egui::Id::new("program-capture")))
-            .add(egui::PaintCallback {
-                rect: ctx.screen_rect(),
-                callback: Arc::new(eframe::egui_glow::CallbackFn::new(move |_, painter| {
-                    #[cfg(windows)]
-                    if !uploads.is_empty() {
-                        let mut state = program.lock().unwrap();
-                        let bridge = state.input_bridge.get_or_insert_with(|| unsafe { dx_interop::Bridge::new(painter.gl()) });
-                        for upload in &uploads {
-                            let result = bridge.as_mut().map_err(|error| error.clone()).and_then(|bridge| {
-                                let texture = painter.texture(upload.texture.id()).ok_or("OpenGL input texture unavailable")?;
-                                unsafe { bridge.import(painter.gl(), &upload.picture, texture, upload.resize, &upload.effects) }
-                            });
-                            if let Err(error) = result {
-                                eprintln!("D3D11 input fallback: {error}");
-                                use std::sync::atomic::Ordering::{Relaxed, Release};
-                                upload.source.gpu_playback.store(false, Release);
-                                let position = upload.source.pos_ms.load(Relaxed);
-                                let _ = upload.source.seek_ms.compare_exchange(0, position.saturating_add(1), Release, Relaxed);
-                            }
+        ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Debug,
+            egui::Id::new("program-capture"),
+        ))
+        .add(egui::PaintCallback {
+            rect: ctx.screen_rect(),
+            callback: Arc::new(eframe::egui_glow::CallbackFn::new(move |_, painter| {
+                #[cfg(windows)]
+                if !uploads.is_empty() {
+                    let mut state = program.lock().unwrap();
+                    let bridge = state
+                        .input_bridge
+                        .get_or_insert_with(|| unsafe { dx_interop::Bridge::new(painter.gl()) });
+                    for upload in &uploads {
+                        let result =
+                            bridge
+                                .as_mut()
+                                .map_err(|error| error.clone())
+                                .and_then(|bridge| {
+                                    let texture = painter
+                                        .texture(upload.texture.id())
+                                        .ok_or("OpenGL input texture unavailable")?;
+                                    unsafe {
+                                        bridge.import(
+                                            painter.gl(),
+                                            &upload.picture,
+                                            texture,
+                                            upload.resize,
+                                            &upload.effects,
+                                        )
+                                    }
+                                });
+                        if let Err(error) = result {
+                            eprintln!("D3D11 input fallback: {error}");
+                            use std::sync::atomic::Ordering::{Relaxed, Release};
+                            upload.source.gpu_playback.store(false, Release);
+                            let position = upload.source.pos_ms.load(Relaxed);
+                            let _ = upload.source.seek_ms.compare_exchange(
+                                0,
+                                position.saturating_add(1),
+                                Release,
+                                Relaxed,
+                            );
                         }
                     }
-                    if pending || !frames.is_empty() {
-                        let mut state = program.lock().unwrap();
-                        let result = unsafe {
-                            (|| {
-                                if let Some(target) = state.target.as_mut() {
-                                    target.collect(painter.gl())?;
+                }
+                if pending || !frames.is_empty() {
+                    let mut state = program.lock().unwrap();
+                    let result = unsafe {
+                        (|| {
+                            if let Some(target) = state.target.as_mut() {
+                                target.collect(painter.gl())?;
+                            }
+                            if let Some(target) = state.vertical_target.as_mut() {
+                                target.collect(painter.gl())?;
+                            }
+                            if let Some(target) = state.scope_target.as_mut() {
+                                if let Err(error) = target.collect(painter.gl()) {
+                                    state.scope_error = Some(error);
                                 }
-                                if let Some(target) = state.vertical_target.as_mut() {
-                                    target.collect(painter.gl())?;
-                                }
-                                if let Some(target) = state.scope_target.as_mut() {
-                                    if let Err(error) = target.collect(painter.gl()) {
+                            }
+                            for (size, meshes, captured_at, destinations) in &frames {
+                                if destinations.scope.is_some() {
+                                    let capture = (|| {
+                                        if state.scope_target.is_none() {
+                                            state.scope_target =
+                                                Some(program::Target::new(painter.gl())?);
+                                        }
+                                        state.scope_target.as_mut().unwrap().capture(
+                                            painter,
+                                            *size,
+                                            meshes,
+                                            *captured_at,
+                                            destinations,
+                                        )
+                                    })();
+                                    if let Err(error) = capture {
                                         state.scope_error = Some(error);
                                     }
+                                    continue;
                                 }
-                                for (size, meshes, captured_at, destinations) in &frames {
-                                    if destinations.scope.is_some() {
-                                        let capture = (|| {
-                                            if state.scope_target.is_none() {
-                                                state.scope_target = Some(program::Target::new(painter.gl())?);
-                                            }
-                                            state.scope_target.as_mut().unwrap().capture(painter, *size, meshes, *captured_at, destinations)
-                                        })();
-                                        if let Err(error) = capture { state.scope_error = Some(error); }
-                                        continue;
+                                if size[1] > size[0] {
+                                    if state.vertical_target.is_none() {
+                                        state.vertical_target =
+                                            Some(program::Target::new(painter.gl())?);
                                     }
-                                    if size[1] > size[0] {
-                                        if state.vertical_target.is_none() {
-                                            state.vertical_target = Some(program::Target::new(painter.gl())?);
-                                        }
-                                        state.vertical_target.as_mut().unwrap().capture(painter, *size, meshes, *captured_at, destinations)?;
-                                        continue;
-                                    }
-                                    if state.target.is_none() {
-                                        state.target = Some(program::Target::new(painter.gl())?);
-                                    }
-                                    state.target.as_mut().unwrap().capture(painter, *size, meshes, *captured_at, destinations)?;
+                                    state.vertical_target.as_mut().unwrap().capture(
+                                        painter,
+                                        *size,
+                                        meshes,
+                                        *captured_at,
+                                        destinations,
+                                    )?;
+                                    continue;
                                 }
-                                Ok::<(), String>(())
-                            })()
-                        };
-                        if let Err(error) = result {
-                            state.error = Some(error);
-                            for (_, _, _, destinations) in &frames {
-                                for recorder in &destinations.recorders { recorder.note_dropped_frames(1); }
+                                if state.target.is_none() {
+                                    state.target = Some(program::Target::new(painter.gl())?);
+                                }
+                                state.target.as_mut().unwrap().capture(
+                                    painter,
+                                    *size,
+                                    meshes,
+                                    *captured_at,
+                                    destinations,
+                                )?;
+                            }
+                            Ok::<(), String>(())
+                        })()
+                    };
+                    if let Err(error) = result {
+                        state.error = Some(error);
+                        for (_, _, _, destinations) in &frames {
+                            for recorder in &destinations.recorders {
+                                recorder.note_dropped_frames(1);
                             }
                         }
-                    } else if let Ok(mut state) = program.try_lock() {
-                        let idle = std::time::Duration::from_secs(3);
-                        if let Some(target) = state.target.as_mut() { target.trim_idle_buffers(idle); }
-                        if let Some(target) = state.vertical_target.as_mut() { target.trim_idle_buffers(idle); }
                     }
-                    peak.fetch_max(started.elapsed().as_micros() as u64, std::sync::atomic::Ordering::Relaxed);
-                })),
-            });
+                } else if let Ok(mut state) = program.try_lock() {
+                    let idle = std::time::Duration::from_secs(3);
+                    if let Some(target) = state.target.as_mut() {
+                        target.trim_idle_buffers(idle);
+                    }
+                    if let Some(target) = state.vertical_target.as_mut() {
+                        target.trim_idle_buffers(idle);
+                    }
+                }
+                peak.fetch_max(
+                    started.elapsed().as_micros() as u64,
+                    std::sync::atomic::Ordering::Relaxed,
+                );
+            })),
+        });
     }
 
     /// Window pictures for screenshots, scopes, snapshots and recording fallback.
     pub(crate) fn handle_screenshots(&mut self, ctx: &egui::Context, now: f64) {
-        let slides_loading = self.screenshot.is_some() && now < 15.0 && self.s.inputs.iter().any(|input| {
-            matches!(input.kind, Kind::Presentation { .. }) && input.tex.is_none()
-        });
+        let slides_loading = self.screenshot.is_some()
+            && now < 15.0
+            && self.s.inputs.iter().any(|input| {
+                matches!(input.kind, Kind::Presentation { .. }) && input.tex.is_none()
+            });
         let check_due = self.screenshot.is_some() && self.frame >= 120 && !slides_loading;
         let mut got = None;
         ctx.input(|i| {
@@ -1177,12 +2002,18 @@ impl App {
             self.shot_pending = false;
             let shot_at = self.shot_recording.take();
             self.composed_recordings()
-                .filter(|r| shot_at.is_some_and(|at| r.started <= at) && self.can_capture_from_window(r))
-                .map(|r| Arc::clone(&r.recorder)).collect()
+                .filter(|r| {
+                    shot_at.is_some_and(|at| r.started <= at) && self.can_capture_from_window(r)
+                })
+                .map(|r| Arc::clone(&r.recorder))
+                .collect()
         } else {
             Vec::new()
         };
-        let record_due = self.composed_recordings().any(|r| self.can_capture_from_window(r)) && now >= self.next_record_frame
+        let record_due = self
+            .composed_recordings()
+            .any(|r| self.can_capture_from_window(r))
+            && now >= self.next_record_frame
             && self.program.lock().unwrap().error.is_some();
         let want = record_due || (got.is_none() && (check_due || self.s.snapshot_req));
         if want && !self.shot_pending {
@@ -1219,7 +2050,10 @@ impl App {
                 // name "<prefix>dd MMMM yyyy HH-mm-ss"; the chosen filter is remembered.
                 self.s.snapshot_req = false;
                 self.snap_pending = Some((px.clone(), w, h));
-                self.snap_rx = Some(media::save_picture_dialog(media::snapshot_name("LiveMix Capture "), self.photo_filter));
+                self.snap_rx = Some(media::save_picture_dialog(
+                    media::snapshot_name("LiveMix Capture "),
+                    self.photo_filter,
+                ));
             }
             if !recorders.is_empty() && w > 0 && h > 0 {
                 let at = Instant::now();
@@ -1235,16 +2069,26 @@ impl App {
                 if let Some(target) = &self.program.lock().unwrap().scope_target {
                     eprintln!("Scopes: {}", target.scope_backend());
                 }
-                if let Some(input) = self.s.preview.and_then(|id| self.s.input(id)).filter(|input| !input.decoder.is_empty()) {
+                if let Some(input) = self
+                    .s
+                    .preview
+                    .and_then(|id| self.s.input(id))
+                    .filter(|input| !input.decoder.is_empty())
+                {
                     eprintln!("Preview decoder: {}", input.decoder);
                 }
-                let (px, w, h) = crop(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(iw as f32 / ppp, ih as f32 / ppp)));
+                let (px, w, h) = crop(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(iw as f32 / ppp, ih as f32 / ppp),
+                ));
                 if let Some(dir) = std::path::Path::new(&path).parent() {
                     if !dir.as_os_str().is_empty() {
                         let _ = std::fs::create_dir_all(dir);
                     }
                 }
-                if let Err(e) = image::save_buffer(&path, &px, w as u32, h as u32, image::ColorType::Rgba8) {
+                if let Err(e) =
+                    image::save_buffer(&path, &px, w as u32, h as u32, image::ColorType::Rgba8)
+                {
                     eprintln!("could not save screenshot: {e}");
                 }
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -1282,7 +2126,9 @@ impl App {
                 }
                 if let Some(p) = res {
                     match (self.browse_kind, self.s.browse_for) {
-                        (media::PickKind::PresetOpen, _) => self.s.load_preset_from(std::path::Path::new(&p)),
+                        (media::PickKind::PresetOpen, _) => {
+                            self.s.load_preset_from(std::path::Path::new(&p))
+                        }
                         (media::PickKind::PresetSave, _) => {
                             if self.s.save_preset_to(std::path::Path::new(&p)) && waiting {
                                 self.s.new_step = NewStep::Format;
@@ -1294,31 +2140,39 @@ impl App {
                                 let field = egui::Id::new(("lut-path", id));
                                 ctx.data_mut(|data| {
                                     data.insert_temp(field, p);
-                                    data.insert_temp(field.with("error"), result.err().unwrap_or_default());
+                                    data.insert_temp(
+                                        field.with("error"),
+                                        result.err().unwrap_or_default(),
+                                    );
                                 });
                             }
                         }
-                        (media::PickKind::Script(target), _) => match model::read_script(std::path::Path::new(&p)) {
-                            Ok(text) => match target {
-                                None => self.s.add_dialog.script = text,
-                                Some(id) => {
-                                    if let Some(input) = self.s.input_mut(id) {
-                                        if let Kind::Teleprompter(cfg) = &mut input.kind {
-                                            cfg.text = text;
-                                            input.pos = 0.0;
+                        (media::PickKind::Script(target), _) => {
+                            match model::read_script(std::path::Path::new(&p)) {
+                                Ok(text) => match target {
+                                    None => self.s.add_dialog.script = text,
+                                    Some(id) => {
+                                        if let Some(input) = self.s.input_mut(id) {
+                                            if let Kind::Teleprompter(cfg) = &mut input.kind {
+                                                cfg.text = text;
+                                                input.pos = 0.0;
+                                            }
                                         }
                                     }
-                                }
-                            },
-                            Err(error) => self.s.notice(&error),
-                        },
+                                },
+                                Err(error) => self.s.notice(&error),
+                            }
+                        }
                         (media::PickKind::SettingsOpen, _) => {
                             let result = self.s.import_settings_from(std::path::Path::new(&p));
                             self.s.notice(&result.unwrap_or_else(|error| error));
                         }
                         (media::PickKind::SettingsSave, _) => {
                             let result = self.s.export_settings_to(std::path::Path::new(&p));
-                            self.s.notice(&result.map_or_else(|error| error, |_| "Settings exported without stream credentials".into()));
+                            self.s.notice(&result.map_or_else(
+                                |error| error,
+                                |_| "Settings exported without stream credentials".into(),
+                            ));
                         }
                         // Recording Setup "Browse" / MultiCorder "Change Recording Folder".
                         (media::PickKind::Folder, 1) => self.s.cfg.rec_folder = p,
@@ -1330,7 +2184,9 @@ impl App {
                         (kind, _) => {
                             let d = &mut self.s.add_dialog;
                             match kind {
-                                media::PickKind::VideoMany => d.list.extend(p.lines().map(String::from)),
+                                media::PickKind::VideoMany => {
+                                    d.list.extend(p.lines().map(String::from))
+                                }
                                 media::PickKind::Folder => d.folder = p,
                                 _ => d.path = p,
                             }
@@ -1358,7 +2214,11 @@ impl App {
                 let results = std::thread::scope(|scope| {
                     let ndi = scope.spawn(ndi::discover);
                     let omt = omt::discover();
-                    [ndi.join().unwrap_or_else(|_| Err("NDI discovery failed".into())), omt]
+                    [
+                        ndi.join()
+                            .unwrap_or_else(|_| Err("NDI discovery failed".into())),
+                        omt,
+                    ]
                 });
                 let _ = tx.send(results);
             });
@@ -1381,16 +2241,34 @@ impl App {
                 Err(error) => d.omt_status = error,
             }
         }
-        update_network_thumbnails(ctx, d, self.s.cfg.network_thumbnails && self.network_scan.is_none(),
-            &mut self.network_thumbnail, &mut self.thumbnail_attempts);
+        update_network_thumbnails(
+            ctx,
+            d,
+            self.s.cfg.network_thumbnails && self.network_scan.is_none(),
+            &mut self.network_thumbnail,
+            &mut self.thumbnail_attempts,
+        );
         if self.s.refresh_devices || (d.open && d.kind.uses_device() && !d.devices_loaded) {
             self.s.refresh_devices = false;
             let decklinks = decklink::refresh_devices();
-            self.s.add_dialog.devices = decklinks.into_iter().filter(|device| device.capture)
-                .map(|device| DeviceChoice { name: device.name, link: format!("decklink:{}", device.index), blackmagic: true })
-                .chain(media::list_devices()
-                .into_iter().chain(audio::devices())
-                .map(|x| DeviceChoice { name: x.name, link: x.link, blackmagic: x.blackmagic }))
+            self.s.add_dialog.devices = decklinks
+                .into_iter()
+                .filter(|device| device.capture)
+                .map(|device| DeviceChoice {
+                    name: device.name,
+                    link: format!("decklink:{}", device.index),
+                    blackmagic: true,
+                })
+                .chain(
+                    media::list_devices()
+                        .into_iter()
+                        .chain(audio::devices())
+                        .map(|x| DeviceChoice {
+                            name: x.name,
+                            link: x.link,
+                            blackmagic: x.blackmagic,
+                        }),
+                )
                 .collect();
             self.s.add_dialog.devices_loaded = true;
             self.s.add_dialog.device = 0;

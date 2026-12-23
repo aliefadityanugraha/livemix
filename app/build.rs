@@ -37,25 +37,55 @@ fn embed_icon(target_env: &str) {
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     let source = out.join("livemix.rc");
     let icon = manifest.join("assets/livemix.ico");
-    fs::write(&source, format!("1 ICON \"{}\"\n", icon.display().to_string().replace('\\', "/")))
-        .expect("write LiveMix icon resource");
+    fs::write(
+        &source,
+        format!(
+            "1 ICON \"{}\"\n",
+            icon.display().to_string().replace('\\', "/")
+        ),
+    )
+    .expect("write LiveMix icon resource");
     let gnu = target_env == "gnu";
-    let object = out.join(if gnu { "livemix-icon.o" } else { "livemix-icon.res" });
+    let object = out.join(if gnu {
+        "livemix-icon.o"
+    } else {
+        "livemix-icon.res"
+    });
     let compiler = env::var_os("RC").map(PathBuf::from).unwrap_or_else(|| {
-        if gnu { return PathBuf::from("windres.exe"); }
+        if gnu {
+            return PathBuf::from("windres.exe");
+        }
         let sdk = env::var_os("ProgramFiles(x86)").map(PathBuf::from);
         sdk.and_then(|root| {
-            let arch = if env::var("HOST").unwrap_or_default().starts_with("aarch64") { "arm64" } else { "x64" };
-            fs::read_dir(root.join("Windows Kits/10/bin")).ok()?.flatten()
+            let arch = if env::var("HOST").unwrap_or_default().starts_with("aarch64") {
+                "arm64"
+            } else {
+                "x64"
+            };
+            fs::read_dir(root.join("Windows Kits/10/bin"))
+                .ok()?
+                .flatten()
                 .map(|entry| entry.path().join(arch).join("rc.exe"))
-                .filter(|path| path.is_file()).max()
-        }).unwrap_or_else(|| PathBuf::from("rc.exe"))
+                .filter(|path| path.is_file())
+                .max()
+        })
+        .unwrap_or_else(|| PathBuf::from("rc.exe"))
     });
     let mut command = Command::new(compiler);
     let status = if gnu {
-        command.arg("-i").arg(source).arg("-o").arg(&object).status()
+        command
+            .arg("-i")
+            .arg(source)
+            .arg("-o")
+            .arg(&object)
+            .status()
     } else {
-        command.arg("/nologo").arg("/fo").arg(&object).arg(source).status()
+        command
+            .arg("/nologo")
+            .arg("/fo")
+            .arg(&object)
+            .arg(source)
+            .status()
     };
     if status.is_ok_and(|status| status.success()) {
         println!("cargo:rustc-link-arg-bins={}", object.display());
