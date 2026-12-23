@@ -228,6 +228,45 @@ pub(crate) fn setup_windows(ctx: &egui::Context, s: &mut Switcher) {
                 let active = &mut s.stream_active[index];
                 let destination = &mut s.cfg.streams[index];
                 let mut open_vertical_editor = false;
+                if !stream::ffmpeg_available() {
+                    let install_cmd = if cfg!(windows) {
+                        "winget install Gyan.FFmpeg"
+                    } else {
+                        "brew install ffmpeg"
+                    };
+                    egui::Frame::new()
+                        .fill(Color32::from_rgba_unmultiplied(0xf5, 0x9e, 0x0b, 28))
+                        .stroke(Stroke::new(1.0_f32, Color32::from_rgb(0xf5, 0x9e, 0x0b)))
+                        .corner_radius(egui::CornerRadius::same(4))
+                        .inner_margin(egui::Margin::same(8))
+                        .show(ui, |ui| {
+                            ui.label(
+                                RichText::new(
+                                    "FFmpeg not found — required for RTMP / SRT streaming.",
+                                )
+                                .strong()
+                                .color(Color32::from_rgb(0xf5, 0x9e, 0x0b)),
+                            );
+                            ui.horizontal(|ui| {
+                                ui.code(install_cmd);
+                                if ui
+                                    .small_button(tr(ui, "Copy"))
+                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                    .clicked()
+                                {
+                                    ctx.copy_text(install_cmd.to_owned());
+                                }
+                                if ui
+                                    .small_button(tr(ui, "Re-check"))
+                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                    .clicked()
+                                {
+                                    ctx.request_repaint();
+                                }
+                            });
+                        });
+                    ui.add_space(4.0);
+                }
                 ui.horizontal(|ui| {
                     ui.add_enabled_ui(!*active, |ui| {
                         changed |= setting_toggle(
@@ -461,6 +500,55 @@ pub(crate) fn setup_windows(ctx: &egui::Context, s: &mut Switcher) {
                 });
                 if open_vertical_editor {
                     s.vertical_editor_open = true;
+                }
+                if *active {
+                    let q = usize::from(destination.quality).min(stream::QUALITIES.len() - 1);
+                    let cur_mbps = destination.bitrate.unwrap_or(stream::QUALITIES[q].2);
+                    let draft_id = ui.make_persistent_id(("stream-live-bitrate", index));
+                    let mut draft = ui
+                        .data(|d| d.get_temp::<Option<u32>>(draft_id))
+                        .unwrap_or(destination.bitrate);
+                    let mut draft_mbps = draft.unwrap_or(stream::QUALITIES[q].2);
+                    let pending = draft != destination.bitrate;
+                    ui.horizontal(|ui| {
+                        ui.label(tr(ui, "Live bitrate"));
+                        if ui
+                            .add(
+                                egui::DragValue::new(&mut draft_mbps)
+                                    .range(1..=100)
+                                    .suffix(" Mbps"),
+                            )
+                            .changed()
+                        {
+                            draft = Some(draft_mbps);
+                        }
+                        if ui.small_button(tr(ui, "Preset")).clicked() {
+                            draft = None;
+                        }
+                        if ui
+                            .add_enabled(pending, egui::Button::new(tr(ui, "Apply & Restart")))
+                            .on_hover_text(
+                                "Restarts the FFmpeg encoder (~1 s reconnect) with the new bitrate",
+                            )
+                            .clicked()
+                        {
+                            destination.bitrate = draft;
+                            changed = true;
+                            ui.data_mut(|d| d.remove::<Option<u32>>(draft_id));
+                        } else {
+                            ui.data_mut(|d| d.insert_temp(draft_id, draft));
+                        }
+                        if !pending {
+                            ui.label(
+                                RichText::new(format!("(Active: {cur_mbps} Mbps)"))
+                                    .size(11.0)
+                                    .color(TEXT_DIM),
+                            );
+                        }
+                    });
+                } else {
+                    let draft_id = ui.make_persistent_id(("stream-live-bitrate", index));
+                    ui.data_mut(|d| d.remove::<Option<u32>>(draft_id));
                 }
                 ui.label(
                     RichText::new("FFmpeg · RTMP/RTMPS · stereo AAC")

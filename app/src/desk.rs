@@ -149,6 +149,229 @@ pub(crate) fn status_bar(
                         ui.label(RichText::new(tag).strong().size(11.0).color(Color32::WHITE).background_color(ACTIVE_RED));
                     }
                 }
+                if let Some(health) = s.stream_health {
+                    sep(ui);
+                    let sig = health.signal();
+                    let (bars, sig_label, sig_color) = match sig {
+                        stream::SignalQuality::Good => {
+                            (3_u8, "Good", Color32::from_rgb(0x10, 0xb9, 0x81))
+                        }
+                        stream::SignalQuality::Weak => {
+                            (2_u8, "Weak", Color32::from_rgb(0xf5, 0x9e, 0x0b))
+                        }
+                        stream::SignalQuality::Poor => {
+                            (1_u8, "Poor", Color32::from_rgb(0xef, 0x44, 0x44))
+                        }
+                        stream::SignalQuality::Connecting => (0_u8, "Connecting…", TEXT_DIM),
+                    };
+                    let (bar_rect, bar_resp) =
+                        ui.allocate_exact_size(Vec2::new(14.0, 12.0), Sense::hover());
+                    let bp = ui.painter();
+                    for i in 0..3_u8 {
+                        let bh = 4.0 + i as f32 * 3.5;
+                        let x = bar_rect.left() + i as f32 * 5.0;
+                        let r = egui::Rect::from_min_max(
+                            egui::pos2(x, bar_rect.bottom() - bh),
+                            egui::pos2(x + 3.0, bar_rect.bottom()),
+                        );
+                        let fill = if i < bars { sig_color } else { BTN_DARK };
+                        bp.rect_filled(r, 1.0, fill);
+                    }
+                    let stability = match sig {
+                        stream::SignalQuality::Connecting => "",
+                        _ if health.stable => "Stable",
+                        _ => "Unstable",
+                    };
+                    let stab_color = if health.stable {
+                        Color32::from_rgb(0x10, 0xb9, 0x81)
+                    } else {
+                        sig_color
+                    };
+                    let tip = format!(
+                        "Stream Network Monitor (click for 60s graph)\nSignal: {sig_label}\nBitrate: {} / {:.1} Mbps target\nSpeed: {}\nDropped: {} ({} recent)",
+                        health.format_bitrate(),
+                        health.target_kbps as f32 / 1000.0,
+                        health.speed.map_or_else(|| "–".into(), |v| format!("{v:.2}x")),
+                        health.dropped,
+                        health.recent_drops,
+                    );
+                    let r1 = ui.add(
+                        egui::Label::new(
+                            RichText::new(sig_label).strong().size(12.0).color(sig_color),
+                        )
+                        .sense(Sense::click()),
+                    );
+                    let r2 = ui.add(
+                        egui::Label::new(
+                            RichText::new(health.format_bitrate())
+                                .strong()
+                                .size(12.0)
+                                .color(TEXT),
+                        )
+                        .sense(Sense::click()),
+                    );
+                    let r3 = if !stability.is_empty() {
+                        Some(
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(stability).size(11.0).color(stab_color),
+                                )
+                                .sense(Sense::click()),
+                            ),
+                        )
+                    } else {
+                        None
+                    };
+                    let clicked = bar_resp.clicked()
+                        || r1.clicked()
+                        || r2.clicked()
+                        || r3.as_ref().is_some_and(|r| r.clicked());
+                    let pop_id = egui::Id::new("network-monitor-popup");
+                    if clicked {
+                        ui.memory_mut(|m| m.toggle_popup(pop_id));
+                    }
+                    let anchor_resp = bar_resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(&tip);
+                    r1.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(&tip);
+                    r2.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(&tip);
+                    if let Some(r3) = r3 {
+                        r3.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(&tip);
+                    }
+                    if ui.memory(|m| m.is_popup_open(pop_id)) {
+                        let popup_pos = egui::pos2(
+                            (anchor_resp.rect.left() - 8.0).max(8.0),
+                            anchor_resp.rect.top() - 8.0,
+                        );
+                        egui::Area::new(pop_id)
+                            .order(egui::Order::Foreground)
+                            .pivot(egui::Align2::LEFT_BOTTOM)
+                            .fixed_pos(popup_pos)
+                            .show(ctx, |ui| {
+                                egui::Frame::popup(ui.style())
+                                    .inner_margin(egui::Margin::same(10))
+                                    .show(ui, |ui| {
+                                        ui.set_width(268.0);
+                                        ui.horizontal(|ui| {
+                                            ui.label(RichText::new("Network Monitor (60s)").strong().size(13.0));
+                                            ui.with_layout(
+                                                egui::Layout::right_to_left(egui::Align::Center),
+                                                |ui| {
+                                                    if ui.small_button("×").on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                                                        ui.memory_mut(|m| m.close_popup());
+                                                    }
+                                                    ui.label(RichText::new(sig_label).strong().size(12.0).color(sig_color));
+                                                },
+                                            );
+                                        });
+                                        ui.add_space(4.0);
+                                        let chart_size = Vec2::new(260.0, 62.0);
+                                        let (chart_rect, _) =
+                                            ui.allocate_exact_size(chart_size, Sense::hover());
+                                        let cp = ui.painter();
+                                        cp.rect_filled(chart_rect, 4.0, Color32::from_rgb(0x10, 0x15, 0x1d));
+                                        cp.rect_stroke(
+                                            chart_rect,
+                                            4.0,
+                                            Stroke::new(1.0_f32, EDGE),
+                                            egui::StrokeKind::Inside,
+                                        );
+                                        let max_kbps = s
+                                            .stream_history
+                                            .iter()
+                                            .map(|(b, t, _)| (*b).max(*t))
+                                            .max()
+                                            .unwrap_or(health.target_kbps)
+                                            .max(1000) as f32
+                                            * 1.2;
+                                        // Target bitrate dashed line.
+                                        let ty = chart_rect.bottom()
+                                            - (health.target_kbps as f32 / max_kbps).clamp(0.0, 1.0)
+                                                * (chart_rect.height() - 6.0)
+                                            - 3.0;
+                                        let mut dx = chart_rect.left() + 2.0;
+                                        while dx < chart_rect.right() - 2.0 {
+                                            let ex = (dx + 5.0).min(chart_rect.right() - 2.0);
+                                            cp.line_segment(
+                                                [egui::pos2(dx, ty), egui::pos2(ex, ty)],
+                                                Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(0x94, 0xa3, 0xb8, 110)),
+                                            );
+                                            dx += 9.0;
+                                        }
+                                        // Drop spike bars & bitrate polyline.
+                                        let n = s.stream_history.len();
+                                        if n >= 1 {
+                                            let mut pts = Vec::with_capacity(n);
+                                            let step_x = chart_rect.width() / 59.0;
+                                            let start_x = chart_rect.right() - (n.saturating_sub(1) as f32 * step_x);
+                                            for (i, (bps, _, drops)) in s.stream_history.iter().enumerate() {
+                                                let x = start_x + i as f32 * step_x;
+                                                let y = chart_rect.bottom()
+                                                    - (*bps as f32 / max_kbps).clamp(0.0, 1.0)
+                                                        * (chart_rect.height() - 6.0)
+                                                    - 3.0;
+                                                pts.push(egui::pos2(x, y));
+                                                if *drops > 0 {
+                                                    let h = ((*drops as f32).min(15.0) / 15.0) * 18.0 + 3.0;
+                                                    cp.line_segment(
+                                                        [egui::pos2(x, chart_rect.bottom()), egui::pos2(x, chart_rect.bottom() - h)],
+                                                        Stroke::new(2.0_f32, Color32::from_rgba_unmultiplied(0xef, 0x44, 0x44, 190)),
+                                                    );
+                                                }
+                                            }
+                                            if pts.len() >= 2 {
+                                                cp.add(egui::Shape::line(pts, Stroke::new(1.8_f32, sig_color)));
+                                            }
+                                        }
+                                        ui.add_space(6.0);
+                                        egui::Grid::new("netmon-grid")
+                                            .num_columns(2)
+                                            .spacing([14.0, 3.0])
+                                            .show(ui, |ui| {
+                                                ui.label(RichText::new("Bitrate").size(11.0).color(TEXT_DIM));
+                                                ui.label(
+                                                    RichText::new(format!(
+                                                        "{} / {:.1} Mbps",
+                                                        health.format_bitrate(),
+                                                        health.target_kbps as f32 / 1000.0
+                                                    ))
+                                                    .size(11.0)
+                                                    .strong(),
+                                                );
+                                                ui.end_row();
+                                                ui.label(RichText::new("Speed").size(11.0).color(TEXT_DIM));
+                                                ui.label(
+                                                    RichText::new(
+                                                        health.speed.map_or_else(|| "–".into(), |v| format!("{v:.2}x")),
+                                                    )
+                                                    .size(11.0),
+                                                );
+                                                ui.end_row();
+                                                ui.label(RichText::new("Dropped").size(11.0).color(TEXT_DIM));
+                                                ui.label(
+                                                    RichText::new(format!(
+                                                        "{} total ({} recent)",
+                                                        health.dropped, health.recent_drops
+                                                    ))
+                                                    .size(11.0),
+                                                );
+                                                ui.end_row();
+                                            });
+                                        if matches!(
+                                            sig,
+                                            stream::SignalQuality::Weak | stream::SignalQuality::Poor
+                                        ) {
+                                            ui.add_space(4.0);
+                                            ui.label(
+                                                RichText::new(
+                                                    "Tip: lower bitrate in Stream Settings → Live bitrate → Apply & Restart.",
+                                                )
+                                                .small()
+                                                .color(Color32::from_rgb(0xf5, 0x9e, 0x0b)),
+                                            );
+                                        }
+                                    });
+                            });
+                    }
+                }
                 if !s.notice.is_empty() {
                     let is_alert = s.has_alert();
                     let col = if is_alert {

@@ -1028,6 +1028,7 @@ pub struct Stinger {
     pub input: u32,
     pub cut: f32,
     pub media: bool,
+    pub restore_audio_off: bool,
     switched: bool,
 }
 
@@ -1582,6 +1583,10 @@ pub struct Switcher {
     pub stream_active: [bool; crate::stream::COUNT],
     pub stream_status: [String; crate::stream::COUNT],
     pub stream_logs: [String; crate::stream::COUNT],
+    pub stream_health: Option<crate::stream::StreamHealth>,
+    /// Last 60 seconds of `(measured_kbps, target_kbps, recent_drops)` for the footer graph.
+    pub stream_history: std::collections::VecDeque<(u32, u32, u64)>,
+    pub stream_history_at: Option<std::time::Instant>,
     pub mc_setup: bool,
     pub playlist_setup: bool,
     /// Inputs left out of the MultiCorder / the PlayList (ticked off in their setup windows).
@@ -3201,6 +3206,9 @@ impl Switcher {
             stream_active: Default::default(),
             stream_status: Default::default(),
             stream_logs: Default::default(),
+            stream_health: None,
+            stream_history: std::collections::VecDeque::with_capacity(60),
+            stream_history_at: None,
             mc_setup: false,
             playlist_setup: false,
             mc_off: Default::default(),
@@ -3634,6 +3642,7 @@ impl Switcher {
                     input: source,
                     cut: enter * step,
                     media: false,
+                    restore_audio_off: false,
                     switched: false,
                 }),
             });
@@ -3650,10 +3659,15 @@ impl Switcher {
             };
             let step = step_for(total_ms);
             let cut = FULL * (cut_ms as f32 / total_ms as f32);
+            let mut restore_audio_off = false;
             if let Some(inp) = self.input_mut(source) {
                 inp.pos = 0.0;
                 inp.seek_ms = Some(0);
                 inp.playing = true;
+                if !inp.audio_on {
+                    inp.audio_on = true;
+                    restore_audio_off = true;
+                }
             }
             self.trans = Some(Trans {
                 from: self.output,
@@ -3667,6 +3681,7 @@ impl Switcher {
                     input: source,
                     cut,
                     media: true,
+                    restore_audio_off,
                     switched: false,
                 }),
             });
@@ -4466,7 +4481,11 @@ impl Switcher {
                         stinger_cut = Some(tr.to);
                     }
                     if tr.progress + 0.001 >= FULL {
-                        stinger_done = Some(stinger.media.then_some(stinger.input));
+                        stinger_done = Some(
+                            stinger
+                                .media
+                                .then_some((stinger.input, stinger.restore_audio_off)),
+                        );
                     }
                 } else if tr.progress >= FULL {
                     done = Some((tr.to, tr.direct));
@@ -4480,9 +4499,12 @@ impl Switcher {
             self.trans = current;
         }
         if let Some(media_input) = stinger_done {
-            if let Some(id) = media_input {
+            if let Some((id, restore_audio_off)) = media_input {
                 if let Some(inp) = self.input_mut(id) {
                     inp.playing = false;
+                    if restore_audio_off {
+                        inp.audio_on = false;
+                    }
                 }
             }
             self.trans = None;

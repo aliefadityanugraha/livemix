@@ -108,6 +108,84 @@ pub const HARDWARE_ENCODER_LABEL: &str = if cfg!(target_os = "macos") {
     "Use NVIDIA NVENC, AMD AMF or Intel Quick Sync when available"
 };
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SignalQuality {
+    Connecting,
+    Good,
+    Weak,
+    Poor,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct StreamHealth {
+    pub bitrate_kbps: Option<u32>,
+    pub target_kbps: u32,
+    pub speed: Option<f32>,
+    pub dropped: u64,
+    pub recent_drops: u64,
+    pub stable: bool,
+}
+
+impl StreamHealth {
+    pub fn signal(&self) -> SignalQuality {
+        if self.bitrate_kbps.is_none() && self.speed.is_none() {
+            return SignalQuality::Connecting;
+        }
+        let ratio = match (self.bitrate_kbps, self.target_kbps) {
+            (Some(actual), target) if target > 0 => Some(actual as f32 / target as f32),
+            _ => None,
+        };
+        if self.speed.is_some_and(|s| s < 0.85)
+            || self.recent_drops >= 10
+            || ratio.is_some_and(|r| r < 0.60)
+        {
+            SignalQuality::Poor
+        } else if self.speed.is_some_and(|s| s < 0.96)
+            || self.recent_drops > 0
+            || ratio.is_some_and(|r| !(0.78..=1.28).contains(&r))
+            || !self.stable
+        {
+            SignalQuality::Weak
+        } else {
+            SignalQuality::Good
+        }
+    }
+
+    pub fn format_bitrate(&self) -> String {
+        match self.bitrate_kbps {
+            Some(kbps) if kbps >= 1000 => format!("{:.1} Mbps", kbps as f32 / 1000.0),
+            Some(kbps) => format!("{kbps} kbps"),
+            None => "–".into(),
+        }
+    }
+}
+
+fn parse_ffmpeg_bitrate_kbps(raw: &str) -> Option<u32> {
+    let s = raw.trim();
+    if let Some(num) = s.strip_suffix("kbits/s") {
+        num.trim()
+            .parse::<f32>()
+            .ok()
+            .filter(|v| v.is_finite() && *v >= 0.0)
+            .map(|v| v.round() as u32)
+    } else if let Some(num) = s.strip_suffix("Mbits/s") {
+        num.trim()
+            .parse::<f32>()
+            .ok()
+            .filter(|v| v.is_finite() && *v >= 0.0)
+            .map(|v| (v * 1000.0).round() as u32)
+    } else {
+        None
+    }
+}
+
+fn parse_ffmpeg_speed(raw: &str) -> Option<f32> {
+    raw.trim()
+        .strip_suffix('x')
+        .and_then(|s| s.trim().parse::<f32>().ok())
+        .filter(|v| v.is_finite() && *v >= 0.0)
+}
+
 #[derive(Clone)]
 pub struct Output {
     queue: Arc<(Mutex<FrameBuffer>, Condvar)>,
@@ -135,6 +213,7 @@ struct State {
     failed: bool,
     log: VecDeque<String>,
     started: std::time::Instant,
+    health: StreamHealth,
 }
 
 impl State {
@@ -213,7 +292,7 @@ fn apply_encoder_tuning_locks_gop_and_cbr_for_rtmp_libx264() {
     assert!(args.windows(2).any(|w| w == ["-sc_threshold", "0"]));
     assert!(args
         .windows(2)
-        .any(|w| w == ["-x264-params", "nal-hrd=cbr:force-cfr=1"]));
+        .any(|w| w == ["-x264-params", "force-cfr=1"]));
     assert!(args.windows(2).any(|w| w == ["-fps_mode", "cfr"]));
 
     let mut srt_cmd = Command::new("ffmpeg");
@@ -230,8 +309,8 @@ fn apply_encoder_tuning_locks_gop_and_cbr_for_rtmp_libx264() {
 fn submit_audio_keeps_video_and_audio_queues_aligned_on_overflow() {
     let queue = Arc::new((
         Mutex::new(FrameBuffer {
-            video: VecDeque::with_capacity(12),
-            audio: VecDeque::with_capacity(32),
+            video: VecDeque::with_capacity(VIDEO_QUEUE_LIMIT),
+            audio: VecDeque::with_capacity(48),
             closed: false,
         }),
         Condvar::new(),
@@ -243,6 +322,7 @@ fn submit_audio_keeps_video_and_audio_queues_aligned_on_overflow() {
         failed: false,
         log: VecDeque::new(),
         started: std::time::Instant::now(),
+        health: StreamHealth::default(),
     }));
     let dropped = Arc::new(std::sync::atomic::AtomicU64::new(0));
     let out = Output {
@@ -257,13 +337,13 @@ fn submit_audio_keeps_video_and_audio_queues_aligned_on_overflow() {
         height: 1,
     };
     let now = std::time::Instant::now();
-    for i in 0..20_i16 {
+    for i in 0..38_i16 {
         out.submit_audio(frame.clone(), vec![[i, i]].into(), now);
     }
     assert_eq!(dropped.load(std::sync::atomic::Ordering::Relaxed), 8);
     let buf = queue.0.lock().unwrap();
-    assert_eq!(buf.video.len(), 12);
-    assert_eq!(buf.audio.len(), 12);
+    assert_eq!(buf.video.len(), VIDEO_QUEUE_LIMIT);
+    assert_eq!(buf.audio.len(), VIDEO_QUEUE_LIMIT);
     assert_eq!(buf.audio.front().unwrap()[0], [8, 8]);
 }
 
@@ -400,6 +480,10 @@ pub(crate) fn command() -> Command {
     command
 }
 
+pub(crate) fn ffmpeg_available() -> bool {
+    ffmpeg_path().is_file()
+}
+
 pub(crate) fn ffmpeg_location() -> String {
     let path = ffmpeg_path();
     if path.is_file() {
@@ -529,6 +613,11 @@ pub(crate) fn hardware_only(cmd: &mut Command, encoder: &str) {
     }
 }
 
+/// Bounded streaming queue capacity (~0.5 s at 60 fps / 1.0 s at 30 fps) to absorb brief
+/// UI, PBO readback, or network jitter without dropping live frames.
+const VIDEO_QUEUE_LIMIT: usize = 30;
+const AUDIO_QUEUE_LIMIT: usize = 48;
+
 impl Output {
     pub fn start_group(
         destinations: &[&Destination],
@@ -641,12 +730,13 @@ impl Output {
     fn start_encoder(encoding: Encoding, size: [u32; 2], fps: f64) -> Self {
         let queue = Arc::new((
             Mutex::new(FrameBuffer {
-                video: VecDeque::with_capacity(12),
-                audio: VecDeque::with_capacity(32),
+                video: VecDeque::with_capacity(VIDEO_QUEUE_LIMIT),
+                audio: VecDeque::with_capacity(AUDIO_QUEUE_LIMIT),
                 closed: false,
             }),
             Condvar::new(),
         ));
+        let target_kbps = encoding.kbps.clamp(100, 100_000) + encoding.audio_kbps.clamp(32, 384);
         let state = Arc::new(Mutex::new(State {
             status: "Connecting…".into(),
             child: None,
@@ -654,6 +744,11 @@ impl Output {
             failed: false,
             log: VecDeque::new(),
             started: std::time::Instant::now(),
+            health: StreamHealth {
+                target_kbps,
+                stable: true,
+                ..StreamHealth::default()
+            },
         }));
         let dropped = Arc::new(std::sync::atomic::AtomicU64::new(0));
         let worker = Arc::clone(&state);
@@ -699,17 +794,16 @@ impl Output {
             return;
         }
         // Keep audio and video queues aligned so a brief stall never dumps seconds of
-        // audio into AvPipe's 50 ms AudioFifo (which truncates older samples and leaves
-        // subsequent frames silent).
-        if buf.video.len() >= 12 {
+        // audio into AvPipe's AudioFifo (which truncates older samples and causes clicks).
+        if buf.video.len() >= VIDEO_QUEUE_LIMIT {
             buf.video.pop_front();
-            if buf.audio.len() >= 12 {
+            if buf.audio.len() >= VIDEO_QUEUE_LIMIT {
                 buf.audio.pop_front();
             }
             self.dropped
                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
-        if buf.audio.len() >= 32 {
+        if buf.audio.len() >= AUDIO_QUEUE_LIMIT {
             buf.audio.pop_front();
         }
         buf.audio.push_back(audio);
@@ -720,6 +814,11 @@ impl Output {
     /// Pictures dropped because the encoder could not keep up.
     pub fn dropped(&self) -> u64 {
         self.dropped.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Live bitrate, speed, drop rate, and signal quality for the footer network monitor.
+    pub fn health(&self) -> StreamHealth {
+        lock_unpoisoned(&self.state).health
     }
 
     pub fn status(&self) -> (String, bool) {
@@ -778,7 +877,8 @@ fn apply_encoder_tuning(cmd: &mut Command, encoder: &str, cpu: &str, srt: bool, 
         // matching OBS Studio's RTMP pacing.
         cmd.args(["-keyint_min", gop, "-sc_threshold", "0"]);
         if encoder == "libx264" && !srt {
-            cmd.args(["-x264-params", "nal-hrd=cbr:force-cfr=1"]);
+            // Avoid nal-hrd=cbr filler padding which adds heavy CPU/VBV spikes on live RTMP.
+            cmd.args(["-x264-params", "force-cfr=1"]);
         }
     }
     hardware_only(cmd, encoder);
@@ -940,7 +1040,7 @@ fn run(
             .map(|[width, height]| (width, height));
         bt709_filter(scale_target, scale_target.is_some(), "yuv420p")
     };
-    cmd.args(["-filter_threads", "2", "-vf", &filter]);
+    cmd.args(["-filter_threads", "4", "-vf", &filter]);
     if encoding.muxer == "tee" {
         cmd.args(["-flags", "+global_header", "-use_fifo", "1"]);
     }
@@ -1001,12 +1101,15 @@ fn run(
 
     let progress_state = Arc::clone(state);
     let progress_dropped = Arc::clone(dropped);
+    let target_kbps = encoding.kbps.clamp(100, 100_000) + encoding.audio_kbps.clamp(32, 384);
     std::thread::spawn(move || {
         let mut live = false;
         let mut frame = String::new();
         let mut speed = String::new();
         let mut bitrate = String::new();
-        let mut last = std::time::Instant::now();
+        let mut last_log = std::time::Instant::now();
+        let mut last_health = std::time::Instant::now();
+        let mut last_drops = 0_u64;
         for line in BufReader::new(progress).lines().map_while(Result::ok) {
             if let Some(value) = line.strip_prefix("frame=") {
                 frame = value.to_owned();
@@ -1017,26 +1120,46 @@ fn run(
             if let Some(value) = line.strip_prefix("bitrate=") {
                 bitrate = value.to_owned();
             }
-            if line.starts_with("progress=") && last.elapsed() >= Duration::from_secs(5) {
+            if line.starts_with("progress=") && last_health.elapsed() >= Duration::from_secs(1) {
                 let drops = progress_dropped.load(std::sync::atomic::Ordering::Relaxed);
+                let recent_drops = drops.saturating_sub(last_drops);
+                last_drops = drops;
+                let parsed_bitrate = parse_ffmpeg_bitrate_kbps(&bitrate);
+                let parsed_speed = parse_ffmpeg_speed(&speed);
+                let ratio_ok = match (parsed_bitrate, target_kbps) {
+                    (Some(b), t) if t > 0 => {
+                        let r = b as f32 / t as f32;
+                        (0.78..=1.28).contains(&r)
+                    }
+                    _ => true,
+                };
+                let stable =
+                    recent_drops == 0 && parsed_speed.is_none_or(|s| s >= 0.96) && ratio_ok;
                 let mut state = lock_unpoisoned(&progress_state);
-                state.log(format!("Published frames {frame} · speed {speed} · bitrate {bitrate} · dropped {drops}"));
-                if live && !state.stop && !state.failed {
-                    let slow = speed
-                        .trim()
-                        .trim_end_matches('x')
-                        .parse::<f64>()
-                        .is_ok_and(|s| s < 0.95);
-                    state.status = match (slow, drops > 0) {
-                        (true, true) => {
-                            format!("Live · {encoder} · speed {speed} · {drops} dropped")
-                        }
-                        (true, false) => format!("Live · {encoder} · speed {speed}"),
-                        (false, true) => format!("Live · {encoder} · {drops} dropped"),
-                        (false, false) => format!("Live · {encoder} · stereo AAC"),
-                    };
+                state.health = StreamHealth {
+                    bitrate_kbps: parsed_bitrate,
+                    target_kbps,
+                    speed: parsed_speed,
+                    dropped: drops,
+                    recent_drops,
+                    stable,
+                };
+                if last_log.elapsed() >= Duration::from_secs(5) {
+                    state.log(format!("Published frames {frame} · speed {speed} · bitrate {bitrate} · dropped {drops}"));
+                    if live && !state.stop && !state.failed {
+                        let slow = parsed_speed.is_some_and(|s| s < 0.95);
+                        state.status = match (slow, drops > 0) {
+                            (true, true) => {
+                                format!("Live · {encoder} · speed {speed} · {drops} dropped")
+                            }
+                            (true, false) => format!("Live · {encoder} · speed {speed}"),
+                            (false, true) => format!("Live · {encoder} · {drops} dropped"),
+                            (false, false) => format!("Live · {encoder} · stereo AAC"),
+                        };
+                    }
+                    last_log = std::time::Instant::now();
                 }
-                last = std::time::Instant::now();
+                last_health = std::time::Instant::now();
             }
             if !live
                 && line
@@ -1070,7 +1193,8 @@ fn run(
     let mut start: Option<std::time::Instant> = None;
     let mut last_accepted: Option<std::time::Instant> = None;
     let mut next = 0_u64;
-    let mut previous: Option<NetworkFrame> = None;
+    let mut previous: Option<Arc<Vec<u8>>> = None;
+    let mut format_scratch = Vec::new();
     let mut peak = 0.0_f32;
     let mut audio_samples = 0;
     let mut audio_interval = std::time::Instant::now();
@@ -1088,7 +1212,7 @@ fn run(
             }
             let video = buf.video.pop_front();
             // Pair each video frame with its audio packet instead of draining the whole
-            // backlog into AvPipe's 50 ms AudioFifo at once.
+            // backlog into AvPipe's AudioFifo at once.
             let mut audio = Vec::with_capacity(2);
             if video.is_some() {
                 if let Some(pkt) = buf.audio.pop_front() {
@@ -1112,11 +1236,23 @@ fn run(
             audio_samples += pkt.len();
         }
         match next_video {
-            Some((frame, at))
-                if frame.width == w as usize
-                    && frame.height == h as usize
-                    && frame.pixels.len() == expected_len =>
-            {
+            Some((frame, at)) if frame.width == w as usize && frame.height == h as usize => {
+                // Convert dynamically if Program switched between GPU NV12 and BGRA mid-stream
+                // (e.g. NDI/OMT/DeckLink toggled while live) instead of silently dropping frames.
+                let frame_pixels: Arc<Vec<u8>> = if frame.pixels.len() == expected_len {
+                    frame.pixels
+                } else if use_nv12 && frame.pixels.len() == bgra_len {
+                    if crate::vcam::bgra_to_nv12(w, h, &frame.pixels, &mut format_scratch).is_none()
+                    {
+                        continue;
+                    }
+                    Arc::new(format_scratch.clone())
+                } else if !use_nv12 && frame.pixels.len() == nv12_len {
+                    nv12_to_bgra(w, h, &frame.pixels, &mut format_scratch);
+                    Arc::new(format_scratch.clone())
+                } else {
+                    continue;
+                };
                 let origin = *start.get_or_insert(at);
                 let slot =
                     (at.saturating_duration_since(origin).as_secs_f64() * fps).round() as u64;
@@ -1134,9 +1270,10 @@ fn run(
                 };
                 if let Some(previous) = &previous {
                     let gap = effective_slot.saturating_sub(next);
-                    let fill = gap.min(4);
+                    // Cap burst duplication so late frames do not stall the FFmpeg stdin pipe.
+                    let fill = gap.min(2);
                     for _ in 0..fill {
-                        input.frame(&previous.pixels, &[]).map_err(|_| failure)?;
+                        input.frame(previous, &[]).map_err(|_| failure)?;
                     }
                     if gap > fill {
                         if let Some(s0) = &mut start {
@@ -1145,7 +1282,7 @@ fn run(
                     }
                     next += fill;
                 }
-                input.frame(&frame.pixels, &[]).map_err(|_| failure)?;
+                input.frame(&frame_pixels, &[]).map_err(|_| failure)?;
                 if audio_interval.elapsed() >= Duration::from_secs(5) {
                     lock_unpoisoned(state).log(format!(
                         "Audio input: {audio_samples} stereo samples, peak {:.1} dBFS",
@@ -1155,7 +1292,7 @@ fn run(
                     audio_samples = 0;
                     audio_interval = std::time::Instant::now();
                 }
-                previous = Some(frame);
+                previous = Some(frame_pixels);
                 last_accepted = Some(at);
                 next += 1;
             }
@@ -1173,6 +1310,38 @@ fn run(
                     return Err(failure.into());
                 }
             }
+        }
+    }
+}
+
+/// Converts BT.709 limited-range NV12 to packed BGRA8 as a mid-stream format fallback.
+fn nv12_to_bgra(width: u32, height: u32, nv12: &[u8], out: &mut Vec<u8>) {
+    let w = width as usize;
+    let h = height as usize;
+    let y_bytes = w * h;
+    out.resize(y_bytes * 4, 255);
+    if nv12.len() < y_bytes + y_bytes / 2 {
+        return;
+    }
+    let (y_plane, uv_plane) = nv12.split_at(y_bytes);
+    for row in 0..h {
+        let uv_row = (row / 2) * w;
+        let y_row = row * w;
+        let dst_row = y_row * 4;
+        for col in 0..w {
+            let y = y_plane[y_row + col] as i32;
+            let uv_idx = uv_row + (col & !1);
+            let u = uv_plane[uv_idx] as i32 - 128;
+            let v = uv_plane[uv_idx + 1] as i32 - 128;
+            let c = (y - 16).max(0) * 298;
+            let r = ((c + 459 * v + 128) >> 8).clamp(0, 255) as u8;
+            let g = ((c - 55 * u - 136 * v + 128) >> 8).clamp(0, 255) as u8;
+            let b = ((c + 541 * u + 128) >> 8).clamp(0, 255) as u8;
+            let p = dst_row + col * 4;
+            out[p] = b;
+            out[p + 1] = g;
+            out[p + 2] = r;
+            out[p + 3] = 255;
         }
     }
 }

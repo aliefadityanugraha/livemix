@@ -500,6 +500,7 @@ impl App {
                 .unwrap_or(index);
             groups[leader].push((index, destination.clone()));
         }
+        let mut agg_health: Option<stream::StreamHealth> = None;
         for (slot_index, (slot, group)) in self.stream_outputs.iter_mut().zip(groups).enumerate() {
             let retry = &mut self.stream_retry[slot_index];
             if slot.as_ref().is_some_and(|(format, previous, _)| {
@@ -591,6 +592,27 @@ impl App {
                         output.stop();
                     }
                 } else {
+                    let h = output.health();
+                    agg_health = Some(match agg_health {
+                        None => h,
+                        Some(mut cur) => {
+                            cur.bitrate_kbps = match (cur.bitrate_kbps, h.bitrate_kbps) {
+                                (Some(a), Some(b)) => Some(a + b),
+                                (Some(a), None) | (None, Some(a)) => Some(a),
+                                (None, None) => None,
+                            };
+                            cur.target_kbps += h.target_kbps;
+                            cur.speed = match (cur.speed, h.speed) {
+                                (Some(a), Some(b)) => Some(a.min(b)),
+                                (Some(a), None) | (None, Some(a)) => Some(a),
+                                (None, None) => None,
+                            };
+                            cur.dropped += h.dropped;
+                            cur.recent_drops += h.recent_drops;
+                            cur.stable &= h.stable;
+                            cur
+                        }
+                    });
                     let drops = output.dropped();
                     let (last_drops, last_at) = self.stream_drop_alert[slot_index];
                     let delta = drops.saturating_sub(last_drops);
@@ -609,6 +631,27 @@ impl App {
                     }
                 }
             }
+        }
+        self.s.stream_health = agg_health;
+        if let Some(h) = agg_health {
+            let should_sample = self
+                .s
+                .stream_history_at
+                .is_none_or(|prev| now.duration_since(prev) >= std::time::Duration::from_secs(1));
+            if should_sample {
+                if self.s.stream_history.len() >= 60 {
+                    self.s.stream_history.pop_front();
+                }
+                self.s.stream_history.push_back((
+                    h.bitrate_kbps.unwrap_or(0),
+                    h.target_kbps,
+                    h.recent_drops,
+                ));
+                self.s.stream_history_at = Some(now);
+            }
+        } else {
+            self.s.stream_history.clear();
+            self.s.stream_history_at = None;
         }
         for alert in pending_alerts {
             self.s.alert(&alert);
