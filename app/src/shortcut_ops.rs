@@ -5,15 +5,6 @@ use crate::model::{
 };
 use crate::replay::Action;
 
-pub const EXAMPLES: &str = "ActiveInput 1 · Effect1 · MasterAudioOn · SoloOn 1 · AudioBusOn 1 A · SetBalance 1 0 · SetGain 1 3\n\
-InputPreviewShow 1 · InputPreviewHide · SetInputName 1 Camera One · SetText 1 Title.Text Updated headline\n\
-SetLayer 1 2 3 · LayerOnOff 1 2 · SetLayer2Width 1 640 · SetLayer2Crop 1 0,0,1,1 · SetLayerDynamicZoom 1 2 0.5\n\
-SetOutput2 Preview · SetOutputFullscreen2 MultiView1 · StartSRTOutput 2 · StopSRTOutput 2 · StartNDIOutput 1 · StopNDIOutput 1 · StartOMTOutput 1 · StopOMTOutput 1\n\
-ReplayPlayEventToOutput 0 · ReplaySetSelectedEventText Great save · ReplayToggleSelectedEventCamera2 · ReplayDeleteLastEvent\n\
-TeleprompterPlayPause · TeleprompterFaster · TeleprompterSlower 10 · TeleprompterSpeed 40 · TeleprompterScroll -3 · TeleprompterHome · TeleprompterEnd\n\
-TeleprompterBigger · TeleprompterSmaller · TeleprompterFlipSides · TeleprompterFlipVertical · TeleprompterLoop · TeleprompterSpeed {value}
-\nStartCountdown 1 · PauseCountdown 1 · StopCountdown 1 · SetCountdown 1 00:10:00 · AdjustCountdown 1 -30 · ChangeCountdown 1 00:05:00 Time";
-
 fn parse_index(text: &str, count: usize) -> Result<usize, String> {
     text.parse::<usize>()
         .ok()

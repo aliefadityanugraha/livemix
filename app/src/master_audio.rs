@@ -334,10 +334,6 @@ impl DriftEstimator {
         self.ppm
     }
 
-    pub fn reset(&mut self) {
-        *self = Self::default();
-    }
-
     /// The part of the next delivery's duration to add, in frames.
     pub fn feed_forward(&self, delivered_frames: f64) -> f64 {
         delivered_frames * self.ppm * 1e-6

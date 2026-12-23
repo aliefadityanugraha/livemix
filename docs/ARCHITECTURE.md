@@ -29,6 +29,7 @@ which feature; this page explains how the pieces fit.
 | --- | --- | --- |
 | Media backend | `media.rs` (Media Foundation, D3D11) | `media_macos.rs` (FFmpeg) |
 | DeckLink | `decklink.rs` | `decklink_macos.rs`, `decklink_keyer_macos.rs` |
+| Virtual Camera | `vcam.rs` + `vcam-win/` (DirectShow DLL) | none (use NDI Output) |
 | GPU interop | `dx_interop.rs` | none |
 | Shared frame types | `media_common.rs` | `media_common.rs` |
 

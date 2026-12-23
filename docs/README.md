@@ -7,6 +7,7 @@ Pick the guide that matches what you want to do.
 | I want to… | Read |
 | --- | --- |
 | Install LiveMix, FFmpeg, NDI, OMT or DeckLink support, or build from source | [Setup and dependencies](SETUP.md) |
+| Build, register and use the Windows Virtual Camera | [Windows Virtual Camera](../vcam-win/README.md) |
 | Switch, mix audio, record, stream, run Replay, a Telestrator or a Teleprompter | [Operator guide](OPERATOR.md) |
 | Add a camera or capture card and choose its resolution, frame rate and audio | [Cameras and capture cards](OPERATOR.md#cameras-and-capture-cards) |
 | Read a script on screen and control the scroll from the keyboard or MIDI | [Teleprompter](OPERATOR.md#teleprompter) |

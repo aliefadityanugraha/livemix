@@ -1,12 +1,12 @@
 # LiveMix — open-source live video switcher and streaming studio in Rust
 
-[![Rust CI](https://github.com/mrbocao/livemix/actions/workflows/rust.yml/badge.svg)](https://github.com/mrbocao/livemix/actions/workflows/rust.yml)
-[![Latest release](https://img.shields.io/github/v/release/mrbocao/livemix?include_prereleases&label=release)](https://github.com/mrbocao/livemix/releases)
+[![Rust CI](https://github.com/aliefadityanugraha/livemix/actions/workflows/rust.yml/badge.svg)](https://github.com/aliefadityanugraha/livemix/actions/workflows/rust.yml)
+[![Latest release](https://img.shields.io/github/v/release/aliefadityanugraha/livemix?include_prereleases&label=release)](https://github.com/aliefadityanugraha/livemix/releases)
 [![Platforms](https://img.shields.io/badge/platforms-Windows%20x64%20%7C%20Apple%20Silicon-blue)](docs/SETUP.md)
 [![Status](https://img.shields.io/badge/status-alpha-orange)](docs/ROADMAP.md)
-[![Project page](https://img.shields.io/badge/project%20page-mrbocao.github.io%2Flivemix-informational)](https://mrbocao.github.io/livemix/)
+[![Project page](https://img.shields.io/badge/project%20page-aliefadityanugraha.github.io%2Flivemix-informational)](https://aliefadityanugraha.github.io/livemix/)
 
-**Switch cameras, clips, graphics and network video, mix stereo audio, record, stream and run instant replay and a teleprompter from one desktop app.** Project page: [mrbocao.github.io/livemix](https://mrbocao.github.io/livemix/).
+**Switch cameras, clips, graphics and network video, mix stereo audio, record, stream and run instant replay and a teleprompter from one desktop app.** Project page: [aliefadityanugraha.github.io/livemix](https://aliefadityanugraha.github.io/livemix/).
 
 LiveMix is a Rust live video production switcher for Windows and Apple Silicon Macs. It combines camera feeds, clips, desktop capture, network video, graphics and stereo audio in a Preview and Program workflow. Operators can prepare a shot in Preview, switch it to Program, and send independently routed feeds to local displays, recorders and network receivers. The egui interface offers Classic and Modern themes.
 
@@ -14,13 +14,14 @@ LiveMix is a Rust live video production switcher for Windows and Apple Silicon M
 
 ## Start here
 
-Test builds for Windows x64 and Apple Silicon are published under [GitHub Releases](https://github.com/mrbocao/livemix/releases). See the setup guide below for FFmpeg, device runtimes and platform requirements.
+Test builds for Windows x64 and Apple Silicon are published under [GitHub Releases](https://github.com/aliefadityanugraha/livemix/releases). See the setup guide below for FFmpeg, device runtimes and platform requirements.
 
 | Guide | What it covers |
 | --- | --- |
-| [Project page](https://mrbocao.github.io/livemix/) | Overview, screenshots and download links |
+| [Project page](https://aliefadityanugraha.github.io/livemix/) | Overview, screenshots and download links |
 | [Documentation index](docs/README.md) | Every guide, grouped by what you want to do |
 | [Setup and dependencies](docs/SETUP.md) | Windows and Mac builds, FFmpeg, NDI, OMT, DeckLink, permissions and GPU setup |
+| [Windows Virtual Camera](vcam-win/README.md) | Build, register and troubleshoot `livemix_vcam.dll` |
 | [Operator guide](docs/OPERATOR.md) | Switching, audio, recording, streaming, replay, telestration and automation |
 | [Changes](CHANGELOG.md) | Implemented changes and the conditions under which they work |
 | [Roadmap](docs/ROADMAP.md) | Open work, hardware validation and performance priorities |
@@ -53,7 +54,7 @@ Test builds for Windows x64 and Apple Silicon are published under [GitHub Releas
 
 ## Quick start
 
-1. Download a test build from [Releases](https://github.com/mrbocao/livemix/releases), or build from source with `cargo build --locked --release` in `app/` (see [Setup](docs/SETUP.md)).
+1. Download a test build from [Releases](https://github.com/aliefadityanugraha/livemix/releases), or build from source with `cargo build --locked --release` in `app/` (see [Setup](docs/SETUP.md)).
 2. Install FFmpeg (with FFprobe) for RTMP and SRT streaming, audio from video files, Replay playback and export, and on a Mac for media and camera capture. The [setup guide](docs/SETUP.md#install-only-what-you-use) lists what needs it. Then start LiveMix.
 3. Open **Add Input**, add a camera, clip or test source, click its card to put it in **Preview**, and press **Cut** or a transition to send it to **Program**.
 4. Open the **Record** or **Stream** gear to send Program to a file, RTMP or SRT. The [operator guide](docs/OPERATOR.md) covers each step.
@@ -82,6 +83,6 @@ Choose the interface language in **Settings → Options**. See the [translation 
 
 LiveMix is in alpha. Windows can keep compatible decoded clips and eligible hardware recording surfaces on the GPU when OpenGL and D3D11 use the same adapter. Other configurations may use system memory. Apple Silicon has a separate build and media backend. Consult the [roadmap](docs/ROADMAP.md) for the hardware and workflow combinations that still need testing.
 
-The [screenshots](docs/screenshots) show the Windows interface with demo sources. Report bugs with the operating system, GPU and driver, input type, project format, output route and steps to reproduce. [Open an issue](https://github.com/mrbocao/livemix/issues)
+The [screenshots](docs/screenshots) show the Windows interface with demo sources. Report bugs with the operating system, GPU and driver, input type, project format, output route and steps to reproduce. [Open an issue](https://github.com/aliefadityanugraha/livemix/issues)
 
 Third-party DSP and VISCA code is covered by the [MIT notice](docs/THIRD-PARTY-MIT.txt).

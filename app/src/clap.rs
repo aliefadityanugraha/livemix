@@ -632,13 +632,6 @@ impl Plugin {
         }
     }
 
-    /// Calls the plug-in's main-thread hook; the plug-in is ours to call on the interface thread.
-    pub fn on_main_thread(&self) {
-        if let Some(f) = unsafe { (*self.raw).on_main_thread } {
-            unsafe { f(self.raw) };
-        }
-    }
-
     fn processor(&self) -> Processor {
         Processor::new(self)
     }

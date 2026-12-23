@@ -31,6 +31,16 @@ run in scripts. Paste the output into your report.
 ## 2. Automated tests
 
 ```powershell
+# All unit tests, release build, and --selftest (from repository root):
+.\scripts\run-all-tests.ps1
+
+# Live CPU / WS RAM / Private RAM / Handles stress monitor:
+.\scripts\stress-test.ps1 -DurationSeconds 60 -IntervalMs 1000
+```
+
+Or run manually from `app/`:
+
+```powershell
 cargo build --locked --release
 cargo test --locked --release -- --skip desktop_capture_delivers_frames --skip first_camera_delivers_frames
 cargo check --locked --target aarch64-apple-darwin   # after: rustup target add aarch64-apple-darwin
@@ -91,5 +101,5 @@ whether Program frames returned to system memory.
 
 A result is most useful when it says **what you did, what you expected, what happened and on which
 machine**. "Works" is a result. Do not attach credentials, private media paths or personal data.
-Open a [hardware report](https://github.com/mrbocao/livemix/issues/new?template=hardware_test_report.yml)
-for tests, or a [bug report](https://github.com/mrbocao/livemix/issues/new?template=bug_report.yml) for failures.
+Open a [hardware report](https://github.com/aliefadityanugraha/livemix/issues/new?template=hardware_test_report.yml)
+for tests, or a [bug report](https://github.com/aliefadityanugraha/livemix/issues/new?template=bug_report.yml) for failures.

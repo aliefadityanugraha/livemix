@@ -5,7 +5,6 @@
 //! `vcam-win/`) reads those frames so Zoom, Google Meet, Microsoft Teams, Discord, and OBS see
 //! "LiveMix Virtual Camera" as a regular webcam. On macOS, use NDI Output with NDI Virtual Input.
 
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
@@ -38,13 +37,6 @@ pub struct VcamHeader {
 }
 
 const _: () = assert!(std::mem::size_of::<VcamHeader>() == VCAM_HEADER_BYTES);
-
-/// Returns the expected path of `livemix_vcam.dll` beside the running executable.
-pub fn dll_path() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    let candidate = exe.parent()?.join("livemix_vcam.dll");
-    candidate.is_file().then_some(candidate)
-}
 
 /// Checks whether the LiveMix DirectShow Virtual Camera COM filter is registered on Windows.
 pub fn dll_registered() -> bool {
@@ -216,7 +208,6 @@ mod win {
         view: *mut u8,
         slot: u32,
         scratch: Vec<u8>,
-        nv12_buf: Vec<u8>,
     }
 
     unsafe impl Send for Inner {}
@@ -306,7 +297,6 @@ mod win {
                         view,
                         slot: 0,
                         scratch: Vec::new(),
-                        nv12_buf: Vec::new(),
                     }),
                     frames: AtomicU64::new(0),
                     fps_num,

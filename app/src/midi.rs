@@ -87,6 +87,7 @@ pub fn message(kind: Kind, channel: u8, note: u8, value: u8) -> [u8; 3] {
 
 /// Splits a short-message stream into note/controller events. Exposed for tests; also
 /// used by the CoreMIDI read callback, whose packets may hold several messages.
+#[cfg(any(test, target_os = "macos"))]
 fn parse_bytes(bytes: &[u8], mut push: impl FnMut(Event)) {
     let mut i = 0;
     while i < bytes.len() {

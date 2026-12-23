@@ -372,17 +372,6 @@ pub struct Telestroke {
     pub width: f32,
 }
 
-/// One trigger of Input Settings → Triggers: run an automation script when the input goes
-/// to or leaves Program, after an optional delay. The original's lstTriggers holds these.
-#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct InputTrigger {
-    /// 0 = On Transition In, 1 = On Transition Out.
-    pub kind: u8,
-    pub command: String,
-    #[serde(default)]
-    pub delay_ms: u32,
-}
-
 impl Kind {
     pub fn playable(&self) -> bool {
         match self {

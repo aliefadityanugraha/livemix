@@ -210,6 +210,7 @@ impl Buffer {
         self.plugins = plugins;
     }
 
+    #[cfg(test)]
     pub fn has_plugins(&self) -> bool {
         !self.plugins.is_empty()
     }

@@ -20,7 +20,7 @@ cd app
 cargo run --locked --release
 ```
 
-Successful macOS CI runs offer `LiveMix-macOS-arm64.zip` in their artifacts. It contains an ad hoc signed development build. Developer ID signing and notarization are open work. [Workflow runs](https://github.com/mrbocao/livemix/actions/workflows/rust.yml)
+Successful CI runs offer development artifacts, and tagged releases (`v*`) currently publish `LiveMix-Windows-x64.exe` and `SHA256SUMS.txt` via `.github/workflows/release.yml` (macOS CI/release jobs are temporarily disabled while GitHub-hosted arm64 runners are congested). Developer ID signing and notarization are open work. [Workflow runs](https://github.com/aliefadityanugraha/livemix/actions/workflows/rust.yml)
 
 ## Install only what you use
 
@@ -36,6 +36,7 @@ Successful macOS CI runs offer `LiveMix-macOS-arm64.zip` in their artifacts. It 
 | Sony camera control | Install the [Sony Camera Remote SDK](https://support.d-imaging.sony.co.jp/app/sdk/en/) separately and build/run [CameraWebApp](https://crsdk.github.io/alpha-sdk-api/web-api/server/). LiveMix connects on loopback port 8080 by default. Set `LIVEMIX_SONY_BRIDGE_PORT` for a different local port. SRT reception needs FFmpeg with libsrt and works independently of CameraWebApp. |
 | OMT | Supply matching native `libomt.dll` and `libvmx.dll` on Windows, or `libomt.dylib` and `libvmx.dylib` on macOS. Place both beside the executable or set `LIVEMIX_OMT_DIR` to their directory. [OMT releases](https://github.com/openmediatransport/libomtnet/releases) |
 | DeckLink | Install Blackmagic Desktop Video. Windows uses its installed interfaces. On Mac, set `LIVEMIX_DECKLINK_FFMPEG` to a DeckLink-enabled FFmpeg build for discovery, modes and ordinary capture/playback. Graphics Only uses the installed DeckLink framework directly for playback. Configure connectors in Desktop Video Setup. [Blackmagic keying documentation](https://sdk-doc.blackmagicdesign.com/decklink-sdk/HighLevel/keying.html) |
+| Virtual Camera (Windows) | Build and register `livemix_vcam.dll` from [vcam-win](../vcam-win/README.md) (requires Visual Studio 2022 C++ Build Tools and Admin `regsvr32`). Enable under **Settings → External Output → Virtual Cam**. On macOS, use NDI Output with NDI Virtual Input. |
 | PTZ | A VISCA-over-IP camera reachable by UDP, normally on port 52381. |
 
 

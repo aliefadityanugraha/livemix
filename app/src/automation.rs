@@ -735,10 +735,6 @@ impl Drop for Remote {
 }
 
 impl Remote {
-    pub fn start() -> std::io::Result<Self> {
-        Self::start_with(&WebConfig::default())
-    }
-
     pub fn start_with(cfg: &WebConfig) -> std::io::Result<Self> {
         let port = if cfg.port == 0 { 8088 } else { cfg.port };
         let bind_ip = if cfg.lan { "0.0.0.0" } else { "127.0.0.1" };
@@ -786,14 +782,6 @@ impl Remote {
             }
         }
         format!("http://127.0.0.1:{}", self.port)
-    }
-
-    pub fn port(&self) -> u16 {
-        self.port
-    }
-
-    pub fn is_lan(&self) -> bool {
-        self.lan
     }
 
     pub fn publish(&self, switcher: &Switcher, now: Instant, stats: &Stats) {
