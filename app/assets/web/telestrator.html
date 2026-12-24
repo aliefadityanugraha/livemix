@@ -1,0 +1,94 @@
+<!doctype html><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>LiveMix Telestrator</title>
+<style>
+  html,body{margin:0;height:100%;background:#111;color:#eee;font:13px system-ui,sans-serif;overflow:hidden}
+  #bar{display:flex;gap:6px;align-items:center;padding:6px;flex-wrap:wrap}
+  #bar button{background:#293038;color:#eee;border:1px solid #404b56;border-radius:3px;padding:5px 9px}
+  .sw{width:26px;height:26px;border-radius:3px;border:2px solid #111;padding:0}
+  .sw.on{border-color:#fff}
+  #canvas{position:absolute;inset:44px 0 0 0;width:100%;height:calc(100% - 44px);touch-action:none;background:#000}
+</style>
+<div id="bar">
+  <span>Colour</span>
+  <button class="sw on" data-c="255,60,60" style="background:rgb(255,60,60)"></button>
+  <button class="sw" data-c="60,220,60" style="background:rgb(60,220,60)"></button>
+  <button class="sw" data-c="60,120,255" style="background:rgb(60,120,255)"></button>
+  <button class="sw" data-c="255,220,60" style="background:rgb(255,220,60)"></button>
+  <button class="sw" data-c="255,255,255" style="background:rgb(255,255,255)"></button>
+  <span>Width</span><input id="width" type="range" min="1" max="24" value="7">
+  <button id="undo">Undo</button><button id="clear">Clear</button>
+  <span id="status" role="status"></span>
+</div>
+<canvas id="canvas"></canvas>
+<script>
+const canvas = document.querySelector('#canvas'), ctx = canvas.getContext('2d');
+const status = document.querySelector('#status');
+let colour = [255,60,60], drawing = false, points = [], local = [];
+function resize() {
+  canvas.width = canvas.clientWidth; canvas.height = canvas.clientHeight;
+  redraw();
+}
+function redraw() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  for (const s of local) line(s);
+}
+function line(s) {
+  if (s.points.length < 1) return;
+  ctx.strokeStyle = `rgb(${s.colour[0]},${s.colour[1]},${s.colour[2]})`;
+  ctx.lineWidth = Math.max(1, s.width * canvas.clientHeight);
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.beginPath();
+  const at = p => [p[0] * canvas.width, p[1] * canvas.height];
+  let [x, y] = at(s.points[0]); ctx.moveTo(x, y);
+  for (const p of s.points.slice(1)) { [x, y] = at(p); ctx.lineTo(x, y); }
+  if (s.points.length === 1) ctx.lineTo(x + 0.1, y + 0.1);
+  ctx.stroke();
+}
+async function post(payload) {
+  try {
+    const response = await fetch('/telestrator/stroke', {method:'POST',
+      headers:{'X-LiveMix-Control':'1','Content-Type':'application/json'}, body:JSON.stringify(payload)});
+    status.textContent = response.ok ? '' : 'Not accepted';
+  } catch { status.textContent = 'Connection failed'; }
+}
+function point(event) {
+  const r = canvas.getBoundingClientRect();
+  return [Math.min(1, Math.max(0, (event.clientX - r.left) / r.width)),
+          Math.min(1, Math.max(0, (event.clientY - r.top) / r.height))];
+}
+function stroke() {
+  return {points, colour, width: Number(document.querySelector('#width').value) / 1080 * 24};
+}
+canvas.addEventListener('pointerdown', event => {
+  canvas.setPointerCapture(event.pointerId);
+  drawing = true; points = [point(event)];
+  const preview = stroke(); local.push(preview);
+  redraw();
+});
+canvas.addEventListener('pointermove', event => {
+  if (!drawing) return;
+  points.push(point(event));
+  local[local.length - 1] = stroke();
+  redraw();
+});
+canvas.addEventListener('pointerup', async () => {
+  if (!drawing) return;
+  drawing = false;
+  if (points.length === 0) return;
+  await post(stroke());
+});
+document.querySelectorAll('.sw').forEach(button => button.addEventListener('click', () => {
+  document.querySelectorAll('.sw').forEach(other => other.classList.remove('on'));
+  button.classList.add('on');
+  colour = button.dataset.c.split(',').map(Number);
+}));
+document.querySelector('#undo').addEventListener('click', async () => {
+  local.pop(); redraw(); await post({undo:true});
+});
+document.querySelector('#clear').addEventListener('click', async () => {
+  local.length = 0; redraw(); await post({clear:true});
+});
+addEventListener('resize', resize);
+resize();
+</script>

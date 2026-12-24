@@ -11,6 +11,9 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use zip::ZipArchive;
 
+mod json;
+pub(crate) use json::{builtin_name, list_user_titles, user_titles_dir, BUILTIN_TITLES};
+
 const XML_LIMIT: usize = 4 * 1024 * 1024;
 const IMAGE_LIMIT: usize = 32 * 1024 * 1024;
 const TOTAL_IMAGE_LIMIT: usize = 128 * 1024 * 1024;
@@ -402,6 +405,18 @@ fn composition_size(root: Xml<'_, '_>, fallback: Vec2) -> Vec2 {
 
 impl Document {
     pub fn load(path: &Path) -> Result<Self> {
+        if let Some(id) = path.to_str().filter(|s| s.starts_with("builtin:")) {
+            return json::load_builtin(id);
+        }
+        if path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("json"))
+        {
+            let text = std::fs::read_to_string(path)
+                .map_err(|e| format!("Could not read JSON title: {e}"))?;
+            return json::parse_json_title(&text);
+        }
         Self::load_with(path, &texture_roots())
     }
 

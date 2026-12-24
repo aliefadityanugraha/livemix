@@ -912,8 +912,12 @@ impl Controls {
         let learning = self.learn;
         let mut learn = None;
         let mut picked_category = std::mem::take(&mut self.editor_category);
-        egui::Window::new(tr_ctx(ctx, "Shortcut")).id(egui::Id::new("shortcut-editor")).open(&mut open)
-            .default_width(460.0).show(ctx, |ui| {
+        egui::Window::new(tr_ctx(ctx, "Shortcut"))
+            .id(egui::Id::new("shortcut-editor"))
+            .open(&mut open)
+            .collapsible(false)
+            .default_width(460.0)
+            .show(ctx, |ui| {
             let binding = &mut binding;
             ui.strong(tr(ui, "Keyboard"));
             ui.horizontal(|ui| {
@@ -1065,6 +1069,7 @@ impl Controls {
         egui::Window::new(tr_ctx(ctx, "MIDI devices"))
             .id(egui::Id::new("midi-devices"))
             .open(&mut open)
+            .collapsible(false)
             .default_width(380.0)
             .show(ctx, |ui| {
                 crate::setting_toggle(ui, &mut s.cfg.midi_enabled, "Enable MIDI");

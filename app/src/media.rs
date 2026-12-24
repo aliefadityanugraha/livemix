@@ -2447,8 +2447,8 @@ pub fn browse(kind: PickKind) -> Receiver<Option<String>> {
                 ])?,
                 PickKind::Title => d.SetFileTypes(&[
                     COMDLG_FILTERSPEC {
-                        pszName: windows::core::w!("GT Designer titles"),
-                        pszSpec: windows::core::w!("*.gtzip"),
+                        pszName: windows::core::w!("Title templates (.gtzip, .json)"),
+                        pszSpec: windows::core::w!("*.gtzip;*.json"),
                     },
                     all,
                 ])?,

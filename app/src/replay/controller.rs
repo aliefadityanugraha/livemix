@@ -25,6 +25,7 @@ pub(crate) fn replay_controller(ctx: &egui::Context, s: &mut Switcher, t: f64) {
                 egui::Window::new(title)
                     .id(egui::Id::new("Instant Replay"))
                     .open(&mut open)
+                    .collapsible(false)
                     .default_width(1100.0)
                     .show(ctx, |ui| controller(ui, s, t, false));
             } else {
@@ -45,6 +46,7 @@ pub(crate) fn replay_controller(ctx: &egui::Context, s: &mut Switcher, t: f64) {
         egui::Window::new(title)
             .id(egui::Id::new("Instant Replay"))
             .open(&mut open)
+            .collapsible(false)
             .default_width(1100.0)
             .show(ctx, |ui| controller(ui, s, t, false));
     }

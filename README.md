@@ -86,3 +86,5 @@ LiveMix is in alpha. Windows can keep compatible decoded clips and eligible hard
 The [screenshots](docs/screenshots) show the Windows interface with demo sources. Report bugs with the operating system, GPU and driver, input type, project format, output route and steps to reproduce. [Open an issue](https://github.com/aliefadityanugraha/livemix/issues)
 
 Third-party DSP and VISCA code is covered by the [MIT notice](docs/THIRD-PARTY-MIT.txt).
+
+NDI® is a registered trademark of Vizrt NDI AB. See [NDI-LICENSE.txt](docs/NDI-LICENSE.txt) for runtime and licensing details.

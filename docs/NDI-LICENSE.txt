@@ -1,0 +1,23 @@
+NDI(R) Runtime Notice & License Information
+===========================================
+
+LiveMix supports NDI(R) video and audio input/output by dynamically loading
+the NDI Runtime library (Processing.NDI.Lib.x64.dll on Windows, libndi.dylib
+on macOS) when present beside the application or installed on the system.
+
+Trademark & Attribution:
+  NDI(R) is a registered trademark of Vizrt NDI AB.
+  Official website: https://ndi.video/
+
+License Terms:
+  The NDI Runtime library is proprietary software owned by Vizrt NDI AB and
+  is NOT covered by LiveMix's open-source license. Use and redistribution of
+  the NDI Runtime or NDI SDK are governed by the official NDI License Agreement
+  available from Vizrt NDI AB:
+    https://ndi.video/legal/
+    https://ndi.video/download-ndi-sdk/
+
+If your build includes Processing.NDI.Lib.x64.dll bundled beside livemix.exe,
+it is distributed strictly as an unmodified runtime library under the terms of
+the applicable Vizrt NDI Runtime / SDK license. If your build does not include
+the DLL, you can install the free NDI Runtime from https://ndi.video/.

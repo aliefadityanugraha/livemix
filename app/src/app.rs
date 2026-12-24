@@ -62,7 +62,15 @@ impl App {
         });
     }
     pub(crate) fn new(screenshot: Option<String>) -> Self {
-        let mut s = Switcher::demo();
+        let mut s = if screenshot.is_some() {
+            Switcher::demo()
+        } else {
+            let mut s = Switcher::empty();
+            let blank = s.add(Input::new(0, "Blank", Kind::Blank));
+            s.output = Some(blank);
+            s.preview = Some(blank);
+            s
+        };
         // Settings window options saved last time (defaults are the original's config defaults).
         s.load_settings();
         if screenshot.is_some() {
@@ -406,6 +414,7 @@ impl App {
             pending_gpu: Vec::new(),
             graphics_adapter: "OpenGL renderer unavailable".into(),
             performance: performance::Monitor::new(),
+            tally_sender: crate::tally::TslSender::default(),
             video_clock: Default::default(),
             media: Default::default(),
             delays: Default::default(),
@@ -2038,7 +2047,14 @@ impl App {
             .any(|r| self.can_capture_from_window(r))
             && now >= self.next_record_frame
             && self.program.lock().unwrap().error.is_some();
-        let want = record_due || (got.is_none() && (check_due || self.s.snapshot_req));
+        let web_video_due = self
+            .s
+            .remote
+            .as_ref()
+            .is_some_and(|r| r.wants_video_due(Instant::now()));
+        let want = record_due
+            || web_video_due
+            || (got.is_none() && (check_due || self.s.snapshot_req));
         if want && !self.shot_pending {
             self.shot_pending = true;
             self.shot_recording = record_due.then_some(now);
@@ -2065,6 +2081,55 @@ impl App {
             }
             (out, w, h)
         };
+        if let Some(remote) = &self.s.remote {
+            let (want_pvw, want_pgm, width_unit) = remote.video_flags();
+            if want_pvw || want_pgm {
+                let pvw_rect = self.s.preview_rect;
+                let pgm_rect = self.s.output_rect;
+                let pvw_crop = if want_pvw && pvw_rect.is_positive() {
+                    let (px, w, h) = crop(pvw_rect);
+                    (w > 0 && h > 0).then_some((px, w, h))
+                } else {
+                    None
+                };
+                let pgm_crop = if want_pgm && pgm_rect.is_positive() {
+                    let (px, w, h) = crop(pgm_rect);
+                    (w > 0 && h > 0).then_some((px, w, h))
+                } else {
+                    None
+                };
+                if pvw_crop.is_some() || pgm_crop.is_some() {
+                    let max_w = u32::from(width_unit) * 16;
+                    let send = remote.video_sender();
+                    std::thread::spawn(move || {
+                        let encode = |item: (Vec<u8>, usize, usize)| -> Option<Vec<u8>> {
+                            let (px, w, h) = item;
+                            let src = image::RgbaImage::from_raw(w as u32, h as u32, px)?;
+                            let rgb = image::DynamicImage::ImageRgba8(src).to_rgb8();
+                            let resized = if rgb.width() > max_w {
+                                let nh = (rgb.height() as f32 * max_w as f32 / rgb.width() as f32)
+                                    .round()
+                                    .max(1.0) as u32;
+                                image::imageops::resize(
+                                    &rgb,
+                                    max_w,
+                                    nh,
+                                    image::imageops::FilterType::Triangle,
+                                )
+                            } else {
+                                rgb
+                            };
+                            let mut buf = Vec::with_capacity(32 * 1024);
+                            let mut enc =
+                                image::codecs::jpeg::JpegEncoder::new_with_quality(&mut buf, 72);
+                            enc.encode_image(&resized).ok()?;
+                            Some(buf)
+                        };
+                        send(pvw_crop.and_then(encode), pgm_crop.and_then(encode));
+                    });
+                }
+            }
+        }
         let out_rect = self.s.output_rect;
         if out_rect.is_positive() && (self.s.snapshot_req || !recorders.is_empty()) {
             let (px, w, h) = crop(out_rect);

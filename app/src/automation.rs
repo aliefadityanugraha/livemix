@@ -193,464 +193,10 @@ impl State {
 }
 
 pub const WEB_ADDRESS: &str = "127.0.0.1:8088";
-const WEB_PAGE: &str = r#"<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>LiveMix Web Controller</title>
-<style>
-  :root{
-    --bg:#0d1117;--panel:#161b22;--card:#1c232d;--border:#2d3643;
-    --text:#e6edf3;--dim:#8b949e;--blue:#2f6fed;--blue-soft:rgba(47,111,237,.22);
-    --green:#16a34a;--green-soft:rgba(22,163,74,.20);
-    --amber:#f59e0b;--amber-soft:rgba(245,158,11,.20);
-    --red:#dc2626;--red-soft:rgba(220,38,38,.24);
-    --cyan:#06b6d4;--radius:10px;
-  }
-  *{box-sizing:border-box}
-  html,body{margin:0;background:var(--bg);color:var(--text);font:14px/1.35 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;-webkit-tap-highlight-color:transparent}
-  .wrap{max-width:1120px;margin:0 auto;padding:12px 14px 72px;display:flex;flex-direction:column;gap:12px}
-  header{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);padding:10px 14px}
-  .brand{display:flex;align-items:center;gap:9px;font-weight:700;font-size:16px;letter-spacing:.2px}
-  .dot{width:10px;height:10px;border-radius:50%;background:var(--red);box-shadow:0 0 8px var(--red);flex:none}
-  .dot.ok{background:#22c55e;box-shadow:0 0 8px #22c55e}
-  .pills{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-  .pill{font-size:11px;font-weight:700;padding:4px 8px;border-radius:999px;background:var(--card);border:1px solid var(--border);color:var(--dim);letter-spacing:.4px}
-  .pill.on-red{background:var(--red);border-color:#f87171;color:#fff}
-  .pill.on-green{background:var(--green);border-color:#4ade80;color:#fff}
-  .pill.on-amber{background:var(--amber);border-color:#fcd34d;color:#111}
-  a.nav{color:#fff;text-decoration:none;background:var(--card);border:1px solid var(--border);border-radius:8px;padding:6px 11px;font-size:12px;font-weight:600}
-  a.nav:hover{border-color:var(--blue);background:var(--blue-soft)}
-
-  .tally-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-  .tally{background:var(--panel);border:2px solid var(--border);border-radius:var(--radius);padding:12px 14px;min-height:68px;display:flex;flex-direction:column;justify-content:center}
-  .tally.pvw{border-color:var(--amber);background:linear-gradient(135deg,var(--amber-soft),var(--panel) 60%)}
-  .tally.pgm{border-color:var(--green);background:linear-gradient(135deg,var(--green-soft),var(--panel) 60%)}
-  .tally small{font-size:11px;font-weight:700;letter-spacing:.9px;color:var(--dim)}
-  .tally.pvw small{color:#fbbf24}
-  .tally.pgm small{color:#4ade80}
-  .tally .name{font-size:20px;font-weight:700;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-
-  .card{background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);padding:12px}
-  .card h2{margin:0 0 10px;font-size:11px;font-weight:700;letter-spacing:.9px;text-transform:uppercase;color:var(--dim);display:flex;justify-content:space-between;align-items:center}
-
-  .actions{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
-  button{font:inherit;cursor:pointer;color:var(--text);background:var(--card);border:1px solid var(--border);border-radius:8px;padding:10px 8px;font-weight:600;transition:.12s ease}
-  button:hover:not(:disabled){border-color:#60a5fa;filter:brightness(1.08)}
-  button:active:not(:disabled){transform:scale(.97)}
-  button:disabled{opacity:.38;cursor:not-allowed}
-  .btn-cut{background:#1d4ed8;border-color:#60a5fa;color:#fff;font-size:15px;letter-spacing:.5px}
-  .btn-fade{background:#243447;border-color:#4b6b8a;color:#fff}
-  .btn-ftb{background:#2d2d33;color:#e5e7eb}
-  .btn-ftb.on{background:var(--red);border-color:#f87171;color:#fff}
-  .btn-out.on{background:var(--red);border-color:#f87171;color:#fff}
-
-  .inputs-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:8px}
-  .inp{background:var(--card);border:2px solid var(--border);border-radius:9px;padding:9px;display:flex;flex-direction:column;gap:8px;transition:.12s ease}
-  .inp.is-pvw{border-color:var(--amber);background:var(--amber-soft)}
-  .inp.is-pgm{border-color:var(--green);background:var(--green-soft)}
-  .inp-top{display:flex;align-items:center;gap:6px;min-width:0}
-  .inp-num{font-size:11px;font-weight:800;min-width:22px;height:22px;border-radius:5px;display:grid;place-items:center;background:#0d1117;color:var(--dim);flex:none}
-  .inp.is-pvw .inp-num{background:var(--amber);color:#111}
-  .inp.is-pgm .inp-num{background:var(--green);color:#fff}
-  .inp-name{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .inp-btns{display:grid;grid-template-columns:1fr 1fr;gap:5px}
-  .inp-btns button{padding:6px 4px;font-size:11px;border-radius:6px}
-  .inp-btns .cut-mini{background:#1e3a5f;border-color:#3b82f6;color:#fff}
-
-  .ov-grid{display:grid;grid-template-columns:repeat(8,1fr);gap:6px}
-  .ov-btn.on{background:var(--cyan);border-color:#67e8f9;color:#082f49;font-weight:800}
-
-  .out-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
-
-  .audio-list{display:flex;flex-direction:column;gap:8px}
-  .aud-row{display:grid;grid-template-columns:150px 42px 1fr 44px;gap:10px;align-items:center;background:var(--card);border:1px solid var(--border);border-radius:8px;padding:8px 10px}
-  .aud-name{font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .aud-mute{padding:6px;font-size:13px;font-weight:700;border-radius:6px;background:#166534;border-color:#22c55e;color:#fff}
-  .aud-mute.muted{background:var(--red);border-color:#f87171}
-  .aud-val{font-size:12px;color:var(--dim);text-align:right;font-variant-numeric:tabular-nums}
-  input[type=range]{width:100%;accent-color:var(--blue);cursor:pointer}
-
-  #authGate{position:fixed;inset:0;background:rgba(13,17,23,.92);display:none;place-items:center;padding:16px;z-index:50}
-  #authGate.show{display:grid}
-  .auth-box{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:20px;width:100%;max-width:340px;display:flex;flex-direction:column;gap:10px}
-  .auth-box h3{margin:0;font-size:16px}
-  .auth-box input{background:var(--card);border:1px solid var(--border);color:var(--text);border-radius:8px;padding:10px;font:inherit}
-  .auth-err{color:#f87171;font-size:12px;min-height:16px}
-  #toast{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);background:#1f2937;border:1px solid var(--border);color:#fff;padding:8px 16px;border-radius:999px;font-size:12px;font-weight:600;box-shadow:0 8px 24px rgba(0,0,0,.5);opacity:0;pointer-events:none;transition:.18s ease}
-  #toast.show{opacity:1}
-  #toast.err{background:#7f1d1d;border-color:#f87171}
-
-  @media (max-width:720px){
-    .tally-grid{grid-template-columns:1fr}
-    .actions{grid-template-columns:repeat(3,1fr)}
-    .ov-grid{grid-template-columns:repeat(4,1fr)}
-    .out-grid{grid-template-columns:repeat(2,1fr)}
-    .aud-row{grid-template-columns:110px 40px 1fr 38px;gap:6px}
-  }
-</style>
-</head>
-<body>
-<div class="wrap">
-  <header>
-    <div class="brand"><span id="connDot" class="dot"></span><span>LiveMix Controller</span></div>
-    <div class="pills">
-      <span id="pillRec" class="pill">REC</span>
-      <span id="pillStrm" class="pill">STREAM</span>
-      <span id="pillExt" class="pill">EXT</span>
-      <span id="pillFps" class="pill">FPS –</span>
-      <a class="nav" href="/telestrator/">Telestrator</a>
-    </div>
-  </header>
-
-  <section class="tally-grid">
-    <div class="tally pvw"><small>PREVIEW</small><div id="pvwName" class="name">—</div></div>
-    <div class="tally pgm"><small>PROGRAM (ON AIR)</small><div id="pgmName" class="name">—</div></div>
-  </section>
-
-  <section class="card">
-    <h2><span>Transitions</span><span>Keys: Space Cut · F Fade · 1–9 Preview</span></h2>
-    <div class="actions">
-      <button class="btn-cut" onclick="send('Cut')">CUT</button>
-      <button class="btn-fade" onclick="send('Fade 500')">FADE 0.5s</button>
-      <button class="btn-fade" onclick="send('Fade 1000')">FADE 1s</button>
-      <button class="btn-fade" onclick="send('Fade 2000')">FADE 2s</button>
-      <button id="btnFtb" class="btn-ftb" onclick="send('FTB')">FTB</button>
-    </div>
-  </section>
-
-  <section class="card">
-    <h2><span>Inputs</span><span id="inputCount">0 inputs</span></h2>
-    <div id="inputs" class="inputs-grid"></div>
-  </section>
-
-  <section class="card">
-    <h2>Overlays</h2>
-    <div id="overlays" class="ov-grid"></div>
-  </section>
-
-  <section class="card">
-    <h2>Outputs &amp; Capture</h2>
-    <div class="out-grid">
-      <button id="btnRec" class="btn-out" onclick="toggleOut('rec')">● Record</button>
-      <button id="btnStrm" class="btn-out" onclick="toggleOut('strm')">▲ Stream</button>
-      <button id="btnExt" class="btn-out" onclick="toggleOut('ext')">◧ External</button>
-      <button onclick="send('Snapshot')">📷 Snapshot</button>
-    </div>
-  </section>
-
-  <section class="card">
-    <h2>Audio Mixer</h2>
-    <div id="audio" class="audio-list"></div>
-  </section>
-</div>
-<div id="authGate">
-  <form class="auth-box" onsubmit="submitPassword(event)">
-    <h3>🔒 LiveMix Controller Locked</h3>
-    <div style="font-size:12px;color:var(--dim)">Enter the password set in LiveMix → Settings → Web Controller.</div>
-    <input id="pwInput" type="password" placeholder="Password" autocomplete="current-password" required>
-    <div id="authErr" class="auth-err"></div>
-    <button type="submit" class="btn-cut">Unlock</button>
-  </form>
-</div>
-<div id="toast" role="status"></div>
-
-<script>
-let lastState = null;
-let prevJson = '';
-let toastTimer = null;
-let draggingAudio = false;
-let webPassword = sessionStorage.getItem('livemix_pw') || '';
-
-function authHeaders(extra){
-  const h = Object.assign({}, extra || {});
-  if (webPassword) h['X-LiveMix-Password'] = webPassword;
-  return h;
-}
-
-function showAuth(msg){
-  document.querySelector('#authGate').className = 'show';
-  document.querySelector('#authErr').textContent = msg || '';
-  document.querySelector('#pwInput').focus();
-}
-
-function submitPassword(e){
-  e.preventDefault();
-  webPassword = document.querySelector('#pwInput').value;
-  sessionStorage.setItem('livemix_pw', webPassword);
-  document.querySelector('#authErr').textContent = '';
-  document.querySelector('#authGate').className = '';
-  prevJson = '';
-  refresh();
-}
-
-function showToast(text, isErr){
-  const el = document.querySelector('#toast');
-  el.textContent = text;
-  el.className = 'show' + (isErr ? ' err' : '');
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { el.className = ''; }, 2200);
-}
-
-async function send(command){
-  try {
-    const res = await fetch('/command', {
-      method:'POST',
-      headers:authHeaders({'X-LiveMix-Control':'1'}),
-      body:command
-    });
-    if (res.status === 401) {
-      showAuth('Password required or incorrect');
-      return;
-    }
-    const txt = await res.text();
-    showToast(txt || (res.ok ? 'OK' : 'Error'), !res.ok);
-    if (res.ok) setTimeout(refresh, 80);
-  } catch {
-    showToast('Connection failed', true);
-  }
-}
-
-function toggleOut(kind){
-  if (!lastState) return;
-  if (kind === 'rec') send(lastState.recording ? 'StopRecording' : 'StartRecording');
-  if (kind === 'strm') send(lastState.streaming ? 'StopStreaming' : 'StartStreaming');
-  if (kind === 'ext') send(lastState.external ? 'StopExternal' : 'StartExternal');
-}
-
-function render(s){
-  lastState = s;
-  const dot = document.querySelector('#connDot');
-  dot.className = 'dot ok';
-  const findName = id => {
-    const found = (s.inputs || []).find(i => i.id === id);
-    return found ? (found.number + ' · ' + found.name) : '—';
-  };
-  document.querySelector('#pvwName').textContent = findName(s.preview);
-  document.querySelector('#pgmName').textContent = findName(s.program);
-  document.querySelector('#pillRec').className = 'pill' + (s.recording ? ' on-red' : '');
-  document.querySelector('#pillStrm').className = 'pill' + (s.streaming ? ' on-red' : '');
-  document.querySelector('#pillExt').className = 'pill' + (s.external ? ' on-amber' : '');
-  const fps = s.stats && s.stats.fps != null ? Math.round(s.stats.fps) : '–';
-  document.querySelector('#pillFps').textContent = 'FPS ' + fps;
-  document.querySelector('#btnFtb').className = 'btn-ftb' + (s.ftb ? ' on' : '');
-  document.querySelector('#btnRec').className = 'btn-out' + (s.recording ? ' on' : '');
-  document.querySelector('#btnRec').textContent = s.recording ? '■ Stop Record' : '● Record';
-  document.querySelector('#btnStrm').className = 'btn-out' + (s.streaming ? ' on' : '');
-  document.querySelector('#btnStrm').textContent = s.streaming ? '■ Stop Stream' : '▲ Stream';
-  document.querySelector('#btnExt').className = 'btn-out' + (s.external ? ' on' : '');
-  document.querySelector('#btnExt').textContent = s.external ? '■ Stop External' : '◧ External';
-
-  const inputs = s.inputs || [];
-  document.querySelector('#inputCount').textContent = inputs.length + ' inputs';
-  document.querySelector('#inputs').replaceChildren(...inputs.map(src => {
-    const box = document.createElement('div');
-    const cls = src.id === s.program ? ' is-pgm' : src.id === s.preview ? ' is-pvw' : '';
-    box.className = 'inp' + cls;
-    const top = document.createElement('div');
-    top.className = 'inp-top';
-    const num = document.createElement('span');
-    num.className = 'inp-num';
-    num.textContent = src.number;
-    const nm = document.createElement('span');
-    nm.className = 'inp-name';
-    nm.textContent = src.name;
-    nm.title = src.name;
-    top.append(num, nm);
-    const btns = document.createElement('div');
-    btns.className = 'inp-btns';
-    const pvw = document.createElement('button');
-    pvw.textContent = 'PVW';
-    pvw.onclick = () => send('Preview ' + src.number);
-    const cut = document.createElement('button');
-    cut.className = 'cut-mini';
-    cut.textContent = 'CUT';
-    cut.onclick = () => send('ActiveInput ' + src.number);
-    btns.append(pvw, cut);
-    box.append(top, btns);
-    return box;
-  }));
-
-  document.querySelector('#overlays').replaceChildren(...(s.overlays || []).map((ov, i) => {
-    const b = document.createElement('button');
-    b.className = 'ov-btn' + (ov.on ? ' on' : '');
-    b.textContent = 'OV ' + (i + 1);
-    b.disabled = !ov.assigned && !ov.on;
-    b.setAttribute('aria-pressed', ov.on);
-    b.onclick = () => send('Overlay ' + (i + 1));
-    return b;
-  }));
-
-  if (!draggingAudio) {
-    const rows = [];
-    rows.push(audioRow('Master', s.master_on !== false, Math.round(s.master_volume ?? 100),
-      () => send(s.master_on !== false ? 'MasterAudioOff' : 'MasterAudioOn'),
-      v => send('SetMasterVolume ' + v)));
-    for (const src of inputs.filter(i => i.has_audio)) {
-      const on = src.audio_on !== false;
-      rows.push(audioRow(src.number + ' · ' + src.name, on, Math.round(src.volume ?? 100),
-        () => send((on ? 'AudioOff ' : 'AudioOn ') + src.number),
-        v => send('SetVolume ' + src.number + ' ' + v)));
-    }
-    document.querySelector('#audio').replaceChildren(...rows);
-  }
-}
-
-function audioRow(title, on, vol, onMute, onVol){
-  const row = document.createElement('div');
-  row.className = 'aud-row';
-  const name = document.createElement('div');
-  name.className = 'aud-name';
-  name.textContent = title;
-  name.title = title;
-  const mute = document.createElement('button');
-  mute.className = 'aud-mute' + (on ? '' : ' muted');
-  mute.textContent = on ? '🔊' : '🔇';
-  mute.title = on ? 'Mute' : 'Unmute';
-  mute.onclick = onMute;
-  const slider = document.createElement('input');
-  slider.type = 'range'; slider.min = 0; slider.max = 100; slider.value = vol;
-  const val = document.createElement('div');
-  val.className = 'aud-val';
-  val.textContent = vol + '%';
-  slider.onpointerdown = () => { draggingAudio = true; };
-  slider.onpointerup = () => { draggingAudio = false; };
-  slider.oninput = () => { val.textContent = slider.value + '%'; };
-  slider.onchange = () => { draggingAudio = false; onVol(slider.value); };
-  row.append(name, mute, slider, val);
-  return row;
-}
-
-async function refresh(){
-  try {
-    const res = await fetch('/state', {cache:'no-store', headers:authHeaders()});
-    if (res.status === 401) {
-      showAuth(webPassword ? 'Incorrect password' : '');
-      return;
-    }
-    const txt = await res.text();
-    if (txt !== prevJson) {
-      prevJson = txt;
-      render(JSON.parse(txt));
-    }
-  } catch {
-    prevJson = '';
-    document.querySelector('#connDot').className = 'dot';
-    document.querySelector('#pvwName').textContent = 'Disconnected';
-    document.querySelector('#pgmName').textContent = 'Disconnected';
-  } finally {
-    setTimeout(refresh, 400);
-  }
-}
-
-document.addEventListener('keydown', e => {
-  if (['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName)) return;
-  if (e.code === 'Space') { e.preventDefault(); send('Cut'); }
-  else if (e.key === 'f' || e.key === 'F') { send('Fade 500'); }
-  else if (e.key >= '1' && e.key <= '9') { send('Preview ' + e.key); }
-});
-
-refresh();
-</script>
-</body>
-</html>"#;
+const WEB_PAGE: &str = include_str!("../assets/web/controller.html");
 
 /// Telestrator page of the original (\telestrator\), drawing over the program picture.
-const TELESTRATOR_PAGE: &str = r#"<!doctype html><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>LiveMix Telestrator</title>
-<style>
-  html,body{margin:0;height:100%;background:#111;color:#eee;font:13px system-ui,sans-serif;overflow:hidden}
-  #bar{display:flex;gap:6px;align-items:center;padding:6px;flex-wrap:wrap}
-  #bar button{background:#293038;color:#eee;border:1px solid #404b56;border-radius:3px;padding:5px 9px}
-  .sw{width:26px;height:26px;border-radius:3px;border:2px solid #111;padding:0}
-  .sw.on{border-color:#fff}
-  #canvas{position:absolute;inset:44px 0 0 0;width:100%;height:calc(100% - 44px);touch-action:none;background:#000}
-</style>
-<div id="bar">
-  <span>Colour</span>
-  <button class="sw on" data-c="255,60,60" style="background:rgb(255,60,60)"></button>
-  <button class="sw" data-c="60,220,60" style="background:rgb(60,220,60)"></button>
-  <button class="sw" data-c="60,120,255" style="background:rgb(60,120,255)"></button>
-  <button class="sw" data-c="255,220,60" style="background:rgb(255,220,60)"></button>
-  <button class="sw" data-c="255,255,255" style="background:rgb(255,255,255)"></button>
-  <span>Width</span><input id="width" type="range" min="1" max="24" value="7">
-  <button id="undo">Undo</button><button id="clear">Clear</button>
-  <span id="status" role="status"></span>
-</div>
-<canvas id="canvas"></canvas>
-<script>
-const canvas = document.querySelector('#canvas'), ctx = canvas.getContext('2d');
-const status = document.querySelector('#status');
-let colour = [255,60,60], drawing = false, points = [], local = [];
-function resize() {
-  canvas.width = canvas.clientWidth; canvas.height = canvas.clientHeight;
-  redraw();
-}
-function redraw() {
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  for (const s of local) line(s);
-}
-function line(s) {
-  if (s.points.length < 1) return;
-  ctx.strokeStyle = `rgb(${s.colour[0]},${s.colour[1]},${s.colour[2]})`;
-  ctx.lineWidth = Math.max(1, s.width * canvas.clientHeight);
-  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-  ctx.beginPath();
-  const at = p => [p[0] * canvas.width, p[1] * canvas.height];
-  let [x, y] = at(s.points[0]); ctx.moveTo(x, y);
-  for (const p of s.points.slice(1)) { [x, y] = at(p); ctx.lineTo(x, y); }
-  if (s.points.length === 1) ctx.lineTo(x + 0.1, y + 0.1);
-  ctx.stroke();
-}
-async function post(payload) {
-  try {
-    const response = await fetch('/telestrator/stroke', {method:'POST',
-      headers:{'X-LiveMix-Control':'1','Content-Type':'application/json'}, body:JSON.stringify(payload)});
-    status.textContent = response.ok ? '' : 'Not accepted';
-  } catch { status.textContent = 'Connection failed'; }
-}
-function point(event) {
-  const r = canvas.getBoundingClientRect();
-  return [Math.min(1, Math.max(0, (event.clientX - r.left) / r.width)),
-          Math.min(1, Math.max(0, (event.clientY - r.top) / r.height))];
-}
-function stroke() {
-  return {points, colour, width: Number(document.querySelector('#width').value) / 1080 * 24};
-}
-canvas.addEventListener('pointerdown', event => {
-  canvas.setPointerCapture(event.pointerId);
-  drawing = true; points = [point(event)];
-  const preview = stroke(); local.push(preview);
-  redraw();
-});
-canvas.addEventListener('pointermove', event => {
-  if (!drawing) return;
-  points.push(point(event));
-  local[local.length - 1] = stroke();
-  redraw();
-});
-canvas.addEventListener('pointerup', async () => {
-  if (!drawing) return;
-  drawing = false;
-  if (points.length === 0) return;
-  await post(stroke());
-});
-document.querySelectorAll('.sw').forEach(button => button.addEventListener('click', () => {
-  document.querySelectorAll('.sw').forEach(other => other.classList.remove('on'));
-  button.classList.add('on');
-  colour = button.dataset.c.split(',').map(Number);
-}));
-document.querySelector('#undo').addEventListener('click', async () => {
-  local.pop(); redraw(); await post({undo:true});
-});
-document.querySelector('#clear').addEventListener('click', async () => {
-  local.length = 0; redraw(); await post({clear:true});
-});
-addEventListener('resize', resize);
-resize();
-</script>"#;
+const TELESTRATOR_PAGE: &str = include_str!("../assets/web/telestrator.html");
 
 /// One stroke received from the Telestrator web page.
 #[derive(Clone, Debug, Default, serde::Deserialize)]
@@ -690,11 +236,54 @@ impl Stats {
     }
 }
 
-#[derive(Clone, Debug)]
+/// Dedicated Tally Light web page (`/tally`) for phones, tablets, and stage monitors.
+const TALLY_PAGE: &str = include_str!("../assets/web/tally.html");
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WebConfig {
     pub port: u16,
     pub lan: bool,
     pub password: String,
+    /// 0 = Preview and Output, 1 = Output, 2 = Preview, 3 = None.
+    pub video_source: u8,
+    /// 0 = Low (5 fps), 1 = Medium (12 fps), 2 = High (24 fps).
+    pub video_quality: u8,
+    pub username: String,
+    pub allow_controller: bool,
+    pub allow_tally: bool,
+    pub allow_api: bool,
+    pub allow_localhost: bool,
+    pub lan_only: bool,
+    pub tcp_enabled: bool,
+    pub tcp_port: u16,
+}
+
+impl WebConfig {
+    pub fn video_fps(&self) -> u8 {
+        match self.video_quality {
+            0 => 5,
+            2 => 24,
+            _ => 12,
+        }
+    }
+
+    pub fn from_settings(c: &crate::model::Settings) -> Self {
+        Self {
+            port: c.web_port,
+            lan: c.web_lan,
+            password: c.web_password.clone(),
+            video_source: c.web_video_source,
+            video_quality: c.web_video_quality,
+            username: c.web_username.clone(),
+            allow_controller: c.web_allow_controller,
+            allow_tally: c.web_allow_tally,
+            allow_api: c.web_allow_api,
+            allow_localhost: c.web_allow_localhost,
+            lan_only: c.web_lan_only,
+            tcp_enabled: c.web_tcp_enabled,
+            tcp_port: c.web_tcp_port,
+        }
+    }
 }
 
 impl Default for WebConfig {
@@ -703,6 +292,16 @@ impl Default for WebConfig {
             port: 8088,
             lan: false,
             password: String::new(),
+            video_source: 0,
+            video_quality: 1,
+            username: "admin".into(),
+            allow_controller: false,
+            allow_tally: true,
+            allow_api: false,
+            allow_localhost: true,
+            lan_only: true,
+            tcp_enabled: false,
+            tcp_port: 8099,
         }
     }
 }
@@ -718,14 +317,54 @@ pub fn local_lan_ip() -> Option<String> {
     }
 }
 
+/// Returns true for loopback, private RFC1918, link-local, and IPv6 ULA/link-local addresses.
+pub fn is_lan_ip(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(v4) => {
+            v4.is_loopback() || v4.is_private() || v4.is_link_local()
+        }
+        std::net::IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return v4.is_loopback() || v4.is_private() || v4.is_link_local();
+            }
+            let seg = v6.segments()[0];
+            v6.is_loopback() || (seg & 0xfe00) == 0xfc00 || (seg & 0xffc0) == 0xfe80
+        }
+    }
+}
+
+struct SharedState {
+    snapshot: Mutex<String>,
+    tally_json: Mutex<String>,
+    tally_code: Mutex<String>,
+    preview_jpg: Mutex<Option<Arc<Vec<u8>>>>,
+    output_jpg: Mutex<Option<Arc<Vec<u8>>>>,
+    last_video_req: Mutex<Option<Instant>>,
+    last_video_push: Mutex<Option<Instant>>,
+}
+
+impl Default for SharedState {
+    fn default() -> Self {
+        Self {
+            snapshot: Mutex::new("{}".into()),
+            tally_json: Mutex::new(r#"{"program":null,"preview":null,"inputs":[]}"#.into()),
+            tally_code: Mutex::new(String::new()),
+            preview_jpg: Mutex::new(None),
+            output_jpg: Mutex::new(None),
+            last_video_req: Mutex::new(None),
+            last_video_push: Mutex::new(None),
+        }
+    }
+}
+
 pub struct Remote {
     requests: mpsc::Receiver<String>,
     strokes: mpsc::Receiver<StrokeMessage>,
-    snapshot: Arc<Mutex<String>>,
+    shared: Arc<SharedState>,
     last_publish: Cell<Option<Instant>>,
     stop: Arc<AtomicBool>,
-    port: u16,
-    lan: bool,
+    cfg: WebConfig,
+    tcp_status: Option<Result<u16, String>>,
 }
 
 impl Drop for Remote {
@@ -737,71 +376,212 @@ impl Drop for Remote {
 impl Remote {
     pub fn start_with(cfg: &WebConfig) -> std::io::Result<Self> {
         let port = if cfg.port == 0 { 8088 } else { cfg.port };
+        let tcp_port = if cfg.tcp_port == 0 { 8099 } else { cfg.tcp_port };
         let bind_ip = if cfg.lan { "0.0.0.0" } else { "127.0.0.1" };
         let listener = TcpListener::bind((bind_ip, port))?;
         listener.set_nonblocking(true)?;
-        let (tx, requests) = mpsc::sync_channel(8);
+        let (tx, requests) = mpsc::sync_channel(16);
         let (stroke_tx, strokes) = mpsc::sync_channel(64);
         let stop = Arc::new(AtomicBool::new(false));
         let running = stop.clone();
-        let snapshot = Arc::new(Mutex::new("{}".into()));
-        let worker_snapshot = snapshot.clone();
-        let worker_cfg = WebConfig {
-            port,
-            lan: cfg.lan,
-            password: cfg.password.clone(),
-        };
+        let shared = Arc::new(SharedState::default());
+        let worker_shared = shared.clone();
+        let mut worker_cfg = cfg.clone();
+        worker_cfg.port = port;
+        worker_cfg.tcp_port = tcp_port;
+        let http_cfg = worker_cfg.clone();
+        let http_tx = tx.clone();
         std::thread::spawn(move || {
             while !running.load(Ordering::Acquire) {
                 match listener.accept() {
-                    Ok((socket, _)) => {
-                        let _ = request(socket, &tx, &stroke_tx, &worker_snapshot, &worker_cfg);
+                    Ok((socket, peer)) => {
+                        let _ = request_with_peer(
+                            socket,
+                            peer.ip(),
+                            &http_tx,
+                            &stroke_tx,
+                            &worker_shared,
+                            &http_cfg,
+                        );
                     }
                     Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                        std::thread::sleep(Duration::from_millis(25))
+                        std::thread::sleep(Duration::from_millis(20))
                     }
                     Err(_) => break,
                 }
             }
         });
+
+        let tcp_status = if worker_cfg.tcp_enabled {
+            match TcpListener::bind((bind_ip, tcp_port)) {
+                Ok(tcp_listener) => {
+                    let _ = tcp_listener.set_nonblocking(true);
+                    let tcp_stop = stop.clone();
+                    let tcp_shared = shared.clone();
+                    let tcp_tx = tx.clone();
+                    let lan_only = worker_cfg.lan_only;
+                    std::thread::spawn(move || {
+                        while !tcp_stop.load(Ordering::Acquire) {
+                            match tcp_listener.accept() {
+                                Ok((socket, peer)) => {
+                                    if lan_only && !is_lan_ip(peer.ip()) {
+                                        continue;
+                                    }
+                                    let c_stop = tcp_stop.clone();
+                                    let c_shared = tcp_shared.clone();
+                                    let c_tx = tcp_tx.clone();
+                                    std::thread::spawn(move || {
+                                        let _ = handle_tcp_client(socket, &c_stop, &c_shared, &c_tx);
+                                    });
+                                }
+                                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                                    std::thread::sleep(Duration::from_millis(30))
+                                }
+                                Err(_) => break,
+                            }
+                        }
+                    });
+                    Some(Ok(tcp_port))
+                }
+                Err(err) => Some(Err(err.to_string())),
+            }
+        } else {
+            None
+        };
+
         Ok(Self {
             requests,
             strokes,
             stop,
-            snapshot,
+            shared,
             last_publish: Cell::new(None),
-            port,
-            lan: cfg.lan,
+            cfg: worker_cfg,
+            tcp_status,
         })
     }
 
+    pub fn config(&self) -> &WebConfig {
+        &self.cfg
+    }
+
+    pub fn tcp_status(&self) -> Option<&Result<u16, String>> {
+        self.tcp_status.as_ref()
+    }
+
     pub fn url(&self) -> String {
-        if self.lan {
+        if self.cfg.lan {
             if let Some(ip) = local_lan_ip() {
-                return format!("http://{ip}:{}", self.port);
+                return format!("http://{ip}:{}", self.cfg.port);
             }
         }
-        format!("http://127.0.0.1:{}", self.port)
+        format!("http://127.0.0.1:{}", self.cfg.port)
+    }
+
+    /// True if a browser recently requested Preview or Output video frames and enough time passed
+    /// for the configured `video_quality` FPS.
+    pub fn wants_video_due(&self, now: Instant) -> bool {
+        if self.cfg.video_source == 3 {
+            return false;
+        }
+        let recent = self
+            .shared
+            .last_video_req
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_some_and(|last| now.duration_since(last) < Duration::from_secs(3));
+        if !recent {
+            return false;
+        }
+        let min_gap = Duration::from_millis((1000 / u64::from(self.cfg.video_fps().max(1))).max(40));
+        let mut last_push = self
+            .shared
+            .last_video_push
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if last_push.is_some_and(|t| now.duration_since(t) < min_gap) {
+            return false;
+        }
+        *last_push = Some(now);
+        true
+    }
+
+    pub fn video_flags(&self) -> (bool, bool, u8) {
+        let pvw = self.cfg.video_source == 0 || self.cfg.video_source == 2;
+        let pgm = self.cfg.video_source == 0 || self.cfg.video_source == 1;
+        let max_w: u32 = match self.cfg.video_quality {
+            0 => 480,
+            2 => 854,
+            _ => 640,
+        };
+        (pvw, pgm, (max_w / 16) as u8)
+    }
+
+    pub fn video_sender(&self) -> impl Fn(Option<Vec<u8>>, Option<Vec<u8>>) + Send + 'static {
+        let shared = self.shared.clone();
+        move |preview, output| {
+            if let Some(bytes) = preview {
+                *shared.preview_jpg.lock().unwrap_or_else(|e| e.into_inner()) =
+                    Some(Arc::new(bytes));
+            }
+            if let Some(bytes) = output {
+                *shared.output_jpg.lock().unwrap_or_else(|e| e.into_inner()) =
+                    Some(Arc::new(bytes));
+            }
+        }
     }
 
     pub fn publish(&self, switcher: &Switcher, now: Instant, stats: &Stats) {
         if self
             .last_publish
             .get()
-            .is_some_and(|last| now.duration_since(last) < Duration::from_millis(250))
+            .is_some_and(|last| now.duration_since(last) < Duration::from_millis(200))
         {
             return;
         }
         self.last_publish.set(Some(now));
+        let mut tally_code = String::with_capacity(switcher.inputs.len());
+        let mut tally_inputs = Vec::with_capacity(switcher.inputs.len());
         let inputs: Vec<_> = switcher
             .inputs
             .iter()
             .enumerate()
             .map(|(index, input)| {
+                let state = if switcher.output == Some(input.id) {
+                    tally_code.push('1');
+                    "pgm"
+                } else if switcher.preview == Some(input.id) {
+                    tally_code.push('2');
+                    "pvw"
+                } else {
+                    tally_code.push('0');
+                    "off"
+                };
+                tally_inputs.push(serde_json::json!({
+                    "id": input.id,
+                    "number": index + 1,
+                    "name": input.title,
+                    "state": state,
+                }));
+                let type_label = match &input.kind {
+                    crate::model::Kind::Device { link, .. } if link.starts_with("ndi:") => "NDI",
+                    crate::model::Kind::Device { link, .. } if link.starts_with("omt:") => "OMT",
+                    crate::model::Kind::Device { link, .. } if link.starts_with("srt:") => "SRT",
+                    crate::model::Kind::Device { .. } => "Camera",
+                    crate::model::Kind::VideoFile { .. } | crate::model::Kind::Video { .. } => "Video",
+                    crate::model::Kind::ImageFile { .. } | crate::model::Kind::Image(_) => "Image",
+                    crate::model::Kind::GtTitle { .. } | crate::model::Kind::Title { .. } => "Title",
+                    crate::model::Kind::Presentation { .. } => "Presentation",
+                    crate::model::Kind::AudioFile { .. } => "Audio",
+                    crate::model::Kind::Desktop => "Desktop",
+                    crate::model::Kind::Web { .. } => "Web",
+                    crate::model::Kind::Clock => "Clock",
+                    _ => "Input",
+                };
                 serde_json::json!({
                     "id": input.id,
                     "number": index + 1,
                     "name": input.title,
+                    "type": type_label,
                     "has_audio": input.kind.has_audio(),
                     "audio_on": input.audio_on,
                     "volume": input.volume,
@@ -827,13 +607,20 @@ impl Remote {
             "ftb": switcher.ftb_on,
             "master_on": switcher.master_on,
             "master_volume": switcher.master_volume,
+            "video_source": self.cfg.video_source,
+            "video_fps": self.cfg.video_fps(),
             "stats": stats.to_json(),
         })
         .to_string();
-        *self
-            .snapshot
-            .lock()
-            .unwrap_or_else(|error| error.into_inner()) = snapshot;
+        let tally_json = serde_json::json!({
+            "program": switcher.output,
+            "preview": switcher.preview,
+            "inputs": tally_inputs,
+        })
+        .to_string();
+        *self.shared.snapshot.lock().unwrap_or_else(|e| e.into_inner()) = snapshot;
+        *self.shared.tally_json.lock().unwrap_or_else(|e| e.into_inner()) = tally_json;
+        *self.shared.tally_code.lock().unwrap_or_else(|e| e.into_inner()) = tally_code;
     }
 
     pub fn receive(&self) -> Option<String> {
@@ -846,13 +633,309 @@ impl Remote {
     }
 }
 
-fn request(
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PageKind {
+    Controller,
+    Tally,
+    Api,
+}
+
+fn check_auth(
+    cfg: &WebConfig,
+    peer_ip: std::net::IpAddr,
+    page: PageKind,
+    user_hdr: Option<&str>,
+    pw_hdr: Option<&str>,
+    basic_hdr: Option<&str>,
+    query: &str,
+) -> bool {
+    if cfg.password.is_empty() {
+        return true;
+    }
+    if cfg.allow_localhost && peer_ip.is_loopback() {
+        return true;
+    }
+    match page {
+        PageKind::Controller if cfg.allow_controller => return true,
+        PageKind::Tally if cfg.allow_tally => return true,
+        PageKind::Api if cfg.allow_api => return true,
+        _ => {}
+    }
+    let expected_user = cfg.username.trim();
+    let user_matches = |u: &str| expected_user.is_empty() || u == expected_user;
+
+    if let Some(pw) = pw_hdr {
+        if pw == cfg.password && user_hdr.is_none_or(user_matches) {
+            return true;
+        }
+    }
+    if let Some(basic) = basic_hdr {
+        if let Some(encoded) = basic.strip_prefix("Basic ").or_else(|| basic.strip_prefix("basic ")) {
+            use base64::Engine;
+            if let Ok(decoded) = base64::engine::general_purpose::STANDARD.decode(encoded.trim()) {
+                if let Ok(pair) = String::from_utf8(decoded) {
+                    if let Some((u, p)) = pair.split_once(':') {
+                        if user_matches(u) && p == cfg.password {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if !query.is_empty() {
+        let mut qu = None;
+        let mut qp = None;
+        for (k, v) in parse_query(query) {
+            if k.eq_ignore_ascii_case("u") || k.eq_ignore_ascii_case("username") {
+                qu = Some(v);
+            } else if k.eq_ignore_ascii_case("p") || k.eq_ignore_ascii_case("password") {
+                qp = Some(v);
+            }
+        }
+        if let Some(p) = qp {
+            if p == cfg.password && qu.as_deref().is_none_or(user_matches) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn percent_decode(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'+' => {
+                out.push(b' ');
+                i += 1;
+            }
+            b'%' if i + 2 < bytes.len() => {
+                if let Ok(hex) = std::str::from_utf8(&bytes[i + 1..i + 3]) {
+                    if let Ok(val) = u8::from_str_radix(hex, 16) {
+                        out.push(val);
+                        i += 3;
+                        continue;
+                    }
+                }
+                out.push(b'%');
+                i += 1;
+            }
+            b => {
+                out.push(b);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn parse_query(query: &str) -> Vec<(String, String)> {
+    query
+        .split('&')
+        .filter(|part| !part.is_empty())
+        .map(|part| {
+            let (k, v) = part.split_once('=').unwrap_or((part, ""));
+            (percent_decode(k), percent_decode(v))
+        })
+        .collect()
+}
+
+fn api_function_to_command(func: &str, input: Option<&str>, value: Option<&str>) -> Option<String> {
+    let f = func.trim().to_ascii_lowercase();
+    let num = input.and_then(|s| s.trim().parse::<usize>().ok()).filter(|n| *n > 0);
+    let val = value.map(str::trim).filter(|s| !s.is_empty());
+    let cmd = match f.as_str() {
+        "cut" => "Cut".into(),
+        "fade" | "transition1" => {
+            let ms = val.and_then(|v| v.parse::<u32>().ok()).unwrap_or(500).clamp(1, 60_000);
+            format!("Fade {ms}")
+        }
+        "activeinput" => format!("ActiveInput {}", num?),
+        "previewinput" | "preview" => format!("Preview {}", num?),
+        "ftb" | "fadetoblack" => "FTB".into(),
+        "startrecording" => "StartRecording".into(),
+        "stoprecording" => "StopRecording".into(),
+        "startstreaming" => "StartStreaming".into(),
+        "stopstreaming" => "StopStreaming".into(),
+        "startexternal" => "StartExternal".into(),
+        "stopexternal" => "StopExternal".into(),
+        "snapshot" => "Snapshot".into(),
+        "masteraudioon" => "MasterAudioOn".into(),
+        "masteraudiooff" => "MasterAudioOff".into(),
+        "audioon" => format!("AudioOn {}", num?),
+        "audiooff" => format!("AudioOff {}", num?),
+        "setmastervolume" => {
+            let v = val?.parse::<f32>().ok()?.clamp(0.0, 100.0);
+            format!("SetMasterVolume {v}")
+        }
+        "setvolume" => {
+            let v = val?.parse::<f32>().ok()?.clamp(0.0, 100.0);
+            format!("SetVolume {} {v}", num?)
+        }
+        "overlay" => {
+            let ch = num.or_else(|| val.and_then(|v| v.parse::<usize>().ok()))?;
+            if (1..=crate::model::OVERLAY_CHANNELS).contains(&ch) {
+                format!("Overlay {ch}")
+            } else {
+                return None;
+            }
+        }
+        "nextslide" => "NextSlide".into(),
+        "previousslide" => "PreviousSlide".into(),
+        "setslide" => format!("SetSlide {}", val?.parse::<usize>().ok()?),
+        other if other.starts_with("overlayinput") => {
+            let rest = &other["overlayinput".len()..];
+            let ch = rest.trim_end_matches("in").trim_end_matches("out").parse::<usize>().ok()?;
+            if (1..=crate::model::OVERLAY_CHANNELS).contains(&ch) {
+                format!("Overlay {ch}")
+            } else {
+                return None;
+            }
+        }
+        _ => return None,
+    };
+    if parse(&cmd).is_ok_and(|steps| steps.len() == 1) || is_web_action(&cmd) {
+        Some(cmd)
+    } else {
+        None
+    }
+}
+
+fn handle_tcp_client(
+    socket: TcpStream,
+    stop: &AtomicBool,
+    shared: &SharedState,
+    tx: &mpsc::SyncSender<String>,
+) -> std::io::Result<()> {
+    socket.set_read_timeout(Some(Duration::from_millis(200)))?;
+    socket.set_write_timeout(Some(Duration::from_millis(500)))?;
+    let mut writer = socket.try_clone()?;
+    let mut reader = BufReader::new(socket);
+    write!(writer, "VERSION OK 1.0 LiveMix\r\n")?;
+    writer.flush()?;
+    let mut subscribed_tally = false;
+    let mut last_tally = String::new();
+    let mut line = String::new();
+    while !stop.load(Ordering::Acquire) {
+        if subscribed_tally {
+            let cur = shared
+                .tally_code
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone();
+            if cur != last_tally {
+                last_tally = cur;
+                write!(writer, "TALLY OK {last_tally}\r\n")?;
+                writer.flush()?;
+            }
+        }
+        line.clear();
+        match reader.read_line(&mut line) {
+            Ok(0) => break,
+            Ok(_) => {
+                let trimmed = line.trim();
+                if trimmed.is_empty() {
+                    continue;
+                }
+                let mut parts = trimmed.split_whitespace();
+                let cmd = parts.next().unwrap_or_default().to_ascii_uppercase();
+                match cmd.as_str() {
+                    "VERSION" => {
+                        write!(writer, "VERSION OK 1.0 LiveMix\r\n")?;
+                    }
+                    "TALLY" => {
+                        let code = shared
+                            .tally_code
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .clone();
+                        write!(writer, "TALLY OK {code}\r\n")?;
+                    }
+                    "SUBSCRIBE" => {
+                        let topic = parts.next().unwrap_or_default().to_ascii_uppercase();
+                        if topic == "TALLY" {
+                            subscribed_tally = true;
+                            last_tally = shared
+                                .tally_code
+                                .lock()
+                                .unwrap_or_else(|e| e.into_inner())
+                                .clone();
+                            write!(writer, "SUBSCRIBE OK TALLY\r\nTALLY OK {last_tally}\r\n")?;
+                        } else {
+                            write!(writer, "SUBSCRIBE ER Unknown topic\r\n")?;
+                        }
+                    }
+                    "UNSUBSCRIBE" => {
+                        let topic = parts.next().unwrap_or_default().to_ascii_uppercase();
+                        if topic == "TALLY" {
+                            subscribed_tally = false;
+                            write!(writer, "UNSUBSCRIBE OK TALLY\r\n")?;
+                        } else {
+                            write!(writer, "UNSUBSCRIBE ER Unknown topic\r\n")?;
+                        }
+                    }
+                    "FUNCTION" => {
+                        let func = parts.next().unwrap_or_default();
+                        let mut input = None;
+                        let mut value = None;
+                        for token in parts {
+                            if let Some((k, v)) = token.split_once('=') {
+                                if k.eq_ignore_ascii_case("Input") {
+                                    input = Some(v);
+                                } else if k.eq_ignore_ascii_case("Value") {
+                                    value = Some(v);
+                                }
+                            } else if input.is_none() && token.parse::<usize>().is_ok() {
+                                input = Some(token);
+                            } else if value.is_none() {
+                                value = Some(token);
+                            }
+                        }
+                        if let Some(mapped) = api_function_to_command(func, input, value) {
+                            if tx.try_send(mapped.clone()).is_ok() {
+                                write!(writer, "FUNCTION OK {mapped}\r\n")?;
+                            } else {
+                                write!(writer, "FUNCTION ER Queue full\r\n")?;
+                            }
+                        } else {
+                            write!(writer, "FUNCTION ER Unknown or invalid function\r\n")?;
+                        }
+                    }
+                    "QUIT" => {
+                        break;
+                    }
+                    _ => {
+                        write!(writer, "{cmd} ER Unknown command\r\n")?;
+                    }
+                }
+                writer.flush()?;
+            }
+            Err(e)
+                if e.kind() == std::io::ErrorKind::WouldBlock
+                    || e.kind() == std::io::ErrorKind::TimedOut =>
+            {
+                continue;
+            }
+            Err(_) => break,
+        }
+    }
+    Ok(())
+}
+
+fn request_with_peer(
     mut socket: TcpStream,
+    peer_ip: std::net::IpAddr,
     tx: &mpsc::SyncSender<String>,
     strokes: &mpsc::SyncSender<StrokeMessage>,
-    snapshot: &Mutex<String>,
+    shared: &SharedState,
     cfg: &WebConfig,
 ) -> std::io::Result<()> {
+    if cfg.lan_only && !is_lan_ip(peer_ip) {
+        return response(&mut socket, "403 Forbidden", "text/plain", "LAN access only");
+    }
     const MAX_HEADERS: usize = 16_384;
     const MAX_REQUEST: u64 = MAX_HEADERS as u64 + 65_536;
     let timeout = Some(Duration::from_millis(250));
@@ -871,9 +954,16 @@ fn request(
         );
     }
     let request_line = line.trim().to_owned();
+    let mut req_parts = request_line.split_whitespace();
+    let method = req_parts.next().unwrap_or_default();
+    let target = req_parts.next().unwrap_or_default();
+    let (path, query) = target.split_once('?').unwrap_or((target, ""));
+
     let mut host = cfg.lan;
     let mut authorized = false;
-    let mut pw_ok = cfg.password.is_empty();
+    let mut user_hdr: Option<String> = None;
+    let mut pw_hdr: Option<String> = None;
+    let mut basic_hdr: Option<String> = None;
     let mut size = None;
     let local_127 = format!("127.0.0.1:{}", cfg.port);
     let local_name = format!("localhost:{}", cfg.port);
@@ -904,45 +994,122 @@ fn request(
             if header.eq_ignore_ascii_case("X-LiveMix-Control") {
                 authorized = value.trim() == "1";
             }
-            if header.eq_ignore_ascii_case("X-LiveMix-Password") && !cfg.password.is_empty() {
-                pw_ok = value.trim() == cfg.password;
+            if header.eq_ignore_ascii_case("X-LiveMix-Username") {
+                user_hdr = Some(value.trim().to_owned());
+            }
+            if header.eq_ignore_ascii_case("X-LiveMix-Password") {
+                pw_hdr = Some(value.trim().to_owned());
+            }
+            if header.eq_ignore_ascii_case("Authorization") {
+                basic_hdr = Some(value.trim().to_owned());
             }
             if header.eq_ignore_ascii_case("Content-Length") {
                 size = value.trim().parse::<usize>().ok();
             }
         }
     }
-    if host && request_line.starts_with("GET /state HTTP/1.") {
+    if !host {
         drop(input);
-        if !pw_ok {
-            return response(
-                &mut socket,
-                "401 Unauthorized",
-                "text/plain",
-                "Unauthorized",
-            );
+        return response(&mut socket, "403 Forbidden", "text/plain", "Forbidden");
+    }
+
+    let authed = |page: PageKind| {
+        check_auth(
+            cfg,
+            peer_ip,
+            page,
+            user_hdr.as_deref(),
+            pw_hdr.as_deref(),
+            basic_hdr.as_deref(),
+            query,
+        )
+    };
+
+    // --- State JSON ---
+    if method == "GET" && path == "/state" {
+        drop(input);
+        if !authed(PageKind::Controller) {
+            return response_auth(&mut socket);
         }
-        let snapshot = snapshot
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .clone();
+        let snapshot = shared.snapshot.lock().unwrap_or_else(|e| e.into_inner()).clone();
         return response(&mut socket, "200 OK", "application/json", &snapshot);
     }
-    let (status, mime, body) = if host && request_line.starts_with("GET / HTTP/1.") {
+
+    // --- Tally HTML & JSON ---
+    if method == "GET" && (path == "/tally" || path == "/tally/") {
+        drop(input);
+        return response(&mut socket, "200 OK", "text/html", TALLY_PAGE);
+    }
+    if method == "GET" && path == "/api/tally" {
+        drop(input);
+        if !authed(PageKind::Tally) {
+            return response_auth(&mut socket);
+        }
+        let tally = shared.tally_json.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        return response(&mut socket, "200 OK", "application/json", &tally);
+    }
+
+    // --- Live Preview / Output JPEG snapshots ---
+    if method == "GET" && (path == "/video/preview.jpg" || path == "/video/output.jpg") {
+        drop(input);
+        if !authed(PageKind::Controller) {
+            return response_auth(&mut socket);
+        }
+        let is_preview = path == "/video/preview.jpg";
+        let enabled = if is_preview {
+            cfg.video_source == 0 || cfg.video_source == 2
+        } else {
+            cfg.video_source == 0 || cfg.video_source == 1
+        };
+        if !enabled {
+            return response(&mut socket, "404 Not Found", "text/plain", "Video source disabled");
+        }
+        *shared.last_video_req.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+        let jpg = if is_preview {
+            shared.preview_jpg.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        } else {
+            shared.output_jpg.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        };
+        if let Some(bytes) = jpg {
+            return response_bytes(&mut socket, "200 OK", "image/jpeg", &bytes);
+        }
+        return response(&mut socket, "204 No Content", "text/plain", "");
+    }
+
+    // --- Generic HTTP API (Bitfocus Companion / Stream Deck / scripts) ---
+    if (method == "GET" || method == "POST") && (path == "/api" || path == "/api/") {
+        drop(input);
+        if !authed(PageKind::Api) {
+            return response_auth(&mut socket);
+        }
+        let params = parse_query(query);
+        let get = |name: &str| {
+            params
+                .iter()
+                .find(|(k, _)| k.eq_ignore_ascii_case(name))
+                .map(|(_, v)| v.as_str())
+        };
+        let Some(func) = get("Function") else {
+            let snapshot = shared.snapshot.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            return response(&mut socket, "200 OK", "application/json", &snapshot);
+        };
+        let Some(cmd) = api_function_to_command(func, get("Input"), get("Value")) else {
+            return response(&mut socket, "400 Bad Request", "text/plain", "Invalid Function");
+        };
+        if tx.try_send(cmd).is_ok() {
+            return response(&mut socket, "200 OK", "text/plain", "Function completed.");
+        }
+        return response(&mut socket, "503 Service Unavailable", "text/plain", "Command queue is full");
+    }
+
+    // --- Pages & POST actions ---
+    let (status, mime, body) = if method == "GET" && path == "/" {
         ("200 OK", "text/html", WEB_PAGE)
-    } else if host
-        && (request_line.starts_with("GET /telestrator/ HTTP/1.")
-            || request_line.starts_with("GET /telestrator HTTP/1."))
-    {
+    } else if method == "GET" && (path == "/telestrator/" || path == "/telestrator") {
         ("200 OK", "text/html", TELESTRATOR_PAGE)
-    } else if host && authorized && request_line.starts_with("POST /command HTTP/1.") {
-        if !pw_ok {
-            return response(
-                &mut socket,
-                "401 Unauthorized",
-                "text/plain",
-                "Unauthorized",
-            );
+    } else if method == "POST" && authorized && path == "/command" {
+        if !authed(PageKind::Controller) {
+            return response_auth(&mut socket);
         }
         let Some(size) = size.filter(|size| (1..=256).contains(size)) else {
             return response(
@@ -971,14 +1138,9 @@ fn request(
             }
             _ => ("400 Bad Request", "text/plain", "Invalid command"),
         }
-    } else if host && authorized && request_line.starts_with("POST /telestrator/stroke HTTP/1.") {
-        if !pw_ok {
-            return response(
-                &mut socket,
-                "401 Unauthorized",
-                "text/plain",
-                "Unauthorized",
-            );
+    } else if method == "POST" && authorized && path == "/telestrator/stroke" {
+        if !authed(PageKind::Controller) {
+            return response_auth(&mut socket);
         }
         let Some(size) = size.filter(|size| (2..=65_536).contains(size)) else {
             return response(
@@ -1011,7 +1173,17 @@ fn request(
 }
 
 fn response(socket: &mut TcpStream, status: &str, mime: &str, body: &str) -> std::io::Result<()> {
-    write!(socket, "HTTP/1.1 {status}\r\nContent-Type: {mime}; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())
+    write!(socket, "HTTP/1.1 {status}\r\nContent-Type: {mime}; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{body}", body.len())
+}
+
+fn response_bytes(socket: &mut TcpStream, status: &str, mime: &str, body: &[u8]) -> std::io::Result<()> {
+    write!(socket, "HTTP/1.1 {status}\r\nContent-Type: {mime}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n", body.len())?;
+    socket.write_all(body)
+}
+
+fn response_auth(socket: &mut TcpStream) -> std::io::Result<()> {
+    let body = "Unauthorized";
+    write!(socket, "HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"LiveMix\"\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())
 }
 
 pub fn is_web_action(command: &str) -> bool {
@@ -1149,11 +1321,13 @@ fn web_controller_accepts_a_local_command() {
     let (send, receive) = mpsc::sync_channel(1);
     let (stroke_send, _stroke_receive) = mpsc::sync_channel(1);
     let worker = std::thread::spawn(move || {
-        request(
-            listener.accept().unwrap().0,
+        let (sock, peer) = listener.accept().unwrap();
+        request_with_peer(
+            sock,
+            peer.ip(),
             &send,
             &stroke_send,
-            &Mutex::new("{}".into()),
+            &SharedState::default(),
             &WebConfig::default(),
         )
         .unwrap()
@@ -1178,11 +1352,15 @@ fn web_state_requires_the_local_host() {
         let worker = std::thread::spawn(move || {
             let (send, _receive) = mpsc::sync_channel(1);
             let (strokes, _receive_strokes) = mpsc::sync_channel(1);
-            request(
-                listener.accept().unwrap().0,
+            let shared = SharedState::default();
+            *shared.snapshot.lock().unwrap() = r#"{"program":3}"#.into();
+            let (sock, peer) = listener.accept().unwrap();
+            request_with_peer(
+                sock,
+                peer.ip(),
                 &send,
                 &strokes,
-                &Mutex::new(r#"{"program":3}"#.into()),
+                &shared,
                 &WebConfig::default(),
             )
             .unwrap();
@@ -1206,17 +1384,27 @@ fn web_controller_enforces_password_when_set() {
     let address = listener.local_addr().unwrap();
     let cfg = WebConfig {
         port: 8088,
-        lan: false,
+        lan: true,
+        username: "admin".into(),
         password: "secret".into(),
+        allow_localhost: false,
+        allow_controller: false,
+        allow_tally: true,
+        allow_api: false,
+        ..WebConfig::default()
     };
     let worker = std::thread::spawn(move || {
         let (send, _receive) = mpsc::sync_channel(1);
         let (strokes, _receive_strokes) = mpsc::sync_channel(1);
-        request(
-            listener.accept().unwrap().0,
+        let shared = SharedState::default();
+        *shared.snapshot.lock().unwrap() = r#"{"ok":true}"#.into();
+        let (sock, _) = listener.accept().unwrap();
+        request_with_peer(
+            sock,
+            "192.168.1.50".parse().unwrap(),
             &send,
             &strokes,
-            &Mutex::new(r#"{"ok":true}"#.into()),
+            &shared,
             &cfg,
         )
         .unwrap();
@@ -1225,10 +1413,118 @@ fn web_controller_enforces_password_when_set() {
     client
         .set_read_timeout(Some(Duration::from_secs(2)))
         .unwrap();
-    write!(client, "GET /state HTTP/1.1\r\nHost: {WEB_ADDRESS}\r\n\r\n").unwrap();
+    write!(client, "GET /state HTTP/1.1\r\nHost: 192.168.1.2:8088\r\n\r\n").unwrap();
     let mut reply = String::new();
     client.read_to_string(&mut reply).unwrap();
     assert!(reply.starts_with("HTTP/1.1 401"), "{reply}");
+    worker.join().unwrap();
+}
+
+#[test]
+fn web_controller_http_api_and_auth_exemptions() {
+    let cfg = WebConfig {
+        lan: true,
+        username: "admin".into(),
+        password: "secret".into(),
+        allow_localhost: true,
+        allow_controller: false,
+        allow_tally: true,
+        allow_api: false,
+        lan_only: true,
+        ..WebConfig::default()
+    };
+    let lan_ip: std::net::IpAddr = "192.168.1.20".parse().unwrap();
+    let local_ip: std::net::IpAddr = "127.0.0.1".parse().unwrap();
+    let public_ip: std::net::IpAddr = "8.8.8.8".parse().unwrap();
+    assert!(is_lan_ip(lan_ip));
+    assert!(is_lan_ip(local_ip));
+    assert!(!is_lan_ip(public_ip));
+
+    // Tally allowed without login from LAN
+    assert!(check_auth(&cfg, lan_ip, PageKind::Tally, None, None, None, ""));
+    // API denied without login from LAN, allowed with Basic Auth, allowed from localhost
+    assert!(!check_auth(&cfg, lan_ip, PageKind::Api, None, None, None, ""));
+    assert!(check_auth(&cfg, local_ip, PageKind::Api, None, None, None, ""));
+    assert!(check_auth(
+        &cfg,
+        lan_ip,
+        PageKind::Api,
+        None,
+        None,
+        Some("Basic YWRtaW46c2VjcmV0"),
+        ""
+    ));
+    assert!(!check_auth(
+        &cfg,
+        lan_ip,
+        PageKind::Api,
+        None,
+        None,
+        Some("Basic d3Jvbmc6c2VjcmV0"),
+        ""
+    ));
+
+    // /api/?Function=Cut works
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let (send, receive) = mpsc::sync_channel(1);
+    let (stroke_send, _) = mpsc::sync_channel(1);
+    let worker = std::thread::spawn(move || {
+        let (sock, peer) = listener.accept().unwrap();
+        request_with_peer(
+            sock,
+            peer.ip(),
+            &send,
+            &stroke_send,
+            &SharedState::default(),
+            &WebConfig::default(),
+        )
+        .unwrap();
+    });
+    let mut client = TcpStream::connect(address).unwrap();
+    client.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    write!(
+        client,
+        "GET /api/?Function=PreviewInput&Input=2 HTTP/1.1\r\nHost: {WEB_ADDRESS}\r\n\r\n"
+    )
+    .unwrap();
+    let mut reply = String::new();
+    client.read_to_string(&mut reply).unwrap();
+    assert!(reply.starts_with("HTTP/1.1 200"), "{reply}");
+    assert_eq!(receive.recv_timeout(Duration::from_secs(1)).unwrap(), "Preview 2");
+    worker.join().unwrap();
+}
+
+#[test]
+fn tcp_api_handles_version_tally_and_function() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let stop = Arc::new(AtomicBool::new(false));
+    let shared = Arc::new(SharedState::default());
+    *shared.tally_code.lock().unwrap() = "012".into();
+    let (send, receive) = mpsc::sync_channel(2);
+    let worker_stop = stop.clone();
+    let worker_shared = shared.clone();
+    let worker = std::thread::spawn(move || {
+        let (sock, _) = listener.accept().unwrap();
+        let _ = handle_tcp_client(sock, &worker_stop, &worker_shared, &send);
+    });
+    let mut client = TcpStream::connect(address).unwrap();
+    client.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    let mut reader = BufReader::new(client.try_clone().unwrap());
+    let mut line = String::new();
+    reader.read_line(&mut line).unwrap();
+    assert!(line.starts_with("VERSION OK"), "{line}");
+    write!(client, "TALLY\r\nFUNCTION Cut\r\nQUIT\r\n").unwrap();
+    client.flush().unwrap();
+    line.clear();
+    reader.read_line(&mut line).unwrap();
+    assert_eq!(line.trim(), "TALLY OK 012");
+    line.clear();
+    reader.read_line(&mut line).unwrap();
+    assert_eq!(line.trim(), "FUNCTION OK Cut");
+    assert_eq!(receive.recv_timeout(Duration::from_secs(1)).unwrap(), "Cut");
+    stop.store(true, Ordering::Release);
     worker.join().unwrap();
 }
 
@@ -1239,11 +1535,13 @@ fn web_telestrator_accepts_a_stroke_larger_than_16_kib() {
     let (send, _receive) = mpsc::sync_channel(1);
     let (stroke_send, stroke_receive) = mpsc::sync_channel(1);
     let worker = std::thread::spawn(move || {
-        request(
-            listener.accept().unwrap().0,
+        let (sock, peer) = listener.accept().unwrap();
+        request_with_peer(
+            sock,
+            peer.ip(),
             &send,
             &stroke_send,
-            &Mutex::new("{}".into()),
+            &SharedState::default(),
             &WebConfig::default(),
         )
         .unwrap()
@@ -1267,4 +1565,16 @@ fn web_telestrator_accepts_a_stroke_larger_than_16_kib() {
     let stroke = stroke_receive.recv_timeout(Duration::from_secs(1)).unwrap();
     assert_eq!(stroke.points.len(), 1500);
     worker.join().unwrap();
+}
+
+#[test]
+fn extracted_web_assets_are_loaded_and_valid() {
+    assert!(WEB_PAGE.contains("<title>LiveMix Web Controller</title>"));
+    assert!(WEB_PAGE.contains("/video/preview.jpg"));
+    assert!(WEB_PAGE.contains("/video/output.jpg"));
+    assert!(WEB_PAGE.contains("href=\"/tally\""));
+    assert!(TALLY_PAGE.contains("<title>LiveMix Tally</title>"));
+    assert!(TALLY_PAGE.contains("/api/tally"));
+    assert!(TELESTRATOR_PAGE.contains("<title>LiveMix Telestrator</title>"));
+    assert!(TELESTRATOR_PAGE.contains("/telestrator/stroke"));
 }

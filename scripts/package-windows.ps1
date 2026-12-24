@@ -28,6 +28,31 @@ try {
     Copy-Item (Join-Path $root "README.md") -Destination (Join-Path $stage "README.md")
     Copy-Item (Join-Path $root "CHANGELOG.md") -Destination (Join-Path $stage "CHANGELOG.md")
     Copy-Item (Join-Path $root "docs\THIRD-PARTY-MIT.txt") -Destination (Join-Path $stage "THIRD-PARTY-MIT.txt")
+    Copy-Item (Join-Path $root "docs\NDI-LICENSE.txt") -Destination (Join-Path $stage "NDI-LICENSE.txt")
+
+    $ndiFound = $false
+    $ndiDirs = @(
+        $env:LIVEMIX_NDI_DIR,
+        $releaseDir,
+        $env:NDI_RUNTIME_DIR_V6,
+        $env:NDI_RUNTIME_DIR_V5,
+        (Join-Path $env:LOCALAPPDATA "LiveMix\dependencies\ndi"),
+        $(if ($env:ProgramFiles) { Join-Path $env:ProgramFiles "NDI\NDI 6 Runtime\v6" }),
+        $(if ($env:ProgramFiles) { Join-Path $env:ProgramFiles "NDI\NDI 6 Runtime" }),
+        $(if ($env:ProgramFiles) { Join-Path $env:ProgramFiles "NDI\NDI 6 Tools\Runtime" }),
+        $(if ($env:ProgramFiles) { Join-Path $env:ProgramFiles "NDI\NDI 5 Runtime\v5" }),
+        $(if ($env:ProgramFiles) { Join-Path $env:ProgramFiles "NDI\NDI 5 Runtime" }),
+        $(if ($env:ProgramFiles) { Join-Path $env:ProgramFiles "NDI\NDI 5 Tools\Runtime" })
+    ) | Where-Object { $_ -and (Test-Path $_) }
+
+    foreach ($dir in $ndiDirs) {
+        $ndiDll = Join-Path $dir "Processing.NDI.Lib.x64.dll"
+        if (Test-Path $ndiDll) {
+            Copy-Item $ndiDll -Destination (Join-Path $stage "Processing.NDI.Lib.x64.dll")
+            $ndiFound = $true
+            break
+        }
+    }
 
     $vcamFound = $false
     $vcamCandidates = @(
@@ -89,6 +114,7 @@ try {
     Write-Host "FFmpeg bundled  : $ffFound"
     Write-Host "VCam DLL bundled: $vcamFound"
     Write-Host "OMT DLLs bundled: $omtFound"
+    Write-Host "NDI DLL bundled : $ndiFound"
     Get-ChildItem $stage | Select-Object Name, Length | Format-Table -AutoSize
 }
 finally {

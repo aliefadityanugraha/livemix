@@ -666,6 +666,7 @@ pub(crate) fn monitor(
             let place = |f: [f32; 4]| egui::Rect::from_min_size(rect.min + Vec2::new(f[0] * rect.width(), f[1] * rect.height()), Vec2::new(f[2] * rect.width(), f[3] * rect.height()));
             if let Some(f) = pic {
                 let pr = place(f);
+                s.preview_rect = pr;
                 let pp = ui.painter_at(pr);
                 if let Some(inp) = s.preview.and_then(|i| s.input(i)) {
                     draw_source(&pp, pr, inp, 1.0, t, &s.inputs);

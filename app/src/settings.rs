@@ -1,7 +1,23 @@
 //! The Settings window and its output, recording and device pages.
 use super::*;
 
+mod about;
+mod display;
+mod external;
+mod recording;
+mod tally;
+mod web;
+
 // ---------------------------------------------------------------- settings window
+
+pub(crate) use display::multiview_settings;
+pub(crate) use external::{
+    decklink_connector, decklink_mode_picker, external_output_settings,
+};
+pub(crate) use recording::{
+    new_file_every, recording_groups, recording_profile, stream_route,
+};
+use display::{display_fullscreen, display_project};
 
 /// The original's Settings sections, in its order (language file frmSettings.tMenu.*).
 pub(crate) const SETTINGS_PAGES: [&str; 16] = [
@@ -24,7 +40,16 @@ pub(crate) const SETTINGS_PAGES: [&str; 16] = [
 ];
 /// Sections built in this version (indexes into SETTINGS_PAGES). Streaming has no page of its
 /// own: its button is on the Outputs page.
-pub(crate) const SETTINGS_BUILT: [usize; 15] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15];
+pub(crate) const SETTINGS_BUILT: [usize; 16] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
+
+pub(crate) use crate::ui_kit::{
+    footer_divider as dialog_footer_divider,
+    number_badge,
+    primary_btn as dialog_primary_btn,
+    secondary_btn as dialog_secondary_btn,
+    section_bar as settings_section_bar,
+    state_pill as state_pill_button,
+};
 
 pub(crate) fn settings_navigation(
     ui: &mut egui::Ui,
@@ -34,23 +59,71 @@ pub(crate) fn settings_navigation(
     selected: &mut usize,
     max_height: f32,
 ) {
+    let show_group_headers = groups.len() > 1 && groups.iter().any(|(g, _)| !g.is_empty());
+    let active_bg = crate::ui_kit::NAV_ACTIVE_BG;
+    let hover_bg = Color32::from_white_alpha(18);
     egui::ScrollArea::vertical()
+        .id_salt("settings-nav-scroll")
+        .auto_shrink([false, false])
         .max_height(max_height)
         .show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 3.0;
-            for (group, entries) in groups {
-                ui.label(RichText::new(tr(ui, group)).strong().color(TEXT_DIM));
-                for &index in *entries {
-                    let label = if built.contains(&index) {
-                        RichText::new(tr(ui, pages[index]))
-                    } else {
-                        RichText::new(tr(ui, pages[index]))
-                            .color(TEXT_DIM.gamma_multiply(0.7))
-                            .italics()
-                    };
-                    ui.selectable_value(selected, index, label);
+            ui.spacing_mut().item_spacing = Vec2::new(0.0, 1.0);
+            for (gi, (group, entries)) in groups.iter().enumerate() {
+                if show_group_headers && !group.is_empty() {
+                    if gi > 0 {
+                        ui.add_space(6.0);
+                    }
+                    ui.horizontal(|ui| {
+                        ui.add_space(12.0);
+                        ui.label(
+                            RichText::new(tr(ui, group))
+                                .size(10.5)
+                                .strong()
+                                .color(TEXT_DIM.gamma_multiply(0.8)),
+                        );
+                    });
+                    ui.add_space(2.0);
                 }
-                ui.add_space(5.0);
+                for &index in *entries {
+                    let is_selected = *selected == index;
+                    let is_built = built.contains(&index);
+                    let w = ui.available_width();
+                    let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 30.0), Sense::click());
+                    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+                    if is_selected {
+                        ui.painter().rect_filled(rect, 0.0, active_bg);
+                    } else if resp.hovered() {
+                        ui.painter().rect_filled(rect, 0.0, hover_bg);
+                    }
+                    let text_color = if is_selected {
+                        Color32::WHITE
+                    } else if is_built {
+                        ui.visuals().text_color()
+                    } else {
+                        TEXT_DIM.gamma_multiply(0.65)
+                    };
+                    let mut text = RichText::new(tr(ui, pages[index]))
+                        .size(12.5)
+                        .color(text_color);
+                    if is_selected {
+                        text = text.strong();
+                    }
+                    if !is_built {
+                        text = text.italics();
+                    }
+                    let galley = egui::WidgetText::from(text).into_galley(
+                        ui,
+                        Some(egui::TextWrapMode::Truncate),
+                        (w - 22.0).max(40.0),
+                        egui::TextStyle::Button,
+                    );
+                    let ty = rect.center().y - galley.size().y / 2.0;
+                    ui.painter()
+                        .galley(egui::pos2(rect.left() + 14.0, ty), galley, text_color);
+                    if resp.clicked() {
+                        *selected = index;
+                    }
+                }
             }
         });
 }
@@ -62,23 +135,31 @@ const VISIBLE_OUTPUTS: usize = 4;
 pub(crate) fn output_routes(ui: &mut egui::Ui, s: &mut Switcher) {
     let choices = src_choices(s, true);
     egui::Grid::new("output-routes")
-        .spacing([9.0, 6.0])
+        .spacing([8.0, 7.0])
         .show(ui, |ui| {
-            for label in [
-                "Output",
-                "Active",
-                "Source",
-                "Overlays",
-                "NDI",
-                "OMT",
-                "SRT",
-                "Local window",
-            ] {
-                ui.strong(tr(ui, label));
-            }
+            ui.label("");
+            ui.strong(tr(ui, "Output"));
+            ui.strong(tr(ui, "Source"));
+            ui.strong(tr(ui, "Active"));
+            ui.strong(tr(ui, "NDI"));
+            ui.strong(tr(ui, "OMT"));
+            ui.strong(tr(ui, "SRT"));
+            ui.strong(tr(ui, "Overlays"));
+            ui.strong(tr(ui, "Window"));
             ui.end_row();
             for channel in 0..VISIBLE_OUTPUTS {
-                ui.label(format!("Output {}", channel + 1));
+                number_badge(ui, channel + 1);
+                ui.label(RichText::new(format!("Output {}", channel + 1)).strong());
+                let source = s.cfg.outputs[channel].source;
+                let title = src_name(s, source);
+                egui::ComboBox::from_id_salt(("output-route", channel))
+                    .width(150.0)
+                    .selected_text(title)
+                    .show_ui(ui, |ui| {
+                        for (value, name) in &choices {
+                            ui.selectable_value(&mut s.cfg.outputs[channel].source, *value, name);
+                        }
+                    });
                 if ui
                     .checkbox(&mut s.cfg.external_enabled[channel], "")
                     .on_hover_text(format!(
@@ -89,49 +170,41 @@ pub(crate) fn output_routes(ui: &mut egui::Ui, s: &mut Switcher) {
                 {
                     s.save_settings();
                 }
-                let source = s.cfg.outputs[channel].source;
-                let title = src_name(s, source);
-                let route = &mut s.cfg.outputs[channel];
-                egui::ComboBox::from_id_salt(("output-route", channel))
-                    .width(160.0)
-                    .selected_text(title)
-                    .show_ui(ui, |ui| {
-                        for (value, name) in &choices {
-                            ui.selectable_value(&mut route.source, *value, name);
-                        }
-                    });
-                ui.checkbox(&mut route.overlays, "");
-                if ui
-                    .checkbox(&mut s.cfg.ndi_outputs[channel], "")
+                if state_pill_button(ui, s.cfg.ndi_outputs[channel], "On", "Off")
                     .on_hover_text(&s.ndi_status[channel])
-                    .changed()
+                    .clicked()
                 {
+                    s.cfg.ndi_outputs[channel] = !s.cfg.ndi_outputs[channel];
                     s.ndi_status[channel].clear();
                 }
-                if ui
-                    .checkbox(&mut s.cfg.omt_outputs[channel], "")
+                if state_pill_button(ui, s.cfg.omt_outputs[channel], "On", "Off")
                     .on_hover_text(&s.omt_status[channel])
-                    .changed()
+                    .clicked()
                 {
+                    s.cfg.omt_outputs[channel] = !s.cfg.omt_outputs[channel];
                     s.omt_status[channel].clear();
                 }
-                if ui
-                    .button(if s.srt_active[channel] {
-                        "On…"
-                    } else {
-                        "Off…"
-                    })
+                if state_pill_button(ui, s.srt_active[channel], "On…", "Off")
                     .on_hover_text(&s.srt_status[channel])
                     .clicked()
                 {
                     s.srt_setup = Some(channel);
                 }
+                if state_pill_button(ui, s.cfg.outputs[channel].overlays, "All On", "Off").clicked()
+                {
+                    s.cfg.outputs[channel].overlays = !s.cfg.outputs[channel].overlays;
+                }
                 if ui
-                    .button(if s.external[channel].open {
-                        "Close"
-                    } else {
-                        "Open"
-                    })
+                    .add(
+                        egui::Button::new(if s.external[channel].open {
+                            "Close"
+                        } else {
+                            "Open"
+                        })
+                        .min_size(Vec2::new(50.0, 24.0))
+                        .corner_radius(2.0),
+                    )
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
                     .clicked()
                 {
                     s.toggle_external(channel);
@@ -139,7 +212,11 @@ pub(crate) fn output_routes(ui: &mut egui::Ui, s: &mut Switcher) {
                 ui.end_row();
             }
             // 5th slot: Virtual Camera (4 External outputs + 1 Virtual Cam = 5 total).
+            number_badge(ui, 5);
             ui.label(RichText::new("Virtual Cam").strong());
+            let vcam_src = src_name(s, s.cfg.outputs[0].source);
+            ui.label(RichText::new(vcam_src).color(TEXT_DIM))
+                .on_hover_text("Shares Output 1 source with LiveMix Virtual Camera");
             if cfg!(windows) {
                 if ui
                     .checkbox(&mut s.cfg.vcam_enabled, "")
@@ -153,26 +230,26 @@ pub(crate) fn output_routes(ui: &mut egui::Ui, s: &mut Switcher) {
             } else {
                 ui.label(RichText::new("—").color(TEXT_DIM));
             }
-            let vcam_src = src_name(s, s.cfg.outputs[0].source);
-            ui.label(RichText::new(vcam_src).color(TEXT_DIM))
-                .on_hover_text("Shares Output 1 source with LiveMix Virtual Camera");
             ui.label(RichText::new("—").color(TEXT_DIM));
             ui.label(RichText::new("—").color(TEXT_DIM));
             ui.label(RichText::new("—").color(TEXT_DIM));
             ui.label(RichText::new("—").color(TEXT_DIM));
             if cfg!(windows) {
                 let registered = crate::vcam::dll_registered();
-                let resp = setting_toggle(ui, &mut s.vcam_active, "").on_hover_text(
-                    if !s.vcam_status.is_empty() {
+                if state_pill_button(ui, s.vcam_active, "On", "Off")
+                    .on_hover_text(if !s.vcam_status.is_empty() {
                         s.vcam_status.as_str()
                     } else if registered {
                         "LiveMix Virtual Camera (DLL Registered — also toggled by External button)"
                     } else {
                         "DLL not registered. Run as Admin: regsvr32 livemix_vcam.dll"
-                    },
-                );
-                if resp.changed() && !s.vcam_active {
-                    s.vcam_status.clear();
+                    })
+                    .clicked()
+                {
+                    s.vcam_active = !s.vcam_active;
+                    if !s.vcam_active {
+                        s.vcam_status.clear();
+                    }
                 }
             } else {
                 ui.label(RichText::new("Use NDI").size(11.0).color(TEXT_DIM));
@@ -346,15 +423,17 @@ pub(crate) fn srt_output_dialog(ctx: &egui::Context, s: &mut Switcher) {
             );
             ui.label(&s.srt_status[channel]);
             stream_log(ui, &s.srt_logs[channel]);
+            dialog_footer_divider(ui);
             ui.horizontal(|ui| {
-                if ui
-                    .button(if *active { "Stop SRT" } else { "Start SRT" })
-                    .clicked()
-                {
-                    *active = !*active;
-                    s.srt_status[channel].clear();
-                }
-                close = ui.button(tr(ui, "Save and Close")).clicked();
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    close = dialog_primary_btn(ui, "Save and Close").clicked();
+                    let toggle_label = if *active { "Stop SRT" } else { "Start SRT" };
+                    if dialog_secondary_btn(ui, toggle_label).clicked() {
+                        *active = !*active;
+                        s.srt_status[channel].clear();
+                    }
+                });
             });
         });
     if !open || close {
@@ -503,824 +582,6 @@ pub(crate) fn external_menu_items(ui: &mut egui::Ui, s: &mut Switcher) {
     }
 }
 
-pub(crate) fn decklink_connector(ui: &mut egui::Ui, id: impl std::hash::Hash, port: &mut u32) {
-    egui::ComboBox::from_id_salt(id)
-        .selected_text(decklink::connection_name(*port))
-        .show_ui(ui, |ui| {
-            for (label, value) in decklink::CONNECTIONS {
-                ui.selectable_value(port, value, label);
-            }
-        });
-}
-
-pub(crate) fn decklink_mode_picker(
-    ui: &mut egui::Ui,
-    id: &str,
-    device: usize,
-    playback: bool,
-    mode: &mut u32,
-) {
-    let generation = ui
-        .data(|d| d.get_temp::<u64>(egui::Id::new("decklink-device-generation")))
-        .unwrap_or(0);
-    let modes_key = ui.id().with((id, device, generation));
-    let modes = ui
-        .data(|d| d.get_temp::<Vec<decklink::Mode>>(modes_key))
-        .unwrap_or_else(|| {
-            let modes = decklink::display_modes(device, playback);
-            ui.data_mut(|d| d.insert_temp(modes_key, modes.clone()));
-            modes
-        });
-    let auto = if playback {
-        "Auto (project format)"
-    } else {
-        "Auto (detect signal)"
-    };
-    let selected = modes
-        .iter()
-        .find(|m| m.mode == *mode)
-        .map(|m| m.label())
-        .unwrap_or_else(|| {
-            if *mode == 0 {
-                auto.into()
-            } else {
-                "Unavailable mode".into()
-            }
-        });
-    egui::ComboBox::from_id_salt(id)
-        .selected_text(selected)
-        .show_ui(ui, |ui| {
-            ui.selectable_value(mode, 0, auto);
-            for m in &modes {
-                ui.selectable_value(mode, m.mode, m.label());
-            }
-        });
-}
-
-/// Broadcast formats for the External Renderer, picked in one step: label, OUTPUT_SIZES index,
-/// FRAME_RATES index (DeckLink frame rate, so 1080i59.94 is 29.97 interlaced) and interlacing.
-pub(crate) const EXTERNAL_PRESETS: [(&str, u8, u8, bool); 13] = [
-    ("720p50", 5, 5, false),
-    ("720p59.94", 5, 6, false),
-    ("1080i50", 6, 2, true),
-    ("1080i59.94", 6, 3, true),
-    ("1080p23.98", 6, 0, false),
-    ("1080p25", 6, 2, false),
-    ("1080p29.97", 6, 3, false),
-    ("1080p50", 6, 5, false),
-    ("1080p59.94", 6, 6, false),
-    ("2160p25", 8, 2, false),
-    ("2160p29.97", 8, 3, false),
-    ("2160p50", 8, 5, false),
-    ("2160p59.94", 8, 6, false),
-];
-
-/// The preset a route's size, rate and interlacing match, if any.
-pub(crate) fn external_preset(route: &crate::model::DeckLinkRoute) -> Option<&'static str> {
-    EXTERNAL_PRESETS
-        .iter()
-        .find(|(_, size, rate, interlaced)| {
-            route.format_size == Some(*size)
-                && route.format_rate == Some(*rate)
-                && route.format_interlaced == *interlaced
-        })
-        .map(|preset| preset.0)
-}
-
-pub(crate) fn external_output_settings(ui: &mut egui::Ui, s: &mut Switcher) {
-    let key = ui.id().with("external-output-channel");
-    let mut tab = ui
-        .data(|d| d.get_temp::<usize>(key))
-        .unwrap_or(0)
-        .min(VISIBLE_OUTPUTS); // 0..4 = Output 1..4, 4 = Virtual Cam
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 6.0;
-        let width = ((ui.available_width() - 6.0 * 4.0) / 5.0).max(70.0);
-        for index in 0..VISIBLE_OUTPUTS {
-            let live = s.external[index].open || s.decklink_active[index];
-            let en = s.cfg.external_enabled[index];
-            let label = if live {
-                format!("● Output {}", index + 1)
-            } else if en {
-                format!("✓ Output {}", index + 1)
-            } else {
-                format!("Output {}", index + 1)
-            };
-            if ui
-                .add_sized(
-                    [width, 32.0],
-                    egui::Button::new(label).selected(index == tab),
-                )
-                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                .clicked()
-            {
-                tab = index;
-            }
-        }
-        let vcam_label = if s.vcam_active {
-            "● Virtual Cam"
-        } else if cfg!(windows) && s.cfg.vcam_enabled {
-            "✓ Virtual Cam"
-        } else {
-            "Virtual Cam"
-        };
-        if ui
-            .add_sized(
-                [width, 32.0],
-                egui::Button::new(vcam_label).selected(tab == VISIBLE_OUTPUTS),
-            )
-            .on_hover_cursor(egui::CursorIcon::PointingHand)
-            .clicked()
-        {
-            tab = VISIBLE_OUTPUTS;
-        }
-    });
-    ui.data_mut(|d| d.insert_temp(key, tab));
-    ui.add_space(6.0);
-    ui.separator();
-    ui.add_space(4.0);
-
-    // Tab 5: Virtual Camera
-    if tab == VISIBLE_OUTPUTS {
-        let src = src_name(s, s.cfg.outputs[0].source);
-        let registered = cfg!(windows) && crate::vcam::dll_registered();
-        if cfg!(windows) {
-            egui::Grid::new("vcam-settings-grid")
-                .num_columns(2)
-                .spacing([16.0, 10.0])
-                .show(ui, |ui| {
-                    ui.label(tr(ui, "Status"));
-                    ui.horizontal(|ui| {
-                        if ui
-                            .button(if s.vcam_active { "Stop" } else { "Start" })
-                            .on_hover_cursor(egui::CursorIcon::PointingHand)
-                            .clicked()
-                        {
-                            s.vcam_active = !s.vcam_active;
-                            if !s.vcam_active {
-                                s.vcam_status.clear();
-                            }
-                        }
-                        if s.vcam_active {
-                            ui.label(
-                                RichText::new("Live")
-                                    .strong()
-                                    .color(Color32::from_rgb(0x10, 0xb9, 0x81)),
-                            );
-                        } else {
-                            ui.label(RichText::new("Stopped").color(TEXT_DIM));
-                        }
-                    });
-                    ui.end_row();
-                    ui.label(tr(ui, "Follow External"));
-                    if setting_toggle(
-                        ui,
-                        &mut s.cfg.vcam_enabled,
-                        "Start Virtual Camera when clicking the External button",
-                    )
-                    .changed()
-                    {
-                        s.save_settings();
-                    }
-                    ui.end_row();
-                    ui.label(tr(ui, "Source"));
-                    ui.label(format!("{src} (follows Output 1)"));
-                    ui.end_row();
-                    ui.label(tr(ui, "Driver"));
-                    let has_dll = crate::vcam::dll_path().is_some();
-                    ui.vertical(|ui| {
-                        if registered {
-                            ui.label(
-                                RichText::new("DLL Registered · Ready for Zoom / Meet / Teams / OBS")
-                                    .color(Color32::from_rgb(0x10, 0xb9, 0x81)),
-                            );
-                        } else if has_dll {
-                            ui.label(
-                                RichText::new("DLL found, not registered yet.")
-                                    .color(Color32::from_rgb(0xf5, 0x9e, 0x0b)),
-                            );
-                        } else {
-                            ui.label(
-                                RichText::new(
-                                    "livemix_vcam.dll not found next to livemix.exe.",
-                                )
-                                .color(Color32::from_rgb(0xef, 0x44, 0x44)),
-                            );
-                        }
-                        if has_dll {
-                            ui.add_space(2.0);
-                            ui.horizontal(|ui| {
-                                if registered {
-                                    if ui
-                                        .button("Unregister Virtual Camera")
-                                        .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                        .on_hover_text(
-                                            "Opens a Windows Admin prompt (UAC) to remove the DirectShow Virtual Camera filter",
-                                        )
-                                        .clicked()
-                                    {
-                                        match crate::vcam::unregister_dll() {
-                                            Ok(()) => {
-                                                s.vcam_status =
-                                                    "UAC prompt opened to unregister Virtual Camera."
-                                                        .into();
-                                            }
-                                            Err(err) => s.vcam_status = err,
-                                        }
-                                    }
-                                } else if ui
-                                    .button(
-                                        RichText::new("Register Virtual Camera")
-                                            .strong()
-                                            .color(Color32::from_rgb(0x10, 0xb9, 0x81)),
-                                    )
-                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                    .on_hover_text(
-                                        "Opens a Windows Admin prompt (UAC) to register livemix_vcam.dll",
-                                    )
-                                    .clicked()
-                                {
-                                    match crate::vcam::register_dll() {
-                                        Ok(()) => {
-                                            s.vcam_status =
-                                                "UAC prompt opened — accept to finish registration."
-                                                    .into();
-                                        }
-                                        Err(err) => s.vcam_status = err,
-                                    }
-                                }
-                            });
-                        }
-                    });
-                    ui.end_row();
-                    if !s.vcam_status.is_empty() {
-                        ui.label(tr(ui, "Details"));
-                        ui.label(RichText::new(&s.vcam_status).color(TEXT_DIM));
-                        ui.end_row();
-                    }
-                });
-        } else {
-            ui.label(
-                "On macOS, enable NDI Output under Outputs / NDI / OMT / SRT and select it in NDI Virtual Input (native CoreMediaIO requires an Apple Developer ID).",
-            );
-        }
-        return;
-    }
-
-    // Tabs 1–4: Output 1..4
-    let channel = tab;
-    let devices = decklink::devices_cached();
-    let choices = src_choices(s, true);
-    let source_name = src_name(s, s.cfg.outputs[channel].source);
-    let (width, height) = s.cfg.out_dims();
-    let fps = s.cfg.frame_rate();
-    let window_open = s.external[channel].open;
-    let renderer_active = s.decklink_active[channel];
-    let mut toggle_window = false;
-    let mut toggle_renderer = false;
-    let before = s.cfg.decklink_outputs[channel].device;
-    let name = before.map_or_else(
-        || "None".into(),
-        |index| {
-            devices
-                .iter()
-                .find(|d| d.index == index)
-                .map(|d| d.name.clone())
-                .unwrap_or_else(|| format!("Device {} unavailable", index + 1))
-        },
-    );
-
-    ui.push_id(channel, |ui| {
-        egui::Grid::new("external-basic-form")
-            .num_columns(2)
-            .spacing([16.0, 10.0])
-            .show(ui, |ui| {
-                ui.label(tr(ui, "Follow External"));
-                if setting_toggle(
-                    ui,
-                    &mut s.cfg.external_enabled[channel],
-                    format!("Include Output {} when clicking the External button", channel + 1),
-                )
-                .changed()
-                {
-                    s.save_settings();
-                }
-                ui.end_row();
-                ui.label(tr(ui, "Source"));
-                egui::ComboBox::from_id_salt("external-source")
-                    .selected_text(source_name)
-                    .show_ui(ui, |ui| {
-                        for (value, label) in choices {
-                            ui.selectable_value(&mut s.cfg.outputs[channel].source, value, label);
-                        }
-                    });
-                ui.end_row();
-                ui.label(tr(ui, "Local Window"));
-                ui.horizontal(|ui| {
-                    toggle_window = ui
-                        .button(if window_open { "Close" } else { "Open" })
-                        .on_hover_cursor(egui::CursorIcon::PointingHand)
-                        .clicked();
-                    egui::ComboBox::from_id_salt("ext-size")
-                        .selected_text(EXT_SIZES[s.cfg.ext_size.min(2) as usize].0)
-                        .show_ui(ui, |ui| {
-                            for (index, (label, _)) in EXT_SIZES.iter().enumerate() {
-                                ui.selectable_value(&mut s.cfg.ext_size, index as u8, *label);
-                            }
-                        });
-                    ui.checkbox(&mut s.cfg.outputs[channel].overlays, tr(ui, "Overlays"));
-                });
-                ui.end_row();
-                ui.label(tr(ui, "Project Format"));
-                ui.label(
-                    RichText::new(format!("{width} × {height} · {fps:.2} fps")).color(TEXT_DIM),
-                );
-                ui.end_row();
-            });
-
-        ui.add_space(10.0);
-        let has_decklink = before.is_some();
-        let header_text = if has_decklink {
-            format!("DeckLink Hardware Output ({name})")
-        } else {
-            "DeckLink Hardware Output (Optional / SDI)".into()
-        };
-        let route = &mut s.cfg.decklink_outputs[channel];
-        egui::CollapsingHeader::new(header_text)
-            .id_salt(("ext-decklink-adv", channel))
-            .default_open(has_decklink)
-            .show(ui, |ui| {
-                egui::Grid::new("external-decklink-form")
-                    .num_columns(2)
-                    .spacing([16.0, 8.0])
-                    .show(ui, |ui| {
-                        ui.label("Device");
-                        ui.horizontal(|ui| {
-                            egui::ComboBox::from_id_salt("decklink-output-device")
-                                .width(190.0)
-                                .selected_text(&name)
-                                .show_ui(ui, |ui| {
-                                    ui.selectable_value(&mut route.device, None, tr(ui, "None"));
-                                    for device in devices.iter().filter(|device| device.playback) {
-                                        ui.selectable_value(
-                                            &mut route.device,
-                                            Some(device.index),
-                                            &device.name,
-                                        );
-                                    }
-                                });
-                            toggle_renderer = ui
-                                .add_enabled(
-                                    route.device.is_some(),
-                                    egui::Button::new(if renderer_active { "Stop" } else { "Start" }),
-                                )
-                                .clicked();
-                        });
-                        ui.end_row();
-                        ui.label("Format preset");
-                        ui.add_enabled_ui(route.mode == 0, |ui| {
-                            let current = if route.format_size.is_none()
-                                && route.format_rate.is_none()
-                            {
-                                "Project format"
-                            } else {
-                                external_preset(route).unwrap_or("Custom")
-                            };
-                            egui::ComboBox::from_id_salt("renderer-preset")
-                                .selected_text(current)
-                                .show_ui(ui, |ui| {
-                                    if ui
-                                        .selectable_label(
-                                            current == "Project format",
-                                            "Project format",
-                                        )
-                                        .clicked()
-                                    {
-                                        route.format_size = None;
-                                        route.format_rate = None;
-                                        route.format_interlaced = false;
-                                    }
-                                    for (label, size, rate, interlaced) in EXTERNAL_PRESETS {
-                                        if ui.selectable_label(current == label, label).clicked() {
-                                            route.format_size = Some(size);
-                                            route.format_rate = Some(rate);
-                                            route.format_interlaced = interlaced;
-                                        }
-                                    }
-                                });
-                        });
-                        ui.end_row();
-                        ui.label("Output Size");
-                        ui.add_enabled_ui(route.mode == 0, |ui| {
-                            let label = route
-                                .format_size
-                                .and_then(|i| OUTPUT_SIZES.get(i as usize))
-                                .map_or_else(
-                                    || format!("{width} × {height} · project"),
-                                    |(w, h)| format!("{w} × {h}"),
-                                );
-                            egui::ComboBox::from_id_salt("renderer-size")
-                                .selected_text(label)
-                                .show_ui(ui, |ui| {
-                                    ui.selectable_value(&mut route.format_size, None, "Project size");
-                                    for (i, (w, h)) in OUTPUT_SIZES.iter().enumerate() {
-                                        ui.selectable_value(
-                                            &mut route.format_size,
-                                            Some(i as u8),
-                                            format!("{w} × {h}"),
-                                        );
-                                    }
-                                });
-                        });
-                        ui.end_row();
-                        ui.label("Frame Rate");
-                        ui.add_enabled_ui(route.mode == 0, |ui| {
-                            egui::ComboBox::from_id_salt("renderer-rate")
-                                .selected_text(
-                                    route
-                                        .format_rate
-                                        .and_then(|i| FRAME_RATES.get(i as usize))
-                                        .map_or("Project rate", |(label, _)| *label),
-                                )
-                                .show_ui(ui, |ui| {
-                                    ui.selectable_value(&mut route.format_rate, None, "Project rate");
-                                    for (i, (label, _)) in FRAME_RATES.iter().enumerate() {
-                                        ui.selectable_value(
-                                            &mut route.format_rate,
-                                            Some(i as u8),
-                                            *label,
-                                        );
-                                    }
-                                });
-                            if route.format_rate.is_some() {
-                                ui.checkbox(&mut route.format_interlaced, "Interlaced");
-                            }
-                        });
-                        ui.end_row();
-                        ui.label("Mode");
-                        ui.add_enabled_ui(route.device.is_some(), |ui| {
-                            if let Some(device) = route.device {
-                                decklink_mode_picker(
-                                    ui,
-                                    "decklink-output-mode",
-                                    device,
-                                    true,
-                                    &mut route.mode,
-                                );
-                            } else {
-                                ui.label(RichText::new("Select a device").color(TEXT_DIM));
-                            }
-                        });
-                        ui.end_row();
-                        ui.label("Port");
-                        if cfg!(windows) {
-                            ui.add_enabled_ui(route.device.is_some(), |ui| {
-                                decklink_connector(ui, "decklink-output-port", &mut route.port)
-                            });
-                        } else {
-                            ui.label("Desktop Video Setup");
-                        }
-                        ui.end_row();
-                        ui.label("Audio Channels");
-                        ui.add_enabled_ui(!route.key_fill, |ui| {
-                            setting_toggle(
-                                ui,
-                                &mut route.multichannel_audio,
-                                "16 channels (Master, A–G)",
-                            );
-                        });
-                        ui.end_row();
-                        ui.label("Stereo audio bus");
-                        ui.add_enabled_ui(!route.key_fill && !route.multichannel_audio, |ui| {
-                            egui::ComboBox::from_id_salt("external-audio-bus")
-                                .selected_text(
-                                    AUDIO_BUS_NAMES[usize::from(route.audio_bus.min(7))],
-                                )
-                                .show_ui(ui, |ui| {
-                                    for (index, name) in AUDIO_BUS_NAMES.into_iter().enumerate() {
-                                        ui.selectable_value(&mut route.audio_bus, index as u8, name);
-                                    }
-                                });
-                        });
-                        ui.end_row();
-                        ui.label("Audio Delay");
-                        ui.add_enabled(
-                            !route.key_fill,
-                            egui::DragValue::new(&mut route.audio_delay_ms)
-                                .range(0..=1000)
-                                .suffix(" ms"),
-                        );
-                        ui.end_row();
-                        ui.label("Alpha Channel");
-                        setting_toggle(ui, &mut route.key_fill, "Key + Fill (Graphics Only)")
-                            .on_hover_text(
-                                "Send active Program overlays over transparent video. Requires DeckLink external keying.",
-                            );
-                        ui.end_row();
-                        ui.label("Pixel format");
-                        ui.add_enabled_ui(!route.key_fill, |ui| {
-                            setting_toggle(ui, &mut route.ten_bit, "10-bit YUV (v210)");
-                        });
-                        ui.end_row();
-                    });
-                if route.device.is_none() && !devices.iter().any(|device| device.playback) {
-                    ui.label(
-                        RichText::new(tr(ui, "No DeckLink playback device detected."))
-                            .size(11.0)
-                            .color(TEXT_DIM),
-                    );
-                }
-            });
-    });
-
-    let route = &mut s.cfg.decklink_outputs[channel];
-    let device_changed = before != route.device;
-    if device_changed {
-        route.mode = 0;
-        route.port = 0;
-        s.decklink_active[channel] = false;
-        s.decklink_status[channel].clear();
-    }
-    if toggle_window {
-        s.toggle_external(channel);
-    }
-    if toggle_renderer && !device_changed {
-        s.toggle_external_route(channel);
-    }
-    if s.cfg.decklink_outputs[channel].device.is_some() && !s.decklink_status[channel].is_empty() {
-        ui.label(&s.decklink_status[channel]);
-    }
-}
-
-/// MultiView 1 / 2 (frmSettings cmdMultiView1/2, lblMultiViewLayout "MultiView Layout",
-/// cmdMVInputs "Customise Layout"): layout, what each box shows, and a live picture of it.
-pub(crate) fn multiview_settings(ui: &mut egui::Ui, s: &mut Switcher) {
-    let tab_id = egui::Id::new("mv-tab");
-    let mut mv = ui.data(|d| d.get_temp::<usize>(tab_id)).unwrap_or(0);
-    ui.horizontal(|ui| {
-        ui.label(RichText::new("MultiView:").strong());
-        for k in 0..2 {
-            if ui
-                .selectable_label(mv == k, format!("MultiView {}", k + 1))
-                .clicked()
-            {
-                mv = k;
-            }
-        }
-    });
-    ui.data_mut(|d| d.insert_temp(tab_id, mv));
-    ui.horizontal(|ui| {
-        ui.label(tr(ui, "MultiView Layout:"));
-        let cur = s.cfg.mv_layout[mv] as usize;
-        egui::ComboBox::from_id_salt(("mv-layout", mv))
-            .selected_text(MV_LAYOUTS[cur.min(MV_LAYOUTS.len() - 1)])
-            .show_ui(ui, |ui| {
-                for (k, name) in MV_LAYOUTS.iter().enumerate() {
-                    if ui.selectable_label(k == cur, *name).clicked() && k != cur {
-                        s.cfg.mv_layout[mv] = k as u8;
-                        // A new layout starts from its own default boxes.
-                        s.cfg.mv_boxes[mv].clear();
-                    }
-                }
-            });
-        if ui
-            .button("Reset boxes")
-            .on_hover_text(
-                "Back to the layout's default: Preview, Output and the inputs in list order",
-            )
-            .clicked()
-        {
-            s.cfg.mv_boxes[mv].clear();
-        }
-    });
-    ui.horizontal_wrapped(|ui| {
-        ui.checkbox(&mut s.cfg.mv_audio_program[mv], "Program audio meter");
-        ui.checkbox(&mut s.cfg.mv_audio_inputs[mv], "Input audio meters");
-    });
-    ui.horizontal_top(|ui| {
-        // Live picture of this MultiView.
-        let (r, _) = ui.allocate_exact_size(Vec2::new(256.0, 144.0), Sense::hover());
-        let t = ui.input(|i| i.time);
-        draw_multiview(&ui.painter_at(r), r, s, t, mv);
-        // Customise Layout: one choice per box.
-        ui.vertical(|ui| {
-            ui.label(RichText::new("Customise Layout").strong());
-            let defaults = mv_layout_boxes(s.cfg.mv_layout[mv]);
-            let mut choices = vec![(MV_AUTO, src_name(s, MV_AUTO))];
-            choices.extend(src_choices(s, false));
-            egui::ScrollArea::vertical()
-                .id_salt(("mv-boxes", mv))
-                .max_height(144.0)
-                .show(ui, |ui| {
-                    egui::Grid::new(("mv-grid", mv))
-                        .num_columns(2)
-                        .spacing([8.0, 3.0])
-                        .show(ui, |ui| {
-                            for (k, (_, def)) in defaults.iter().enumerate() {
-                                let cur = s.cfg.mv_boxes[mv].get(k).copied().unwrap_or(*def);
-                                ui.label(format!("Box {}", k + 1));
-                                let mut v = cur;
-                                egui::ComboBox::from_id_salt(("mv-box", mv, k))
-                                    .width(190.0)
-                                    .selected_text(src_name(s, cur))
-                                    .show_ui(ui, |ui| {
-                                        for (c, name) in &choices {
-                                            ui.selectable_value(&mut v, *c, name.as_str());
-                                        }
-                                    });
-                                if v != cur {
-                                    let b = &mut s.cfg.mv_boxes[mv];
-                                    while b.len() <= k {
-                                        let d = defaults[b.len()].1;
-                                        b.push(d);
-                                    }
-                                    b[k] = v;
-                                }
-                                ui.end_row();
-                            }
-                        });
-                });
-        });
-    });
-    ui.label(
-        RichText::new("Show a MultiView by choosing it as the Source of Fullscreen or External.")
-            .size(11.0)
-            .color(TEXT_DIM),
-    );
-}
-
-pub(crate) fn edit_tally_colour(ui: &mut egui::Ui, colour: &mut Color32) {
-    let mut rgb = [colour.r(), colour.g(), colour.b()];
-    if ui.color_edit_button_srgb(&mut rgb).changed() {
-        *colour = Color32::from_rgb(rgb[0], rgb[1], rgb[2]);
-    }
-}
-
-/// Display: project format, tally colours and theme.
-fn display_project(ui: &mut egui::Ui, s: &mut Switcher) {
-    egui::Grid::new("set-display")
-        .num_columns(2)
-        .spacing([12.0, 6.0])
-        .show(ui, |ui| {
-            // Project format (frmSettings lblOutputFormat / lblOutputSize / lblSystem).
-            ui.label(tr(ui, "Output Size:"));
-            let (w, h) = s.cfg.out_dims();
-            let cur_lbl = if h > w {
-                format!("{w}x{h} (9:16)")
-            } else {
-                format!("{w}x{h}")
-            };
-            egui::ComboBox::from_id_salt("out-size")
-                .selected_text(cur_lbl)
-                .show_ui(ui, |ui| {
-                    for (k, (w, h)) in OUTPUT_SIZES.iter().enumerate() {
-                        let lbl = if h > w {
-                            format!("{w}x{h} (9:16)")
-                        } else {
-                            format!("{w}x{h}")
-                        };
-                        ui.selectable_value(&mut s.cfg.out_size, k as u8, lbl);
-                    }
-                });
-            ui.end_row();
-            ui.label(tr(ui, "Master Frame Rate:"));
-            ui.horizontal(|ui| {
-                let cur = FRAME_RATES[(s.cfg.out_rate as usize).min(FRAME_RATES.len() - 1)].0;
-                egui::ComboBox::from_id_salt("out-rate")
-                    .selected_text(cur)
-                    .show_ui(ui, |ui| {
-                        for (k, (name, _)) in FRAME_RATES.iter().enumerate() {
-                            ui.selectable_value(&mut s.cfg.out_rate, k as u8, *name);
-                        }
-                    });
-                setting_toggle(ui, &mut s.cfg.interlaced, "Interlaced");
-            });
-            ui.end_row();
-            ui.label(tr(ui, "Output Format:"));
-            ui.label(
-                RichText::new(s.cfg.format_label()).color(Color32::from_rgb(0x3c, 0xe0, 0x50)),
-            )
-            .on_hover_text(format!(
-                "Recordings use {w}x{h} at {:.3} frames/s",
-                s.cfg.frame_rate()
-            ));
-            ui.end_row();
-            ui.label(tr(ui, "Input Size:"));
-            let cur = format!("{}x{}", s.cfg.input_w as u32, s.cfg.input_h as u32);
-            egui::ComboBox::from_id_salt("inputsize")
-                .selected_text(cur)
-                .show_ui(ui, |ui| {
-                    for (w, h) in [
-                        (160.0, 120.0),
-                        (184.0, 138.0),
-                        (208.0, 156.0),
-                        (240.0, 180.0),
-                        (280.0, 210.0),
-                        (320.0, 240.0),
-                    ] {
-                        let sel = s.cfg.input_w == w && s.cfg.input_h == h;
-                        if ui
-                            .selectable_label(sel, format!("{}x{}", w as u32, h as u32))
-                            .clicked()
-                        {
-                            s.cfg.input_w = w;
-                            s.cfg.input_h = h;
-                        }
-                    }
-                });
-            ui.end_row();
-            ui.label(tr(ui, "Preview Colour:"));
-            ui.horizontal(|ui| {
-                edit_tally_colour(ui, &mut s.cfg.preview_colour);
-                if ui.small_button(tr(ui, "Reset")).clicked() {
-                    s.cfg.preview_colour = PREVIEW;
-                }
-            });
-            ui.end_row();
-            ui.label(tr(ui, "Output Colour:"));
-            ui.horizontal(|ui| {
-                edit_tally_colour(ui, &mut s.cfg.output_colour);
-                if ui.small_button(tr(ui, "Reset")).clicked() {
-                    s.cfg.output_colour = OUTPUT;
-                }
-            });
-            ui.end_row();
-            ui.label(tr(ui, "Theme:"));
-            egui::ComboBox::from_id_salt("interface-theme")
-                .selected_text(tr(ui, s.cfg.theme.label()))
-                .show_ui(ui, |ui| {
-                    for theme in InterfaceTheme::ALL {
-                        ui.selectable_value(&mut s.cfg.theme, theme, tr(ui, theme.label()));
-                    }
-                });
-            ui.end_row();
-        });
-}
-
-/// Display: source and monitor of the two Fullscreen outputs.
-fn display_fullscreen(ui: &mut egui::Ui, s: &mut Switcher) {
-    let fullscreen_tab = ui.id().with("fullscreen-tab");
-    let mut slot = ui
-        .data(|data| data.get_temp::<usize>(fullscreen_tab))
-        .unwrap_or(0);
-    ui.horizontal(|ui| {
-        for index in 0..2 {
-            ui.selectable_value(&mut slot, index, format!("Fullscreen {}", index + 1));
-        }
-    });
-    ui.data_mut(|data| data.insert_temp(fullscreen_tab, slot));
-    let mons = screens();
-    let choices = src_choices(s, true);
-    ui.push_id(("fullscreen-settings", slot), |ui| {
-            egui::Grid::new("set-fs").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
-                ui.label(tr(ui, "Source"));
-                let label = src_name(s, s.cfg.fs_source[slot]);
-                egui::ComboBox::from_id_salt("source").width(235.0).selected_text(label).show_ui(ui, |ui| {
-                    for (value, name) in &choices {
-                        ui.selectable_value(&mut s.cfg.fs_source[slot], *value, name);
-                    }
-                });
-                ui.end_row();
-                ui.label(tr(ui, "Monitor"));
-                let current = fullscreen_display(s.cfg.fs_display[slot], mons.len());
-                let label = |k: usize| format!("Screen {} · {}×{}{}", k + 1, mons[k][2], mons[k][3],
-                    if k == 0 { " (main)" } else { "" });
-                egui::ComboBox::from_id_salt("monitor").width(235.0).selected_text(label(current)).show_ui(ui, |ui| {
-                    for index in 0..mons.len() {
-                        if ui.selectable_label(index == current, label(index)).clicked() {
-                            let other = 1 - slot;
-                            if s.fullscreen[slot] && s.fullscreen[other]
-                                && fullscreen_display(s.cfg.fs_display[other], mons.len()) == index
-                            {
-                                s.notice("This monitor is already used by the other Fullscreen output");
-                            } else {
-                                s.cfg.fs_display[slot] = index;
-                            }
-                        }
-                    }
-                });
-                ui.end_row();
-            });
-            ui.horizontal(|ui| {
-                setting_toggle(ui, &mut s.cfg.fs_overlays[slot], "Overlays");
-                let action = if s.fullscreen[slot] { "Turn off" } else { "Turn on" };
-                if ui.button(action).clicked() { toggle_fullscreen(s, slot); }
-            });
-    });
-    ui.separator();
-    setting_toggle(ui, &mut s.cfg.input_numbers, "Show Input Numbers");
-    setting_toggle(ui, &mut s.cfg.production_clock, "Show Production Clocks");
-    crate::production_clock::settings(ui, &mut s.cfg.production_clocks);
-    ui.separator();
-    ui.label(RichText::new("Transition Display:").strong());
-    ui.horizontal_wrapped(|ui| {
-        setting_toggle(ui, &mut s.cfg.show_quickplay, "QuickPlay");
-        setting_toggle(ui, &mut s.cfg.show_trans24, "Transitions 2-4");
-        setting_toggle(ui, &mut s.cfg.show_ftb, "FTB");
-        setting_toggle(ui, &mut s.cfg.show_tbar, "T-Bar");
-        setting_toggle(ui, &mut s.cfg.show_overlays, "Overlay");
-    });
-}
 
 pub(crate) fn settings_page(
     ui: &mut egui::Ui,
@@ -1331,12 +592,16 @@ pub(crate) fn settings_page(
     controls: &mut controls::Controls,
 ) {
     let page = s.cfg.page.min(SETTINGS_PAGES.len() - 1);
-    ui.label(
-        RichText::new(tr(ui, SETTINGS_PAGES[page]))
-            .strong()
-            .size(15.0)
-            .color(Color32::WHITE),
-    );
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new(tr(ui, SETTINGS_PAGES[page]))
+                .strong()
+                .size(16.0)
+                .color(Color32::WHITE),
+        );
+    });
+    ui.add_space(2.0);
+    ui.separator();
     ui.add_space(6.0);
     match page {
         0 => {
@@ -1646,22 +911,72 @@ pub(crate) fn settings_page(
             }
         }
         1 => {
+            // Fullscreen 1-2 rows matching the studio Settings layout.
+            let choices = src_choices(s, true);
+            egui::Grid::new("fullscreen-routes")
+                .spacing([8.0, 7.0])
+                .show(ui, |ui| {
+                    ui.label("");
+                    ui.strong(tr(ui, "Fullscreen"));
+                    ui.strong(tr(ui, "Source"));
+                    ui.strong(tr(ui, "Overlays"));
+                    ui.strong(tr(ui, "Description"));
+                    ui.end_row();
+                    for k in 0..2 {
+                        number_badge(ui, k + 1);
+                        ui.label(RichText::new(format!("Fullscreen {}", k + 1)).strong());
+                        let cur = s.cfg.fs_source[k];
+                        egui::ComboBox::from_id_salt(("fs-route-src", k))
+                            .width(150.0)
+                            .selected_text(src_name(s, cur))
+                            .show_ui(ui, |ui| {
+                                for (val, name) in &choices {
+                                    ui.selectable_value(&mut s.cfg.fs_source[k], *val, name);
+                                }
+                            });
+                        if state_pill_button(ui, s.cfg.fs_overlays[k], "All On", "Off").clicked() {
+                            s.cfg.fs_overlays[k] = !s.cfg.fs_overlays[k];
+                        }
+                        let disp = s.cfg.fs_display[k];
+                        ui.label(
+                            RichText::new(format!("Display {}", disp + 1))
+                                .size(11.5)
+                                .color(TEXT_DIM),
+                        );
+                        ui.end_row();
+                    }
+                });
+            ui.add_space(10.0);
+            output_routes(ui, s);
+            ui.add_space(10.0);
+            settings_section_bar(ui, "Additional Outputs");
+            ui.add_space(6.0);
             ui.horizontal(|ui| {
-                if ui.button(tr(ui, "Streaming settings…")).on_hover_text(tr(ui, "RTMP, RTMPS and SRT destinations: server, key, resolution, bitrate and codec")).clicked() {
+                if ui
+                    .add(
+                        egui::Button::new(tr(ui, "Streaming settings…"))
+                            .min_size(Vec2::new(140.0, 26.0))
+                            .corner_radius(2.0),
+                    )
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .on_hover_text(tr(
+                        ui,
+                        "RTMP, RTMPS and SRT destinations: server, key, resolution, bitrate and codec",
+                    ))
+                    .clicked()
+                {
                     s.stream_setup = true;
                 }
-                ui.label(RichText::new("Recording and streaming destinations are also under the gear buttons of the main window.").size(11.0).color(TEXT_DIM));
+                ui.label(
+                    RichText::new("NDI, OMT and SRT use the selected video route.")
+                        .size(11.0)
+                        .color(TEXT_DIM),
+                );
             });
-            ui.separator();
-            output_routes(ui, s);
-            ui.label(
-                RichText::new("NDI, OMT and SRT use the selected video route.")
-                    .size(11.0)
-                    .color(TEXT_DIM),
-            );
-            ui.separator();
-            ui.collapsing(tr(ui, "Advanced Settings"), |ui| {
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
                 setting_toggle(ui, &mut s.cfg.ext_on_top, "On Top");
+                ui.add_space(12.0);
                 setting_toggle(ui, &mut s.cfg.ext_hide_cursor, "Hide Cursor");
             });
         }
@@ -1767,127 +1082,8 @@ pub(crate) fn settings_page(
                 "Display alert on UI when Fade To Black (FTB) enabled",
             );
         }
-        9 => {
-            let running = s.remote.is_some();
-            egui::Grid::new("web-controller-settings")
-                .num_columns(2)
-                .spacing([16.0, 10.0])
-                .show(ui, |ui| {
-                    ui.label(tr(ui, "Status"));
-                    ui.horizontal(|ui| {
-                        if let Some(remote) = &s.remote {
-                            ui.label(
-                                RichText::new("● Running")
-                                    .strong()
-                                    .color(Color32::from_rgb(0x10, 0xb9, 0x81)),
-                            );
-                            let url = remote.url();
-                            ui.hyperlink(&url);
-                            if ui
-                                .small_button(tr(ui, "Copy URL"))
-                                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                .clicked()
-                            {
-                                ui.ctx().copy_text(url);
-                                s.notice("Web Controller URL copied");
-                            }
-                        } else {
-                            ui.label(RichText::new("Stopped").color(TEXT_DIM));
-                        }
-                    });
-                    ui.end_row();
-                    ui.label(tr(ui, "Port"));
-                    ui.add_enabled_ui(!running, |ui| {
-                        if ui
-                            .add(
-                                egui::DragValue::new(&mut s.cfg.web_port)
-                                    .range(1024..=65535)
-                                    .speed(1),
-                            )
-                            .changed()
-                        {
-                            s.save_settings();
-                        }
-                    });
-                    ui.end_row();
-                    ui.label(tr(ui, "Network Access"));
-                    ui.add_enabled_ui(!running, |ui| {
-                        if setting_toggle(
-                            ui,
-                            &mut s.cfg.web_lan,
-                            "Allow LAN access (phones & tablets on same Wi-Fi)",
-                        )
-                        .changed()
-                        {
-                            s.save_settings();
-                        }
-                    });
-                    ui.end_row();
-                    ui.label(tr(ui, "Password"));
-                    ui.add_enabled_ui(!running, |ui| {
-                        if ui
-                            .add(
-                                egui::TextEdit::singleline(&mut s.cfg.web_password)
-                                    .password(true)
-                                    .hint_text("Optional (leave empty for no password)")
-                                    .desired_width(220.0),
-                            )
-                            .changed()
-                        {
-                            s.save_settings();
-                        }
-                    });
-                    ui.end_row();
-                });
-            if s.cfg.web_lan && s.cfg.web_password.is_empty() {
-                ui.add_space(4.0);
-                ui.label(
-                    RichText::new(
-                        "⚠ LAN access is enabled without a password. Set a password before using on a shared Wi-Fi.",
-                    )
-                    .size(11.0)
-                    .color(Color32::from_rgb(0xf5, 0x9e, 0x0b)),
-                );
-            }
-            if running {
-                ui.add_space(4.0);
-                ui.label(
-                    RichText::new(
-                        "Stop the Web Controller to change port, network access, or password.",
-                    )
-                    .size(11.0)
-                    .color(TEXT_DIM),
-                );
-            }
-            ui.add_space(8.0);
-            if running {
-                if ui
-                    .button(tr(ui, "Stop web controller"))
-                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .clicked()
-                {
-                    s.remote = None;
-                }
-            } else if ui
-                .button(tr(ui, "Start web controller"))
-                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                .clicked()
-            {
-                let cfg = automation::WebConfig {
-                    port: s.cfg.web_port,
-                    lan: s.cfg.web_lan,
-                    password: s.cfg.web_password.clone(),
-                };
-                match automation::Remote::start_with(&cfg) {
-                    Ok(remote) => {
-                        let url = remote.url();
-                        s.remote = Some(remote);
-                        s.notice(&format!("Web controller running at {url}"));
-                    }
-                    Err(error) => s.alert(&format!("Web controller failed to start: {error}")),
-                }
-            }
-        }
+        9 => web::show(ui, s),
+        10 => tally::show(ui, s),
         13 => {
             ui.label("Commands: Preview 2, Cut, Fade 500, Wait 1000. One command per line.");
             ui.label(RichText::new("For decisions, start with the line // rhai and write Rhai: if program() == 2 { overlay(1); } else { cut(); }. Calls: cut() fade(ms) preview(n) overlay(n) sleep(ms) command(\"Name\", args…) log(text); reads: program() preview() recording() streaming() inputs() input_name(n).")
@@ -1911,26 +1107,7 @@ pub(crate) fn settings_page(
                 }
             });
         }
-        15 => {
-            ui.label(RichText::new("LiveMix").strong().size(16.0));
-            ui.label(tr(ui, "A live video production switcher."));
-            ui.add_space(4.0);
-            ui.label(format!("Inputs: {}", s.inputs.len()));
-            let backend = if cfg!(windows) {
-                "Media Foundation"
-            } else {
-                "AVFoundation"
-            };
-            ui.label(format!(
-                "Video devices: {backend} · Blackmagic driver {}",
-                if media::blackmagic_driver_installed() {
-                    "available"
-                } else {
-                    "not found"
-                }
-            ));
-            ui.label(format!("FFmpeg: {}", crate::stream::ffmpeg_location()));
-        }
+        15 => about::show(ui, s),
         _ => {
             ui.label(RichText::new("This section is unavailable in this build.").color(TEXT_DIM));
         }
@@ -2060,166 +1237,4 @@ pub(crate) fn directshow_settings(ui: &mut egui::Ui, config: &mut settings_xml::
                 }
             });
     });
-}
-
-pub(crate) fn stream_route(s: &Switcher, destination: &stream::Destination) -> OutputRoute {
-    let configured = s.cfg.outputs[destination.source];
-    if let Some(source) = destination.direct {
-        if matches!(source, SRC_OUTPUT | SRC_PREVIEW | SRC_MV1 | SRC_MV2)
-            || source
-                .checked_sub(1)
-                .is_some_and(|id| s.input(id).is_some())
-        {
-            return OutputRoute {
-                source,
-                overlays: matches!(source, SRC_OUTPUT | SRC_PREVIEW),
-            };
-        }
-    }
-    configured
-}
-
-/// The original's "New File Every" list: None, 1, 5, 10, 15, 20, 30, 60 (minutes).
-pub(crate) fn new_file_every(ui: &mut egui::Ui, id: &str, v: &mut u32) -> bool {
-    let none = tr(ui, "None");
-    let name = |m: u32| {
-        if m == 0 {
-            none.to_owned()
-        } else {
-            m.to_string()
-        }
-    };
-    let before = *v;
-    egui::ComboBox::from_id_salt(id)
-        .width(80.0)
-        .selected_text(name(*v))
-        .show_ui(ui, |ui| {
-            for m in media::NEW_FILE_EVERY {
-                ui.selectable_value(v, m, name(m));
-            }
-        });
-    *v != before
-}
-
-pub(crate) fn recording_groups() -> &'static [(&'static str, &'static [media::RecordFormat])] {
-    use media::RecordFormat::*;
-    const WMV: &[media::RecordFormat] = if cfg!(windows) { &[Wmv9, Wmv] } else { &[Wmv] };
-    &[
-        ("AVI", &[Mjpeg, MagicYuv]),
-        ("MPEG-2", &[Mpeg2Ts, Mpeg2Ps]),
-        ("WMV", WMV),
-        ("WMV Streaming", &[]),
-        ("MP4", &[H264, Hevc]),
-        ("FFmpeg", &[ProRes, DnxHr, DnxHrMxf]),
-        ("VMX AVI", &[]),
-        ("MKV", &[H264Mkv, HevcMkv]),
-    ]
-}
-
-pub(crate) fn recording_format_tabs(ui: &mut egui::Ui, format: &mut media::RecordFormat) -> bool {
-    let before = *format;
-    ui.horizontal_wrapped(|ui| {
-        for &(name, choices) in recording_groups() {
-            let active = choices.contains(format)
-                || (*format == media::RecordFormat::Wmv9 && name == "WMV" && !choices.is_empty());
-            let button = egui::Button::new(name)
-                .selected(active)
-                .min_size(Vec2::new(48.0, 24.0));
-            let response = ui.add_enabled(!choices.is_empty(), button);
-            if response.clicked() && !active {
-                *format = choices[0];
-            }
-            if choices.is_empty() {
-                response.on_disabled_hover_text("LiveMix has no encoder for this profile.");
-            }
-        }
-    });
-    *format != before
-}
-
-fn recording_choices_for(format: media::RecordFormat) -> &'static [media::RecordFormat] {
-    const EMPTY: &[media::RecordFormat] = &[];
-    let groups = recording_groups();
-    groups
-        .iter()
-        .find(|(_, choices)| choices.contains(&format))
-        .or_else(|| {
-            groups.iter().find(|(name, choices)| {
-                format == media::RecordFormat::Wmv9 && *name == "WMV" && !choices.is_empty()
-            })
-        })
-        .or_else(|| groups.iter().find(|(_, choices)| !choices.is_empty()))
-        .map_or(EMPTY, |(_, choices)| *choices)
-}
-
-pub(crate) fn recording_profile(
-    ui: &mut egui::Ui,
-    id: &str,
-    format: &mut media::RecordFormat,
-) -> bool {
-    let before = *format;
-    let choices = recording_choices_for(*format);
-    let label =
-        |format: media::RecordFormat| format!("{} · .{}", format.codec(), format.extension());
-    egui::ComboBox::from_id_salt(id)
-        .width(176.0)
-        .selected_text(label(*format))
-        .show_ui(ui, |ui| {
-            for &codec in choices {
-                ui.selectable_value(format, codec, label(codec));
-            }
-        });
-    *format != before
-}
-
-#[cfg(test)]
-mod external_preset_tests {
-    use super::{external_preset, EXTERNAL_PRESETS};
-    use crate::model::{DeckLinkRoute, FRAME_RATES, OUTPUT_SIZES};
-
-    #[test]
-    fn presets_name_broadcast_formats_and_are_recognised() {
-        for (label, size, rate, interlaced) in EXTERNAL_PRESETS {
-            let (w, h) = OUTPUT_SIZES[usize::from(size)];
-            let fps = FRAME_RATES[usize::from(rate)].1;
-            // Interlaced labels give the field rate; DeckLink modes use the frame rate.
-            let named = if interlaced { fps * 2.0 } else { fps };
-            assert!(label.starts_with(&h.to_string()), "{label} is {w}x{h}");
-            assert!(
-                label.contains(if interlaced { 'i' } else { 'p' }),
-                "{label}"
-            );
-            assert!(
-                (label[label.find(['i', 'p']).unwrap() + 1..]
-                    .parse::<f32>()
-                    .unwrap()
-                    - named)
-                    .abs()
-                    < 0.02,
-                "{label} at {fps}"
-            );
-            let route = DeckLinkRoute {
-                format_size: Some(size),
-                format_rate: Some(rate),
-                format_interlaced: interlaced,
-                ..Default::default()
-            };
-            assert_eq!(external_preset(&route), Some(label));
-        }
-        assert_eq!(external_preset(&DeckLinkRoute::default()), None);
-    }
-
-    #[test]
-    fn recording_choices_never_panic_for_any_format() {
-        use crate::media::RecordFormat::*;
-        for format in [
-            H264, Hevc, Wmv, Wmv9, Mjpeg, MagicYuv, Mpeg2Ts, Mpeg2Ps, H264Mkv, HevcMkv, ProRes,
-            DnxHr, DnxHrMxf,
-        ] {
-            assert!(
-                !super::recording_choices_for(format).is_empty(),
-                "{format:?}"
-            );
-        }
-    }
 }

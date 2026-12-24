@@ -170,6 +170,7 @@ pub(crate) fn replay_windows(ctx: &egui::Context, s: &mut Switcher, t: f64) {
         egui::Window::new(locale::text(ctx, "Instant Replay Setup"))
             .id(egui::Id::new("Instant Replay Setup"))
             .open(&mut s.replay_setup_open)
+            .collapsible(false)
             .fixed_size([win_w, (scroll_h + 100.0).min(screen.height() - 60.0)])
             .constrain(true)
             .show(ctx, |ui| {

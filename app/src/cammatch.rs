@@ -1221,8 +1221,12 @@ pub fn window(ctx: &egui::Context, s: &mut Switcher) {
     let mut start = false;
     let mut stop = false;
     let mut undo = false;
-    egui::Window::new(locale::text(ctx, "Camera Match")).id(egui::Id::new("Camera Match")).open(&mut open)
-        .default_width(700.0).show(ctx, |ui| {
+    egui::Window::new(locale::text(ctx, "Camera Match"))
+        .id(egui::Id::new("Camera Match"))
+        .open(&mut open)
+        .collapsible(false)
+        .default_width(700.0)
+        .show(ctx, |ui| {
         egui::ScrollArea::vertical().show(ui, |ui| {
             if choices.len() < 2 {
                 ui.label(tr(ui, "Add at least two camera inputs to compare them."));

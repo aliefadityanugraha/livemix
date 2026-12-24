@@ -699,6 +699,8 @@ pub struct Input {
     pub aspect: f32,
     /// Tally Lights page: this input's tally colour; None = the default orange.
     pub tally_colour: Option<[u8; 3]>,
+    /// Optional explicit tally address (0 = follow input number).
+    pub tally_number: u16,
     /// Colour Correction page: Rec. 601 to 709 and Premultiplied Alpha.
     pub rec601: bool,
     pub premultiplied: bool,
@@ -958,6 +960,7 @@ impl Input {
             auto_mix_audio: false,
             aspect: 0.0,
             tally_colour: None,
+            tally_number: 0,
             rec601: false,
             premultiplied: false,
             flatten: false,
@@ -1624,6 +1627,8 @@ pub struct Switcher {
     // ---- requests from the UI to the app (real media, files, windows) ----
     /// Where the Output monitor is on screen (for snapshots and recording).
     pub output_rect: eframe::egui::Rect,
+    /// Where the Preview monitor is on screen (for Web Controller video feed).
+    pub preview_rect: eframe::egui::Rect,
     /// Scope pictures of the composed Preview by kind (SCOPE_RGB …).
     pub scope_tex: Vec<(u8, eframe::egui::TextureId)>,
     /// Interface frame counter (Preview Skip).
@@ -2092,6 +2097,28 @@ pub struct Settings {
     pub web_port: u16,
     pub web_lan: bool,
     pub web_password: String,
+    /// 0 = Preview and Output, 1 = Output, 2 = Preview, 3 = None.
+    pub web_video_source: u8,
+    /// 0 = Low (5 fps), 1 = Medium (12 fps), 2 = High (24 fps).
+    pub web_video_quality: u8,
+    pub web_username: String,
+    pub web_allow_controller: bool,
+    pub web_allow_tally: bool,
+    pub web_allow_api: bool,
+    pub web_allow_localhost: bool,
+    pub web_lan_only: bool,
+    pub web_tcp_enabled: bool,
+    pub web_tcp_port: u16,
+    pub tally_usb_enabled: bool,
+    pub tally_usb_port: String,
+    pub tally_usb_group: u8,
+    pub tally_usb_channel: u8,
+    pub tally_tsl_enabled: bool,
+    pub tally_tsl_ip: String,
+    pub tally_tsl_port: u16,
+    pub tally_arduino_enabled: bool,
+    pub tally_arduino_port: String,
+    pub tally_arduino_pins: Vec<[u8; 2]>,
     pub decklink_outputs: [DeckLinkRoute; OUTPUT_COUNT],
     pub ndi_outputs: [bool; OUTPUT_COUNT],
     pub omt_outputs: [bool; OUTPUT_COUNT],
@@ -2299,6 +2326,26 @@ impl Default for Settings {
             web_port: 8088,
             web_lan: false,
             web_password: String::new(),
+            web_video_source: 0,
+            web_video_quality: 1,
+            web_username: "admin".into(),
+            web_allow_controller: false,
+            web_allow_tally: true,
+            web_allow_api: false,
+            web_allow_localhost: true,
+            web_lan_only: true,
+            web_tcp_enabled: false,
+            web_tcp_port: 8099,
+            tally_usb_enabled: false,
+            tally_usb_port: String::new(),
+            tally_usb_group: 1,
+            tally_usb_channel: 1,
+            tally_tsl_enabled: false,
+            tally_tsl_ip: String::new(),
+            tally_tsl_port: 8900,
+            tally_arduino_enabled: false,
+            tally_arduino_port: String::new(),
+            tally_arduino_pins: crate::tally::default_arduino_pins(),
             decklink_outputs: [DeckLinkRoute::default(); OUTPUT_COUNT],
             ndi_outputs: [false; OUTPUT_COUNT],
             omt_outputs: [false; OUTPUT_COUNT],
@@ -2614,6 +2661,26 @@ impl Switcher {
             format!("web_port={}", c.web_port),
             format!("web_lan={}", b(c.web_lan)),
             format!("web_password={}", c.web_password),
+            format!("web_video_source={}", c.web_video_source),
+            format!("web_video_quality={}", c.web_video_quality),
+            format!("web_username={}", c.web_username),
+            format!("web_allow_controller={}", b(c.web_allow_controller)),
+            format!("web_allow_tally={}", b(c.web_allow_tally)),
+            format!("web_allow_api={}", b(c.web_allow_api)),
+            format!("web_allow_localhost={}", b(c.web_allow_localhost)),
+            format!("web_lan_only={}", b(c.web_lan_only)),
+            format!("web_tcp_enabled={}", b(c.web_tcp_enabled)),
+            format!("web_tcp_port={}", c.web_tcp_port),
+            format!("tally_usb_enabled={}", b(c.tally_usb_enabled)),
+            format!("tally_usb_port={}", c.tally_usb_port),
+            format!("tally_usb_group={}", c.tally_usb_group),
+            format!("tally_usb_channel={}", c.tally_usb_channel),
+            format!("tally_tsl_enabled={}", b(c.tally_tsl_enabled)),
+            format!("tally_tsl_ip={}", c.tally_tsl_ip),
+            format!("tally_tsl_port={}", c.tally_tsl_port),
+            format!("tally_arduino_enabled={}", b(c.tally_arduino_enabled)),
+            format!("tally_arduino_port={}", c.tally_arduino_port),
+            format!("tally_arduino_pins={}", serde_json::to_string(&c.tally_arduino_pins).unwrap_or_default()),
             format!("omt_outputs={}", c.omt_outputs.iter().map(|on| if *on { '1' } else { '0' }).collect::<String>()),
             format!("omt_quality={}", serde_json::to_string(&c.omt_quality).unwrap_or_default()),
             format!("srt_outputs={}", serde_json::to_string(&c.srt_outputs).unwrap_or_default()),
@@ -2837,6 +2904,43 @@ impl Switcher {
                 }
                 "web_lan" => c.web_lan = on,
                 "web_password" => c.web_password = v.to_string(),
+                "web_video_source" => {
+                    c.web_video_source = v.parse::<u8>().ok().filter(|x| *x <= 3).unwrap_or(0);
+                }
+                "web_video_quality" => {
+                    c.web_video_quality = v.parse::<u8>().ok().filter(|x| *x <= 2).unwrap_or(1);
+                }
+                "web_username" => c.web_username = v.to_string(),
+                "web_allow_controller" => c.web_allow_controller = on,
+                "web_allow_tally" => c.web_allow_tally = on,
+                "web_allow_api" => c.web_allow_api = on,
+                "web_allow_localhost" => c.web_allow_localhost = on,
+                "web_lan_only" => c.web_lan_only = on,
+                "web_tcp_enabled" => c.web_tcp_enabled = on,
+                "web_tcp_port" => {
+                    c.web_tcp_port = v.parse::<u16>().ok().filter(|p| *p >= 1024).unwrap_or(8099);
+                }
+                "tally_usb_enabled" => c.tally_usb_enabled = on,
+                "tally_usb_port" => c.tally_usb_port = v.to_string(),
+                "tally_usb_group" => {
+                    c.tally_usb_group = v.parse::<u8>().ok().filter(|x| (1..=16).contains(x)).unwrap_or(1);
+                }
+                "tally_usb_channel" => {
+                    c.tally_usb_channel = v.parse::<u8>().ok().filter(|x| (1..=16).contains(x)).unwrap_or(1);
+                }
+                "tally_tsl_enabled" => c.tally_tsl_enabled = on,
+                "tally_tsl_ip" => c.tally_tsl_ip = v.to_string(),
+                "tally_tsl_port" => {
+                    c.tally_tsl_port = v.parse::<u16>().ok().filter(|p| *p > 0).unwrap_or(8900);
+                }
+                "tally_arduino_enabled" => c.tally_arduino_enabled = on,
+                "tally_arduino_port" => c.tally_arduino_port = v.to_string(),
+                "tally_arduino_pins" => {
+                    if let Ok(mut pins) = serde_json::from_str::<Vec<[u8; 2]>>(v) {
+                        pins.resize(crate::tally::ARDUINO_ROWS, [0, 0]);
+                        c.tally_arduino_pins = pins;
+                    }
+                }
                 "omt_outputs" => {
                     for (enabled, value) in c.omt_outputs.iter_mut().zip(v.bytes()) {
                         *enabled = value == b'1';
@@ -3281,6 +3385,7 @@ impl Switcher {
             tbar_rest_bottom: true,
             frame_acc: 0.0,
             output_rect: eframe::egui::Rect::NOTHING,
+            preview_rect: eframe::egui::Rect::NOTHING,
             scope_tex: Vec::new(),
             ui_frame: 0,
             snapshot_req: false,
@@ -4914,22 +5019,31 @@ impl Switcher {
                 _ => (Kind::Colour(d.colour), "Colour".into()),
             },
             AddKind::Title => {
-                let path = std::path::Path::new(d.path.trim());
-                if !path
-                    .extension()
-                    .is_some_and(|ext| ext.eq_ignore_ascii_case("gtzip"))
-                {
-                    return Err("Choose a GT Designer title (.gtzip).".into());
+                let raw = d.path.trim();
+                let path = std::path::Path::new(raw);
+                let is_builtin = raw.starts_with("builtin:");
+                let valid_ext = path.extension().is_some_and(|ext| {
+                    ext.eq_ignore_ascii_case("gtzip") || ext.eq_ignore_ascii_case("json")
+                });
+                if !is_builtin && !valid_ext {
+                    return Err(
+                        "Choose a built-in template or a title file (.gtzip / .json).".into(),
+                    );
                 }
                 let document = crate::gt::Document::load(path)?;
-                let name = path
-                    .file_stem()
-                    .unwrap_or_default()
-                    .to_string_lossy()
-                    .into_owned();
+                let name = if is_builtin {
+                    crate::gt::builtin_name(raw)
+                        .unwrap_or("Title")
+                        .to_owned()
+                } else {
+                    path.file_stem()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .into_owned()
+                };
                 (
                     Kind::GtTitle {
-                        path: path.to_string_lossy().into_owned(),
+                        path: raw.to_owned(),
                         texts: Default::default(),
                         document: Some(std::sync::Arc::new(document)),
                     },
@@ -6928,5 +7042,61 @@ mod portable_settings_tests {
         assert!((restored.cfg.vertical_layout.overlays[0].opacity - 0.85).abs() < 1e-4);
         assert_eq!(restored.cfg.vertical_layout.overlays[1].w, 1.0);
         assert_eq!(restored.cfg.vertical_layout.overlays[1].h, 1.0);
+    }
+
+    #[test]
+    fn web_controller_and_tally_settings_round_trip() {
+        let mut s = Switcher::empty();
+        s.cfg.web_port = 9090;
+        s.cfg.web_lan = true;
+        s.cfg.web_username = "operator".into();
+        s.cfg.web_password = "pw123".into();
+        s.cfg.web_video_source = 2;
+        s.cfg.web_video_quality = 0;
+        s.cfg.web_allow_controller = true;
+        s.cfg.web_allow_tally = false;
+        s.cfg.web_allow_api = true;
+        s.cfg.web_allow_localhost = false;
+        s.cfg.web_lan_only = false;
+        s.cfg.web_tcp_enabled = true;
+        s.cfg.web_tcp_port = 9099;
+        s.cfg.tally_usb_enabled = true;
+        s.cfg.tally_usb_port = "COM5".into();
+        s.cfg.tally_usb_group = 3;
+        s.cfg.tally_usb_channel = 7;
+        s.cfg.tally_tsl_enabled = true;
+        s.cfg.tally_tsl_ip = "192.168.1.42".into();
+        s.cfg.tally_tsl_port = 8901;
+        s.cfg.tally_arduino_enabled = true;
+        s.cfg.tally_arduino_port = "COM4".into();
+        s.cfg.tally_arduino_pins[0] = [14, 15];
+
+        let saved = s.settings_text();
+        let mut restored = Switcher::empty();
+        restored.apply_settings_text(&saved);
+
+        assert_eq!(restored.cfg.web_port, 9090);
+        assert!(restored.cfg.web_lan);
+        assert_eq!(restored.cfg.web_username, "operator");
+        assert_eq!(restored.cfg.web_password, "pw123");
+        assert_eq!(restored.cfg.web_video_source, 2);
+        assert_eq!(restored.cfg.web_video_quality, 0);
+        assert!(restored.cfg.web_allow_controller);
+        assert!(!restored.cfg.web_allow_tally);
+        assert!(restored.cfg.web_allow_api);
+        assert!(!restored.cfg.web_allow_localhost);
+        assert!(!restored.cfg.web_lan_only);
+        assert!(restored.cfg.web_tcp_enabled);
+        assert_eq!(restored.cfg.web_tcp_port, 9099);
+        assert!(restored.cfg.tally_usb_enabled);
+        assert_eq!(restored.cfg.tally_usb_port, "COM5");
+        assert_eq!(restored.cfg.tally_usb_group, 3);
+        assert_eq!(restored.cfg.tally_usb_channel, 7);
+        assert!(restored.cfg.tally_tsl_enabled);
+        assert_eq!(restored.cfg.tally_tsl_ip, "192.168.1.42");
+        assert_eq!(restored.cfg.tally_tsl_port, 8901);
+        assert!(restored.cfg.tally_arduino_enabled);
+        assert_eq!(restored.cfg.tally_arduino_port, "COM4");
+        assert_eq!(restored.cfg.tally_arduino_pins[0], [14, 15]);
     }
 }

@@ -1,0 +1,598 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>LiveMix Web Controller</title>
+<style>
+  :root{
+    --bg:#13161b;--nav:#0f1216;--panel:#191d24;--card:#21262e;--border:#2d3440;
+    --text:#e6edf3;--dim:#8b949e;--blue:#2d5ca8;--blue-hi:#3b82f6;
+    --green:#1f7a3f;--green-hi:#22c55e;--amber:#b86e18;--amber-hi:#f59e0b;
+    --red:#b91c1c;--red-hi:#ef4444;--cyan:#0284c7;--radius:6px;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--text);font:13px/1.35 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;-webkit-tap-highlight-color:transparent}
+  button{font:inherit;cursor:pointer;color:var(--text);background:var(--card);border:1px solid var(--border);border-radius:5px;padding:7px 12px;font-weight:600;transition:.1s ease}
+  button:hover:not(:disabled){border-color:#5b6b82;filter:brightness(1.08)}
+  button:active:not(:disabled){transform:scale(.98)}
+  button:disabled{opacity:.4;cursor:not-allowed}
+  input[type=text],input[type=password],select{background:#12151a;border:1px solid var(--border);color:var(--text);border-radius:4px;padding:6px 9px;font:inherit}
+  input[type=range]{width:100%;accent-color:var(--green-hi);cursor:pointer}
+
+  /* Top Nav Bar */
+  header{position:sticky;top:0;z-index:30;display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--nav);border-bottom:1px solid var(--border);padding:7px 16px;flex-wrap:wrap}
+  .nav-left{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+  .brand{font-weight:800;font-size:15px;color:#fff;margin-right:10px;letter-spacing:.2px}
+  .tab{background:transparent;border:1px solid transparent;color:var(--dim);padding:6px 11px;border-radius:4px;font-weight:500;text-decoration:none;display:inline-flex;align-items:center}
+  .tab:hover{color:#fff;background:rgba(255,255,255,.06);border-color:transparent}
+  .tab.active{color:#fff;background:#262c36;border-color:#3a4352}
+  .nav-right{display:flex;align-items:center;gap:8px}
+  .top-btn{padding:6px 14px;font-size:12.5px}
+  .top-btn.on{background:var(--red);border-color:var(--red-hi);color:#fff}
+  .conn-dot{width:9px;height:9px;border-radius:50%;background:var(--red-hi);box-shadow:0 0 6px var(--red-hi);flex:none}
+  .conn-dot.ok{background:var(--green-hi);box-shadow:0 0 6px var(--green-hi)}
+
+  /* Main Container */
+  main{max-width:1360px;margin:0 auto;padding:16px 18px 60px}
+  .view{display:none;flex-direction:column;gap:14px}
+  .view.active{display:flex}
+  .sec-label{font-size:11px;font-weight:700;letter-spacing:.8px;text-transform:uppercase;color:var(--dim);margin:2px 0 4px}
+
+  /* Switcher Tab */
+  .monitors{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .mon-box{border:1px solid var(--border);border-radius:var(--radius);overflow:hidden;background:#000}
+  .mon-box.pvw{border-color:#8a5314}
+  .mon-box.pgm{border-color:#1e6a3a}
+  .mon-hdr{padding:6px 10px;font-size:12px;font-weight:700;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .mon-box.pvw .mon-hdr{background:#b86e18}
+  .mon-box.pgm .mon-hdr{background:#2d7a46}
+  .mon-img{width:100%;aspect-ratio:16/9;object-fit:contain;display:block;background:#050608}
+  .mon-img.hidden{display:none}
+  .fx-row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+  .fx-btn{min-width:68px;padding:8px 14px}
+  .fx-btn.cut{background:#2a313c;border-color:#64748b;color:#fff;font-weight:700}
+  .fx-btn.ftb.on{background:var(--red);border-color:var(--red-hi);color:#fff}
+  .ov-row{display:flex;gap:6px;flex-wrap:wrap}
+  .ov-btn{min-width:86px;padding:6px 10px;text-align:center;line-height:1.2}
+  .ov-btn small{display:block;font-size:10px;font-weight:400;color:var(--dim);max-width:80px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .ov-btn.on{background:var(--cyan);border-color:#38bdf8;color:#fff}
+  .ov-btn.on small{color:#e0f2fe}
+
+  .inputs-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px}
+  .inp-card{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:10px 11px;cursor:pointer;display:flex;flex-direction:column;gap:4px;min-height:66px;transition:.1s ease}
+  .inp-card:hover{border-color:#60a5fa}
+  .inp-card.is-pvw{background:#6f4514;border-color:var(--amber-hi)}
+  .inp-card.is-pgm{background:#265b36;border-color:var(--green-hi)}
+  .inp-num{font-size:13px;font-weight:800;color:#fff}
+  .inp-title{font-size:12.5px;font-weight:600;color:#f3f4f6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .inp-type{font-size:10.5px;color:rgba(255,255,255,.65)}
+  .inp-actions{display:flex;gap:4px;margin-top:4px}
+  .inp-actions button{padding:3px 7px;font-size:10.5px;flex:1}
+
+  /* Panel Tab */
+  .panel-rows{display:flex;flex-direction:column;gap:8px}
+  .p-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .p-lbl{width:76px;text-align:right;font-size:11.5px;font-weight:700;color:var(--dim);letter-spacing:.5px;flex:none}
+  .p-keys{display:flex;gap:6px;flex-wrap:wrap;flex:1}
+  .p-key{width:108px;min-height:58px;padding:6px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;background:#2a2f38;border:1px solid #3c4452;border-radius:5px}
+  .p-key .pk-code{font-size:15px;font-weight:800}
+  .p-key .pk-name{font-size:10px;color:var(--dim);max-width:96px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .p-key.pgm{background:#2d7a46;border-color:#4ade80;color:#fff}
+  .p-key.pgm .pk-name{color:#dcfce7}
+  .p-key.pvw{background:#b86e18;border-color:#fbbf24;color:#fff}
+  .p-key.pvw .pk-name{color:#fef3c7}
+  .p-key.ov-on{background:var(--cyan);border-color:#38bdf8;color:#fff}
+  .p-key.ov-on .pk-name{color:#e0f2fe}
+  .p-fx{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+  .p-fx button{min-width:96px;padding:16px 14px;font-size:13.5px}
+
+  /* Audio Tab */
+  .aud-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px}
+  .aud-card{background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+  .aud-card.master{border-color:#2d7a46}
+  .aud-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+  .aud-title{font-weight:700;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .aud-right{display:flex;align-items:center;gap:8px;flex:none}
+  .aud-val{font-size:11.5px;color:var(--dim);font-variant-numeric:tabular-nums;min-width:34px;text-align:right}
+  .aud-mute{padding:4px 10px;font-size:11.5px}
+  .aud-mute.muted{background:var(--red);border-color:var(--red-hi);color:#fff}
+
+  /* Titles Tab */
+  .title-card{background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);padding:14px;display:flex;flex-direction:column;gap:10px}
+  .title-card h3{margin:0;font-size:14px}
+  .title-ovs{display:flex;gap:6px;flex-wrap:wrap}
+
+  /* Shortcuts Tab */
+  .fn-bar{background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);padding:12px 14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .fn-bar label{font-size:12px;color:var(--dim);font-weight:600}
+  .kbd-table{width:100%;max-width:680px;border-collapse:collapse}
+  .kbd-table td{padding:7px 10px;border-bottom:1px solid var(--border);font-size:12.5px}
+  .kbd-table td:first-child{width:180px;color:var(--dim);font-family:ui-monospace,Consolas,monospace}
+
+  /* Tally Tab */
+  .tally-pills{display:flex;gap:10px;flex-wrap:wrap}
+  .tally-pill{min-width:140px;padding:12px 16px;border-radius:6px;background:var(--card);border:1px solid var(--border);font-weight:700;text-align:left;text-decoration:none;color:var(--text);display:flex;align-items:center;gap:8px}
+  .tally-pill.pgm{background:#8b2d2d;border-color:#ef4444;color:#fff}
+  .tally-pill.pvw{background:#1f6f3b;border-color:#22c55e;color:#fff}
+
+  /* Auth & Toast */
+  #authGate{position:fixed;inset:0;background:rgba(13,17,23,.92);display:none;place-items:center;padding:16px;z-index:60}
+  #authGate.show{display:grid}
+  .auth-box{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:22px;width:100%;max-width:340px;display:flex;flex-direction:column;gap:10px}
+  .auth-box h3{margin:0;font-size:16px}
+  .auth-err{color:#f87171;font-size:12px;min-height:16px}
+  #toast{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:#1f2937;border:1px solid var(--border);color:#fff;padding:8px 16px;border-radius:999px;font-size:12px;font-weight:600;box-shadow:0 8px 24px rgba(0,0,0,.5);opacity:0;pointer-events:none;transition:.16s ease;z-index:50}
+  #toast.show{opacity:1}
+  #toast.err{background:#7f1d1d;border-color:#f87171}
+
+  @media (max-width:760px){
+    .monitors{grid-template-columns:1fr}
+    .p-key{width:84px;min-height:48px}
+    main{padding:12px}
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="nav-left">
+    <span class="brand">LiveMix</span>
+    <button class="tab active" data-tab="switcher" onclick="switchTab('switcher')">Switcher</button>
+    <button class="tab" data-tab="panel" onclick="switchTab('panel')">Panel</button>
+    <button class="tab" data-tab="audio" onclick="switchTab('audio')">Audio</button>
+    <button class="tab" data-tab="titles" onclick="switchTab('titles')">Titles</button>
+    <button class="tab" data-tab="shortcuts" onclick="switchTab('shortcuts')">Shortcuts</button>
+    <button class="tab" data-tab="tally" onclick="switchTab('tally')">Tally</button>
+    <a class="tab" href="/tally">Full Tally</a>
+    <a class="tab" href="/telestrator/">Telestrator</a>
+  </div>
+  <div class="nav-right">
+    <button id="topRec" class="top-btn" onclick="toggleOut('rec')">Record</button>
+    <button id="topStrm" class="top-btn" onclick="toggleOut('strm')">Stream</button>
+    <span id="connDot" class="conn-dot" title="Connection"></span>
+  </div>
+</header>
+
+<main>
+  <!-- SWITCHER TAB -->
+  <section id="tab-switcher" class="view active">
+    <div id="monitorsWrap" class="monitors">
+      <div id="pvwBox" class="mon-box pvw">
+        <div id="pvwHdr" class="mon-hdr">PREVIEW</div>
+        <img id="pvwImg" class="mon-img" alt="Preview">
+      </div>
+      <div id="pgmBox" class="mon-box pgm">
+        <div id="pgmHdr" class="mon-hdr">OUTPUT</div>
+        <img id="pgmImg" class="mon-img" alt="Output">
+      </div>
+    </div>
+
+    <div class="fx-row">
+      <button class="fx-btn cut" onclick="send('Cut')">Cut</button>
+      <button class="fx-btn" onclick="send('Fade 500')">Fade 0.5s</button>
+      <button class="fx-btn" onclick="send('Fade 1000')">Fade 1s</button>
+      <button class="fx-btn" onclick="send('Fade 2000')">Fade 2s</button>
+      <button id="btnFtb" class="fx-btn ftb" onclick="send('FTB')">FTB</button>
+    </div>
+
+    <div id="ovRow" class="ov-row"></div>
+
+    <div>
+      <div class="sec-label">Inputs</div>
+      <div id="inputsGrid" class="inputs-grid"></div>
+    </div>
+  </section>
+
+  <!-- PANEL TAB -->
+  <section id="tab-panel" class="view">
+    <div id="panelRows" class="panel-rows"></div>
+    <div class="p-fx">
+      <button class="fx-btn cut" onclick="send('Cut')">Cut</button>
+      <button onclick="send('Fade 500')">Fade 0.5s</button>
+      <button onclick="send('Fade 1000')">Fade 1s</button>
+      <button onclick="send('Fade 2000')">Fade 2s</button>
+      <button id="panelFtb" class="fx-btn ftb" onclick="send('FTB')">FTB</button>
+    </div>
+    <div style="color:var(--dim);font-size:11.5px">Output: Cut straight away. Preview: pick the next input. 1–4: toggle overlay channel on/off.</div>
+  </section>
+
+  <!-- AUDIO TAB -->
+  <section id="tab-audio" class="view">
+    <div class="sec-label">Audio Mixer</div>
+    <div id="audioGrid" class="aud-grid"></div>
+  </section>
+
+  <!-- TITLES TAB -->
+  <section id="tab-titles" class="view">
+    <div class="sec-label">Titles</div>
+    <div id="titlesList" style="display:flex;flex-direction:column;gap:10px"></div>
+  </section>
+
+  <!-- SHORTCUTS TAB -->
+  <section id="tab-shortcuts" class="view">
+    <div class="sec-label">Function</div>
+    <div class="fn-bar">
+      <label for="fnSel">Function</label>
+      <select id="fnSel">
+        <option>Cut</option>
+        <option>Fade</option>
+        <option selected>PreviewInput</option>
+        <option>ActiveInput</option>
+        <option>OverlayInput1</option>
+        <option>OverlayInput2</option>
+        <option>OverlayInput3</option>
+        <option>OverlayInput4</option>
+        <option>FTB</option>
+        <option>StartRecording</option>
+        <option>StopRecording</option>
+        <option>StartStreaming</option>
+        <option>StopStreaming</option>
+        <option>StartExternal</option>
+        <option>StopExternal</option>
+        <option>Snapshot</option>
+        <option>AudioOn</option>
+        <option>AudioOff</option>
+        <option>SetVolume</option>
+        <option>SetMasterVolume</option>
+        <option>NextSlide</option>
+        <option>PreviousSlide</option>
+      </select>
+      <label for="fnInput">Input</label>
+      <input id="fnInput" type="text" style="width:76px" placeholder="1">
+      <label for="fnVal">Value</label>
+      <input id="fnVal" type="text" style="width:88px" placeholder="">
+      <button onclick="runApiFn()">Run</button>
+    </div>
+    <div class="sec-label" style="margin-top:8px">Keyboard</div>
+    <table class="kbd-table">
+      <tr><td>Space / Enter</td><td>Cut</td></tr>
+      <tr><td>F</td><td>Fade 0.5s</td></tr>
+      <tr><td>1 – 9</td><td>Preview Input 1 – 9</td></tr>
+      <tr><td>Shift + 1 – 9</td><td>Cut Input 1 – 9 to Output</td></tr>
+      <tr><td>Alt + 1 – 8</td><td>Overlay 1 – 8 on/off</td></tr>
+      <tr><td>B</td><td>Fade to Black (FTB)</td></tr>
+    </table>
+  </section>
+
+  <!-- TALLY TAB -->
+  <section id="tab-tally" class="view">
+    <div style="max-width:680px">
+      <h2 style="margin:0 0 6px;font-size:18px">LiveMix Tally</h2>
+      <div style="color:var(--dim);font-size:12.5px;margin-bottom:14px">
+        Choose the input this device shows. Red means Active (on air), green means Preview. Set the device's Auto-Lock to Never.
+      </div>
+      <div id="tallyPills" class="tally-pills"></div>
+    </div>
+  </section>
+</main>
+
+<div id="authGate">
+  <form class="auth-box" onsubmit="submitPassword(event)">
+    <h3>LiveMix Controller Locked</h3>
+    <div style="font-size:12px;color:var(--dim)">Enter the username and password set in LiveMix &rarr; Settings &rarr; Web Controller.</div>
+    <input id="userInput" type="text" placeholder="Username" autocomplete="username">
+    <input id="pwInput" type="password" placeholder="Password" autocomplete="current-password" required>
+    <div id="authErr" class="auth-err"></div>
+    <button type="submit" style="background:var(--blue);border-color:var(--blue-hi);color:#fff">Unlock</button>
+  </form>
+</div>
+<div id="toast" role="status"></div>
+
+<script>
+let lastState = null;
+let prevJson = '';
+let toastTimer = null;
+let draggingAudio = false;
+let webUsername = sessionStorage.getItem('livemix_user') || 'admin';
+let webPassword = sessionStorage.getItem('livemix_pw') || '';
+let videoSource = 0;
+let videoFps = 12;
+let videoTimer = null;
+let currentTab = 'switcher';
+
+function switchTab(name){
+  currentTab = name;
+  document.querySelectorAll('.tab[data-tab]').forEach(b => {
+    b.classList.toggle('active', b.dataset.tab === name);
+  });
+  document.querySelectorAll('.view').forEach(v => {
+    v.classList.toggle('active', v.id === 'tab-' + name);
+  });
+}
+
+function authHeaders(extra){
+  const h = Object.assign({}, extra || {});
+  if (webPassword) {
+    h['X-LiveMix-Username'] = webUsername;
+    h['X-LiveMix-Password'] = webPassword;
+  }
+  return h;
+}
+function authQuery(){
+  if (!webPassword) return '';
+  return '&u=' + encodeURIComponent(webUsername) + '&p=' + encodeURIComponent(webPassword);
+}
+function showAuth(msg){
+  document.querySelector('#authGate').className = 'show';
+  document.querySelector('#authErr').textContent = msg || '';
+  document.querySelector('#userInput').value = webUsername;
+  document.querySelector('#pwInput').focus();
+}
+function submitPassword(e){
+  e.preventDefault();
+  webUsername = document.querySelector('#userInput').value.trim();
+  webPassword = document.querySelector('#pwInput').value;
+  sessionStorage.setItem('livemix_user', webUsername);
+  sessionStorage.setItem('livemix_pw', webPassword);
+  document.querySelector('#authErr').textContent = '';
+  document.querySelector('#authGate').className = '';
+  prevJson = '';
+  refresh();
+}
+function showToast(text, isErr){
+  const el = document.querySelector('#toast');
+  el.textContent = text;
+  el.className = 'show' + (isErr ? ' err' : '');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.className = ''; }, 2000);
+}
+async function send(command){
+  try {
+    const res = await fetch('/command', {
+      method:'POST',
+      headers:authHeaders({'X-LiveMix-Control':'1'}),
+      body:command
+    });
+    if (res.status === 401) { showAuth('Password required or incorrect'); return; }
+    const txt = await res.text();
+    showToast(txt || (res.ok ? 'OK' : 'Error'), !res.ok);
+    if (res.ok) setTimeout(refresh, 70);
+  } catch {
+    showToast('Connection failed', true);
+  }
+}
+async function runApiFn(){
+  const fn = document.querySelector('#fnSel').value;
+  const inp = document.querySelector('#fnInput').value.trim();
+  const val = document.querySelector('#fnVal').value.trim();
+  let url = '/api/?Function=' + encodeURIComponent(fn);
+  if (inp) url += '&Input=' + encodeURIComponent(inp);
+  if (val) url += '&Value=' + encodeURIComponent(val);
+  try {
+    const res = await fetch(url, {headers:authHeaders()});
+    if (res.status === 401) { showAuth('Password required or incorrect'); return; }
+    const txt = await res.text();
+    showToast(txt || (res.ok ? 'OK' : 'Error'), !res.ok);
+    if (res.ok) setTimeout(refresh, 70);
+  } catch {
+    showToast('Connection failed', true);
+  }
+}
+function toggleOut(kind){
+  if (!lastState) return;
+  if (kind === 'rec') send(lastState.recording ? 'StopRecording' : 'StartRecording');
+  if (kind === 'strm') send(lastState.streaming ? 'StopStreaming' : 'StartStreaming');
+}
+
+function tickVideo(){
+  clearTimeout(videoTimer);
+  const showPvw = currentTab === 'switcher' && (videoSource === 0 || videoSource === 2);
+  const showPgm = currentTab === 'switcher' && (videoSource === 0 || videoSource === 1);
+  document.querySelector('#pvwImg').className = 'mon-img' + (showPvw ? '' : ' hidden');
+  document.querySelector('#pgmImg').className = 'mon-img' + (showPgm ? '' : ' hidden');
+  document.querySelector('#pvwBox').style.display = (videoSource === 1) ? 'none' : '';
+  document.querySelector('#pgmBox').style.display = (videoSource === 2) ? 'none' : '';
+  document.querySelector('#monitorsWrap').style.gridTemplateColumns =
+    (videoSource === 0) ? '' : '1fr';
+  if (!showPvw && !showPgm) {
+    videoTimer = setTimeout(tickVideo, 700);
+    return;
+  }
+  const ts = Date.now();
+  const q = authQuery();
+  if (showPvw) document.querySelector('#pvwImg').src = '/video/preview.jpg?t=' + ts + q;
+  if (showPgm) document.querySelector('#pgmImg').src = '/video/output.jpg?t=' + ts + q;
+  videoTimer = setTimeout(tickVideo, Math.max(45, Math.round(1000 / Math.max(1, videoFps))));
+}
+
+function typeCode(inp){
+  const t = (inp.type || 'Input')[0].toUpperCase();
+  return t + inp.number;
+}
+
+function render(s){
+  lastState = s;
+  if (typeof s.video_source === 'number') videoSource = s.video_source;
+  if (typeof s.video_fps === 'number') videoFps = s.video_fps;
+  document.querySelector('#connDot').className = 'conn-dot ok';
+
+  const recBtn = document.querySelector('#topRec');
+  recBtn.className = 'top-btn' + (s.recording ? ' on' : '');
+  recBtn.textContent = s.recording ? 'Recording' : 'Record';
+  const strmBtn = document.querySelector('#topStrm');
+  strmBtn.className = 'top-btn' + (s.streaming ? ' on' : '');
+  strmBtn.textContent = s.streaming ? 'Streaming' : 'Stream';
+
+  document.querySelector('#btnFtb').className = 'fx-btn ftb' + (s.ftb ? ' on' : '');
+  document.querySelector('#panelFtb').className = 'fx-btn ftb' + (s.ftb ? ' on' : '');
+
+  const inputs = s.inputs || [];
+  const findInput = id => inputs.find(i => i.id === id);
+  const pvw = findInput(s.preview);
+  const pgm = findInput(s.program);
+  document.querySelector('#pvwHdr').textContent = pvw ? (pvw.number + '  ' + pvw.name) : 'PREVIEW';
+  document.querySelector('#pgmHdr').textContent = pgm ? (pgm.number + '  ' + pgm.name) : 'OUTPUT';
+
+  // Overlays row
+  const ovs = s.overlays || [];
+  document.querySelector('#ovRow').replaceChildren(...ovs.map((ov, i) => {
+    const b = document.createElement('button');
+    b.className = 'ov-btn' + (ov.on ? ' on' : '');
+    b.textContent = 'Overlay ' + (i + 1);
+    b.disabled = !ov.assigned && !ov.on;
+    b.onclick = () => send('Overlay ' + (i + 1));
+    return b;
+  }));
+
+  // Switcher inputs grid
+  document.querySelector('#inputsGrid').replaceChildren(...inputs.map(src => {
+    const card = document.createElement('div');
+    const cls = src.id === s.program ? ' is-pgm' : src.id === s.preview ? ' is-pvw' : '';
+    card.className = 'inp-card' + cls;
+    card.onclick = () => send('Preview ' + src.number);
+    card.ondblclick = () => send('ActiveInput ' + src.number);
+    const num = document.createElement('div'); num.className = 'inp-num'; num.textContent = src.number;
+    const nm = document.createElement('div'); nm.className = 'inp-title'; nm.textContent = src.name;
+    const tp = document.createElement('div'); tp.className = 'inp-type'; tp.textContent = src.type || 'Input';
+    card.append(num, nm, tp);
+    return card;
+  }));
+
+  // Panel matrix rows
+  const panelRows = [];
+  const makeRow = (lbl, mapper) => {
+    const row = document.createElement('div'); row.className = 'p-row';
+    const l = document.createElement('div'); l.className = 'p-lbl'; l.textContent = lbl;
+    const keys = document.createElement('div'); keys.className = 'p-keys';
+    keys.append(...inputs.map(mapper));
+    row.append(l, keys);
+    return row;
+  };
+  panelRows.push(makeRow('OUTPUT', src => {
+    const b = document.createElement('button');
+    b.className = 'p-key' + (src.id === s.program ? ' pgm' : '');
+    b.innerHTML = '';
+    const c = document.createElement('span'); c.className = 'pk-code'; c.textContent = typeCode(src);
+    const n = document.createElement('span'); n.className = 'pk-name'; n.textContent = src.name;
+    b.append(c, n);
+    b.onclick = () => send('ActiveInput ' + src.number);
+    return b;
+  }));
+  panelRows.push(makeRow('PREVIEW', src => {
+    const b = document.createElement('button');
+    b.className = 'p-key' + (src.id === s.preview ? ' pvw' : '');
+    const c = document.createElement('span'); c.className = 'pk-code'; c.textContent = typeCode(src);
+    const n = document.createElement('span'); n.className = 'pk-name'; n.textContent = src.name;
+    b.append(c, n);
+    b.onclick = () => send('Preview ' + src.number);
+    return b;
+  }));
+  for (let ch = 1; ch <= 4; ch++) {
+    const ovOn = ovs[ch - 1] && ovs[ch - 1].on;
+    panelRows.push(makeRow('OV ' + ch, src => {
+      const b = document.createElement('button');
+      b.className = 'p-key' + (ovOn && src.id === s.preview ? ' ov-on' : '');
+      const c = document.createElement('span'); c.className = 'pk-code'; c.textContent = typeCode(src);
+      const n = document.createElement('span'); n.className = 'pk-name'; n.textContent = src.name;
+      b.append(c, n);
+      b.onclick = () => send('Overlay ' + ch);
+      return b;
+    }));
+  }
+  document.querySelector('#panelRows').replaceChildren(...panelRows);
+
+  // Audio Mixer cards
+  if (!draggingAudio) {
+    const cards = [];
+    const makeAudCard = (title, on, vol, isMaster, onMute, onVol) => {
+      const card = document.createElement('div');
+      card.className = 'aud-card' + (isMaster ? ' master' : '');
+      const top = document.createElement('div'); top.className = 'aud-top';
+      const tt = document.createElement('div'); tt.className = 'aud-title'; tt.textContent = title;
+      const right = document.createElement('div'); right.className = 'aud-right';
+      const val = document.createElement('span'); val.className = 'aud-val'; val.textContent = vol + '%';
+      const mute = document.createElement('button');
+      mute.className = 'aud-mute' + (on ? '' : ' muted');
+      mute.textContent = on ? 'Mute' : 'Muted';
+      mute.onclick = onMute;
+      right.append(val, mute);
+      top.append(tt, right);
+      const sl = document.createElement('input');
+      sl.type = 'range'; sl.min = 0; sl.max = 100; sl.value = vol;
+      sl.onpointerdown = () => { draggingAudio = true; };
+      sl.onpointerup = () => { draggingAudio = false; };
+      sl.oninput = () => { val.textContent = sl.value + '%'; };
+      sl.onchange = () => { draggingAudio = false; onVol(sl.value); };
+      card.append(top, sl);
+      return card;
+    };
+    cards.push(makeAudCard('Master', s.master_on !== false, Math.round(s.master_volume ?? 100), true,
+      () => send(s.master_on !== false ? 'MasterAudioOff' : 'MasterAudioOn'),
+      v => send('SetMasterVolume ' + v)));
+    for (const src of inputs.filter(i => i.has_audio)) {
+      const on = src.audio_on !== false;
+      cards.push(makeAudCard(src.number + ' ' + src.name, on, Math.round(src.volume ?? 100), false,
+        () => send((on ? 'AudioOff ' : 'AudioOn ') + src.number),
+        v => send('SetVolume ' + src.number + ' ' + v)));
+    }
+    document.querySelector('#audioGrid').replaceChildren(...cards);
+  }
+
+  // Titles Tab
+  const titles = inputs.filter(i => i.type === 'Title');
+  if (titles.length === 0) {
+    const empty = document.createElement('div');
+    empty.style.color = 'var(--dim)';
+    empty.textContent = 'No Title inputs in the workspace yet.';
+    document.querySelector('#titlesList').replaceChildren(empty);
+  } else {
+    document.querySelector('#titlesList').replaceChildren(...titles.map(t => {
+      const card = document.createElement('div'); card.className = 'title-card';
+      const h = document.createElement('h3'); h.textContent = t.number + '  ' + t.name;
+      const row = document.createElement('div'); row.className = 'title-ovs';
+      const pvwBtn = document.createElement('button'); pvwBtn.textContent = 'Preview'; pvwBtn.onclick = () => send('Preview ' + t.number);
+      const cutBtn = document.createElement('button'); cutBtn.textContent = 'Cut to Air'; cutBtn.onclick = () => send('ActiveInput ' + t.number);
+      row.append(pvwBtn, cutBtn);
+      for (let ch = 1; ch <= 4; ch++) {
+        const ob = document.createElement('button');
+        ob.textContent = 'Overlay ' + ch;
+        ob.onclick = () => send('Overlay ' + ch);
+        row.append(ob);
+      }
+      card.append(h, row);
+      return card;
+    }));
+  }
+
+  // Tally Tab
+  document.querySelector('#tallyPills').replaceChildren(...inputs.map(src => {
+    const a = document.createElement('a');
+    a.className = 'tally-pill' + (src.id === s.program ? ' pgm' : src.id === s.preview ? ' pvw' : '');
+    a.href = '/tally?input=' + src.number;
+    a.textContent = src.number + '  ' + src.name;
+    return a;
+  }));
+}
+
+async function refresh(){
+  try {
+    const res = await fetch('/state', {cache:'no-store', headers:authHeaders()});
+    if (res.status === 401) { showAuth(webPassword ? 'Incorrect password' : ''); return; }
+    const txt = await res.text();
+    if (txt !== prevJson) {
+      prevJson = txt;
+      render(JSON.parse(txt));
+    }
+  } catch {
+    prevJson = '';
+    document.querySelector('#connDot').className = 'conn-dot';
+  } finally {
+    setTimeout(refresh, 400);
+  }
+}
+
+document.addEventListener('keydown', e => {
+  if (['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName)) return;
+  if (e.code === 'Space' || e.key === 'Enter') { e.preventDefault(); send('Cut'); }
+  else if (e.key === 'f' || e.key === 'F') { send('Fade 500'); }
+  else if (e.key === 'b' || e.key === 'B') { send('FTB'); }
+  else if (e.altKey && e.key >= '1' && e.key <= '8') { e.preventDefault(); send('Overlay ' + e.key); }
+  else if (e.shiftKey && e.key >= '1' && e.key <= '9') { e.preventDefault(); send('ActiveInput ' + e.key); }
+  else if (e.key >= '1' && e.key <= '9') { send('Preview ' + e.key); }
+});
+
+refresh();
+tickVideo();
+</script>
+</body>
+</html>

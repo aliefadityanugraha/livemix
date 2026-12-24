@@ -1,0 +1,38 @@
+LiveMix - Software License & Third-Party Terms Agreement
+=======================================================
+
+By installing or using LiveMix, you acknowledge and agree to the following terms
+and third-party component notices.
+
+1. LiveMix Application
+   LiveMix is provided "AS IS", without warranty of any kind, express or implied.
+   Always rehearse your production setup before a live broadcast. The authors and
+   contributors shall not be liable for any damages, lost broadcasts, or data loss
+   arising from the use of this software.
+
+2. Third-Party Open-Source Components (MIT)
+   Portions of the DSP and VISCA code are licensed under the MIT License.
+   See THIRD-PARTY-MIT.txt in the installation folder for full notices.
+
+3. FFmpeg (if bundled)
+   When ffmpeg.exe and ffprobe.exe are included in this package, they are
+   unmodified binaries built from FFmpeg and governed by the FFmpeg license.
+   See FFMPEG-LICENSE.txt in the installation folder for full details.
+
+4. NDI(R) Runtime (if bundled)
+   NDI(R) is a registered trademark of Vizrt NDI AB (https://ndi.video/).
+   If Processing.NDI.Lib.x64.dll is included in this package, it is proprietary
+   software owned by Vizrt NDI AB and is NOT covered by LiveMix's open-source
+   license. Its use and redistribution are governed by the official NDI License
+   Agreement:
+     https://ndi.video/legal/
+     https://ndi.video/download-ndi-sdk/
+   See NDI-LICENSE.txt in the installation folder for full details.
+   (Replace or append the verbatim Vizrt NDI License Agreement text here before
+   public redistribution if required by your NDI license tier.)
+
+5. Virtual Camera Driver (livemix_vcam.dll)
+   If you choose to register the optional LiveMix Virtual Camera during setup,
+   it will be registered with Windows DirectShow (regsvr32). You can unregister
+   it anytime from Settings -> External Output -> Virtual Cam or by uninstalling
+   LiveMix.

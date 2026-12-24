@@ -86,7 +86,9 @@ mod slowframe;
 mod sony_remote;
 mod sources;
 mod startup;
+mod tally;
 mod ui;
+mod ui_kit;
 use desk::*;
 use mixer::*;
 use replay::ui::*;
@@ -132,7 +134,27 @@ fn attach_parent_console() {
     }
 }
 
+fn install_panic_hook() {
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let bt = std::backtrace::Backtrace::force_capture();
+        let report = format!("LiveMix panic: {info}\n\nBacktrace:\n{bt}\n");
+        let log_path = std::env::var_os("LOCALAPPDATA")
+            .map(|dir| std::path::PathBuf::from(dir).join("LiveMix").join("crash.log"))
+            .unwrap_or_else(|| std::path::PathBuf::from("crash.log"));
+        if let Some(parent) = log_path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let _ = std::fs::write(&log_path, &report);
+        #[cfg(windows)]
+        attach_parent_console();
+        eprintln!("{report}\nSaved to: {}", log_path.display());
+        default_hook(info);
+    }));
+}
+
 fn main() -> eframe::Result<()> {
+    install_panic_hook();
     let args: Vec<String> = std::env::args().collect();
     #[cfg(windows)]
     if args
@@ -558,6 +580,7 @@ struct App {
     pending_gpu: Vec<GpuUpload>,
     graphics_adapter: String,
     performance: performance::Monitor,
+    tally_sender: tally::TslSender,
     video_clock: performance::VideoClock,
     media: std::collections::HashMap<u32, Feed>,
     /// Video Delay buffers, keyed by the delay input's id.
@@ -1159,6 +1182,7 @@ impl eframe::App for App {
             apply_telestroke(&mut self.s, stroke);
         }
         automation::State::tick(&mut self.s, now);
+        self.tally_sender.tick(&self.s, now);
         if self.s.remote.is_some() {
             let mut outputs: Vec<(&'static str, u64)> = Vec::new();
             outputs.extend(
@@ -1297,53 +1321,26 @@ impl eframe::App for App {
                     } else if !busy {
                         ui.label("Are you sure you want to close LiveMix?");
                     }
-                    ui.add_space(4.0);
-                    ui.separator();
-                    ui.horizontal(|ui| {
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            let close_label = if busy || unsaved {
-                                "Close Anyway"
-                            } else {
-                                "Close"
-                            };
-                            let close_btn = egui::Button::new(
-                                RichText::new(close_label).strong().color(Color32::WHITE),
-                            )
-                            .fill(if busy || unsaved {
-                                ACTIVE_RED
-                            } else {
-                                BTN
-                            });
-                            if ui
-                                .add(close_btn)
-                                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                .clicked()
-                            {
-                                close_now = true;
-                            }
-                            if unsaved
-                                && ui
-                                    .add(
-                                        egui::Button::new(
-                                            RichText::new("Save & Close")
-                                                .strong()
-                                                .color(Color32::WHITE),
-                                        )
-                                        .fill(Color32::from_rgb(0x25, 0x63, 0xeb)),
-                                    )
-                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                    .clicked()
-                            {
-                                save_and_close = true;
-                            }
-                            if ui
-                                .button(tr(ui, "Cancel"))
-                                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                .clicked()
-                            {
-                                cancel = true;
-                            }
-                        });
+                    crate::ui_kit::footer_bar(ui, 0.0, |ui| {
+                        let close_label = if busy || unsaved {
+                            "Close Anyway"
+                        } else {
+                            "Close"
+                        };
+                        let close_clicked = if busy || unsaved {
+                            crate::ui_kit::danger_btn(ui, close_label).clicked()
+                        } else {
+                            crate::ui_kit::secondary_btn(ui, close_label).clicked()
+                        };
+                        if close_clicked {
+                            close_now = true;
+                        }
+                        if unsaved && crate::ui_kit::primary_btn(ui, "Save & Close").clicked() {
+                            save_and_close = true;
+                        }
+                        if crate::ui_kit::secondary_btn(ui, "Cancel").clicked() {
+                            cancel = true;
+                        }
                     });
                 });
             if cancel {

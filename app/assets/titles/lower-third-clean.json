@@ -1,0 +1,155 @@
+{
+  "formatVersion": 1,
+  "width": 1920,
+  "height": 1080,
+  "nodes": [
+    {
+      "name": "CardShadow",
+      "kind": "rectangle",
+      "x": 92,
+      "y": 868,
+      "width": 760,
+      "height": 124,
+      "cornerRadius": 10,
+      "rotation": 0,
+      "opacity": 0.35,
+      "visible": true,
+      "fill": { "kind": "solid", "color": "#000000FF" },
+      "strokeWidth": 0
+    },
+    {
+      "name": "Card",
+      "kind": "rectangle",
+      "x": 86,
+      "y": 860,
+      "width": 760,
+      "height": 124,
+      "cornerRadius": 10,
+      "rotation": 0,
+      "opacity": 0.96,
+      "visible": true,
+      "fill": {
+        "kind": "linear",
+        "start": { "x": 0, "y": 0 },
+        "end": { "x": 1, "y": 1 },
+        "stops": [
+          { "position": 0, "color": "#111827FF" },
+          { "position": 1, "color": "#1E293BFF" }
+        ]
+      },
+      "strokeWidth": 0
+    },
+    {
+      "name": "AccentBar",
+      "kind": "rectangle",
+      "x": 86,
+      "y": 860,
+      "width": 10,
+      "height": 124,
+      "cornerRadius": 3,
+      "rotation": 0,
+      "opacity": 1,
+      "visible": true,
+      "fill": {
+        "kind": "linear",
+        "start": { "x": 0, "y": 0 },
+        "end": { "x": 0, "y": 1 },
+        "stops": [
+          { "position": 0, "color": "#3B82F6FF" },
+          { "position": 1, "color": "#06B6D4FF" }
+        ]
+      },
+      "strokeWidth": 0
+    },
+    {
+      "name": "Title",
+      "kind": "text",
+      "x": 118,
+      "y": 874,
+      "width": 700,
+      "height": 54,
+      "opacity": 1,
+      "visible": true,
+      "fill": { "kind": "solid", "color": "#FFFFFFFF" },
+      "field": { "label": "Speaker Name", "animatesChange": true },
+      "text": {
+        "string": "Alex Morgan",
+        "fontFamily": "Segoe UI",
+        "fontSize": 42,
+        "weight": 700,
+        "italic": false,
+        "uppercase": false,
+        "wrap": false,
+        "lineSpacing": 0,
+        "alignment": "left",
+        "verticalAlignment": "center",
+        "fit": "shrink"
+      }
+    },
+    {
+      "name": "Subtitle",
+      "kind": "text",
+      "x": 118,
+      "y": 930,
+      "width": 700,
+      "height": 34,
+      "opacity": 1,
+      "visible": true,
+      "fill": { "kind": "solid", "color": "#93C5FDFF" },
+      "field": { "label": "Role / Title", "animatesChange": true },
+      "text": {
+        "string": "Live Broadcast Host",
+        "fontFamily": "Segoe UI",
+        "fontSize": 22,
+        "weight": 400,
+        "italic": false,
+        "uppercase": false,
+        "wrap": false,
+        "lineSpacing": 0,
+        "alignment": "left",
+        "verticalAlignment": "center",
+        "fit": "shrink"
+      }
+    }
+  ],
+  "storyboards": [
+    {
+      "kind": "intro",
+      "step": 0,
+      "animations": [
+        { "target": "CardShadow", "effect": "fade", "delay": 0.08, "duration": 0.35, "easing": "easeOut" },
+        { "target": "Card", "effect": "reveal", "direction": "left", "delay": 0, "duration": 0.45, "easing": "easeOut" },
+        { "target": "AccentBar", "effect": "fade", "delay": 0.1, "duration": 0.3, "easing": "easeOut" },
+        { "target": "Title", "effect": "fade", "delay": 0.2, "duration": 0.35, "easing": "easeOut" },
+        { "target": "Subtitle", "effect": "fade", "delay": 0.3, "duration": 0.35, "easing": "easeOut" }
+      ]
+    },
+    {
+      "kind": "outro",
+      "step": 0,
+      "animations": [
+        { "target": "Title", "effect": "fade", "delay": 0, "duration": 0.15, "easing": "easeIn" },
+        { "target": "Subtitle", "effect": "fade", "delay": 0, "duration": 0.15, "easing": "easeIn" },
+        { "target": "AccentBar", "effect": "fade", "delay": 0.05, "duration": 0.15, "easing": "easeIn" },
+        { "target": "Card", "effect": "reveal", "direction": "left", "delay": 0.1, "duration": 0.28, "easing": "easeIn" },
+        { "target": "CardShadow", "effect": "fade", "delay": 0.1, "duration": 0.2, "easing": "easeIn" }
+      ]
+    },
+    {
+      "kind": "updateOut",
+      "step": 0,
+      "animations": [
+        { "target": "Title", "effect": "fade", "delay": 0, "duration": 0.15, "easing": "easeIn" },
+        { "target": "Subtitle", "effect": "fade", "delay": 0, "duration": 0.15, "easing": "easeIn" }
+      ]
+    },
+    {
+      "kind": "updateIn",
+      "step": 0,
+      "animations": [
+        { "target": "Title", "effect": "fade", "delay": 0, "duration": 0.28, "easing": "easeOut" },
+        { "target": "Subtitle", "effect": "fade", "delay": 0.06, "duration": 0.28, "easing": "easeOut" }
+      ]
+    }
+  ]
+}

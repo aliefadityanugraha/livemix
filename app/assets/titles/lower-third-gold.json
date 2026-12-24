@@ -1,0 +1,184 @@
+{
+  "formatVersion": 1,
+  "width": 1920,
+  "height": 1080,
+  "nodes": [
+    {
+      "name": "Shadow",
+      "kind": "rectangle",
+      "x": 96,
+      "y": 866,
+      "width": 820,
+      "height": 134,
+      "cornerRadius": 12,
+      "opacity": 0.22,
+      "visible": true,
+      "fill": { "kind": "solid", "color": "#000000FF" },
+      "strokeWidth": 0
+    },
+    {
+      "name": "Card",
+      "kind": "rectangle",
+      "x": 90,
+      "y": 858,
+      "width": 820,
+      "height": 134,
+      "cornerRadius": 12,
+      "opacity": 1,
+      "visible": true,
+      "fill": {
+        "kind": "linear",
+        "start": { "x": 0, "y": 0 },
+        "end": { "x": 0, "y": 1 },
+        "stops": [
+          { "position": 0, "color": "#FFFEF9FF" },
+          { "position": 1, "color": "#F5ECD8FF" }
+        ]
+      },
+      "stroke": { "kind": "solid", "color": "#D9B45AFF" },
+      "strokeWidth": 2
+    },
+    {
+      "name": "GoldLine",
+      "kind": "rectangle",
+      "x": 118,
+      "y": 880,
+      "width": 4,
+      "height": 90,
+      "cornerRadius": 2,
+      "opacity": 1,
+      "visible": true,
+      "fill": {
+        "kind": "linear",
+        "start": { "x": 0, "y": 0 },
+        "end": { "x": 0, "y": 1 },
+        "stops": [
+          { "position": 0, "color": "#F3DF98FF" },
+          { "position": 1, "color": "#B3842BFF" }
+        ]
+      },
+      "strokeWidth": 0
+    },
+    {
+      "name": "DiamondTop",
+      "kind": "rectangle",
+      "x": 866,
+      "y": 884,
+      "width": 10,
+      "height": 10,
+      "rotation": 45,
+      "opacity": 1,
+      "visible": true,
+      "fill": { "kind": "solid", "color": "#D4AF55FF" },
+      "strokeWidth": 0
+    },
+    {
+      "name": "DiamondBottom",
+      "kind": "rectangle",
+      "x": 866,
+      "y": 956,
+      "width": 10,
+      "height": 10,
+      "rotation": 45,
+      "opacity": 1,
+      "visible": true,
+      "fill": { "kind": "solid", "color": "#D4AF55FF" },
+      "strokeWidth": 0
+    },
+    {
+      "name": "Label",
+      "kind": "text",
+      "x": 144,
+      "y": 872,
+      "width": 680,
+      "height": 26,
+      "opacity": 1,
+      "visible": true,
+      "fill": { "kind": "solid", "color": "#9A7B3CFF" },
+      "field": { "label": "Event Label", "animatesChange": false },
+      "text": {
+        "string": "SPECIAL EVENT",
+        "fontFamily": "Trebuchet MS",
+        "fontSize": 17,
+        "weight": 700,
+        "uppercase": true,
+        "alignment": "left",
+        "verticalAlignment": "center",
+        "fit": "shrink"
+      }
+    },
+    {
+      "name": "Title",
+      "kind": "text",
+      "x": 144,
+      "y": 896,
+      "width": 690,
+      "height": 54,
+      "opacity": 1,
+      "visible": true,
+      "fill": { "kind": "solid", "color": "#5A441FFF" },
+      "field": { "label": "Headline", "animatesChange": true },
+      "text": {
+        "string": "Name or Headline",
+        "fontFamily": "Georgia",
+        "fontSize": 44,
+        "weight": 400,
+        "italic": true,
+        "alignment": "left",
+        "verticalAlignment": "center",
+        "fit": "shrink"
+      }
+    },
+    {
+      "name": "Subtitle",
+      "kind": "text",
+      "x": 144,
+      "y": 950,
+      "width": 690,
+      "height": 28,
+      "opacity": 1,
+      "visible": true,
+      "fill": { "kind": "solid", "color": "#7A6A45FF" },
+      "field": { "label": "Date & Venue", "animatesChange": true },
+      "text": {
+        "string": "Saturday · Main Hall",
+        "fontFamily": "Trebuchet MS",
+        "fontSize": 20,
+        "weight": 400,
+        "alignment": "left",
+        "verticalAlignment": "center",
+        "fit": "shrink"
+      }
+    }
+  ],
+  "storyboards": [
+    {
+      "kind": "intro",
+      "step": 0,
+      "animations": [
+        { "target": "Card", "effect": "reveal", "direction": "left", "delay": 0, "duration": 0.5, "easing": "easeOut" },
+        { "target": "Shadow", "effect": "fade", "delay": 0.12, "duration": 0.4, "easing": "easeOut" },
+        { "target": "GoldLine", "effect": "fade", "delay": 0.2, "duration": 0.3, "easing": "easeOut" },
+        { "target": "DiamondTop", "effect": "zoomFade", "delay": 0.24, "duration": 0.32, "easing": "easeOut" },
+        { "target": "DiamondBottom", "effect": "zoomFade", "delay": 0.28, "duration": 0.32, "easing": "easeOut" },
+        { "target": "Label", "effect": "fade", "delay": 0.26, "duration": 0.32, "easing": "easeOut" },
+        { "target": "Title", "effect": "fade", "delay": 0.3, "duration": 0.4, "easing": "easeOut" },
+        { "target": "Subtitle", "effect": "fade", "delay": 0.4, "duration": 0.4, "easing": "easeOut" }
+      ]
+    },
+    {
+      "kind": "outro",
+      "step": 0,
+      "animations": [
+        { "target": "Title", "effect": "fade", "delay": 0, "duration": 0.15, "easing": "easeIn" },
+        { "target": "Subtitle", "effect": "fade", "delay": 0, "duration": 0.15, "easing": "easeIn" },
+        { "target": "Label", "effect": "fade", "delay": 0, "duration": 0.15, "easing": "easeIn" },
+        { "target": "GoldLine", "effect": "fade", "delay": 0, "duration": 0.15, "easing": "easeIn" },
+        { "target": "DiamondTop", "effect": "fade", "delay": 0, "duration": 0.15, "easing": "easeIn" },
+        { "target": "DiamondBottom", "effect": "fade", "delay": 0, "duration": 0.15, "easing": "easeIn" },
+        { "target": "Shadow", "effect": "fade", "delay": 0.08, "duration": 0.2, "easing": "easeIn" },
+        { "target": "Card", "effect": "reveal", "direction": "left", "delay": 0.1, "duration": 0.3, "easing": "easeIn" }
+      ]
+    }
+  ]
+}

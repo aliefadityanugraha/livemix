@@ -1,0 +1,60 @@
+{
+  "formatVersion": 1,
+  "width": 1920,
+  "height": 1080,
+  "nodes": [
+    {
+      "name": "Strip",
+      "kind": "rectangle",
+      "x": 96,
+      "y": 900,
+      "width": 920,
+      "height": 84,
+      "cornerRadius": 42,
+      "opacity": 0.88,
+      "visible": true,
+      "fill": { "kind": "solid", "color": "#090D16FF" },
+      "stroke": { "kind": "solid", "color": "#38BDF8AA" },
+      "strokeWidth": 2
+    },
+    {
+      "name": "Headline",
+      "kind": "text",
+      "x": 144,
+      "y": 914,
+      "width": 824,
+      "height": 56,
+      "opacity": 1,
+      "visible": true,
+      "fill": { "kind": "solid", "color": "#FFFFFFFF" },
+      "field": { "label": "Headline", "animatesChange": true },
+      "text": {
+        "string": "Minimal Live Headline",
+        "fontFamily": "Segoe UI",
+        "fontSize": 32,
+        "weight": 700,
+        "alignment": "left",
+        "verticalAlignment": "center",
+        "fit": "shrink"
+      }
+    }
+  ],
+  "storyboards": [
+    {
+      "kind": "intro",
+      "step": 0,
+      "animations": [
+        { "target": "Strip", "effect": "zoomFade", "delay": 0, "duration": 0.35, "easing": "easeOut" },
+        { "target": "Headline", "effect": "fade", "delay": 0.14, "duration": 0.3, "easing": "easeOut" }
+      ]
+    },
+    {
+      "kind": "outro",
+      "step": 0,
+      "animations": [
+        { "target": "Headline", "effect": "fade", "delay": 0, "duration": 0.15, "easing": "easeIn" },
+        { "target": "Strip", "effect": "fade", "delay": 0.08, "duration": 0.25, "easing": "easeIn" }
+      ]
+    }
+  ]
+}

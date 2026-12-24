@@ -123,27 +123,74 @@ impl Api {
     }
 }
 
+fn loaded_path_cell() -> &'static OnceLock<Option<PathBuf>> {
+    static PATH: OnceLock<Option<PathBuf>> = OnceLock::new();
+    &PATH
+}
+
+/// Returns the path of the loaded NDI runtime library, if found/available on disk.
+pub fn runtime_location() -> Option<String> {
+    if let Some(Some(p)) = loaded_path_cell().get() {
+        return Some(p.display().to_string());
+    }
+    #[cfg(windows)]
+    {
+        candidate_paths()
+            .into_iter()
+            .find(|p| p.is_absolute() && p.is_file())
+            .map(|p| p.display().to_string())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        candidate_paths()
+            .into_iter()
+            .find(|p| p.is_absolute() && p.is_file())
+            .map(|p| p.display().to_string())
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        None
+    }
+}
+
+#[cfg(windows)]
+fn candidate_paths() -> Vec<PathBuf> {
+    let dll = "Processing.NDI.Lib.x64.dll";
+    let mut candidates = Vec::new();
+    // Bundled runtime beside the executable takes priority.
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            candidates.push(dir.join(dll));
+        }
+    }
+    for var in ["LIVEMIX_NDI_DIR", "NDI_RUNTIME_DIR_V6", "NDI_RUNTIME_DIR_V5"] {
+        if let Some(p) = std::env::var_os(var) {
+            candidates.push(PathBuf::from(p).join(dll));
+        }
+    }
+    if let Some(local_app) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
+        candidates.push(local_app.join("LiveMix").join("dependencies").join("ndi").join(dll));
+    }
+    if let Some(programs) = std::env::var_os("ProgramFiles").map(PathBuf::from) {
+        for dir in [
+            "NDI/NDI 6 Runtime/v6",
+            "NDI/NDI 6 Runtime",
+            "NDI/NDI 6 Tools/Runtime",
+            "NDI/NDI 5 Runtime/v5",
+            "NDI/NDI 5 Runtime",
+            "NDI/NDI 5 Tools/Runtime",
+        ] {
+            candidates.push(programs.join(dir).join(dll));
+        }
+    }
+    candidates
+}
+
 #[cfg(windows)]
 fn api() -> Result<&'static Api, String> {
     static API: OnceLock<Option<Api>> = OnceLock::new();
     API.get_or_init(|| {
-        let dll = "Processing.NDI.Lib.x64.dll";
-        let mut candidates: Vec<_> = ["NDI_RUNTIME_DIR_V6", "NDI_RUNTIME_DIR_V5"]
-            .into_iter()
-            .filter_map(std::env::var_os)
-            .map(|p| PathBuf::from(p).join(dll))
-            .collect();
-        if let Some(programs) = std::env::var_os("ProgramFiles").map(PathBuf::from) {
-            for dir in [
-                "NDI/NDI 6 Runtime",
-                "NDI/NDI 6 Tools/Runtime",
-                "NDI/NDI 5 Runtime",
-                "NDI/NDI 5 Tools/Runtime",
-            ] {
-                candidates.push(programs.join(dir).join(dll));
-            }
-        }
-        for path in candidates
+        for path in candidate_paths()
             .into_iter()
             .filter(|p| p.is_absolute() && p.is_file())
         {
@@ -152,6 +199,7 @@ fn api() -> Result<&'static Api, String> {
                     if let Some(api) = Api::load(|name| {
                         GetProcAddress(module, PCSTR(name.as_ptr())).map(|p| p as *const ())
                     }) {
+                        let _ = loaded_path_cell().set(Some(path));
                         // Keep the runtime loaded for the lifetime of the process.
                         return Some(api);
                     }
@@ -163,42 +211,51 @@ fn api() -> Result<&'static Api, String> {
     })
     .as_ref()
     .ok_or_else(|| {
-        "NDI runtime unavailable. Install the 64-bit NDI Runtime or NDI Tools and restart LiveMix."
+        "NDI runtime unavailable. Install the 64-bit NDI Runtime or NDI Tools (or place Processing.NDI.Lib.x64.dll beside LiveMix) and restart LiveMix."
             .into()
     })
+}
+
+#[cfg(target_os = "macos")]
+fn candidate_paths() -> Vec<PathBuf> {
+    let mut paths = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            paths.push(dir.join("libndi.dylib"));
+        }
+    }
+    for var in ["LIVEMIX_NDI_DIR", "NDI_RUNTIME_DIR_V6", "NDI_RUNTIME_DIR_V5"] {
+        if let Some(p) = std::env::var_os(var) {
+            paths.push(PathBuf::from(p).join("libndi.dylib"));
+        }
+    }
+    for dir in [
+        "/usr/local/lib",
+        "/opt/homebrew/lib",
+        "/Library/NDI SDK for Apple/lib/macOS",
+    ] {
+        paths.push(PathBuf::from(dir).join("libndi.dylib"));
+    }
+    paths
 }
 
 #[cfg(target_os = "macos")]
 fn api() -> Result<&'static Api, String> {
     static API: OnceLock<Option<Api>> = OnceLock::new();
     API.get_or_init(|| {
-        let mut paths: Vec<_> = [
-            "LIVEMIX_NDI_DIR",
-            "NDI_RUNTIME_DIR_V6",
-            "NDI_RUNTIME_DIR_V5",
-        ]
-        .into_iter()
-        .filter_map(std::env::var_os)
-        .map(PathBuf::from)
-        .collect();
-        paths.extend(
-            [
-                "/usr/local/lib",
-                "/opt/homebrew/lib",
-                "/Library/NDI SDK for Apple/lib/macOS",
-            ]
+        for path in candidate_paths()
             .into_iter()
-            .map(PathBuf::from),
-        );
-        for dir in paths.into_iter().filter(|path| path.is_absolute()) {
+            .filter(|path| path.is_absolute() && path.is_file())
+        {
             unsafe {
-                if let Ok(library) = libloading::Library::new(dir.join("libndi.dylib")) {
+                if let Ok(library) = libloading::Library::new(&path) {
                     if let Some(api) = Api::load(|name| {
                         library
                             .get::<unsafe extern "C" fn()>(name)
                             .ok()
                             .map(|p| *p as *const ())
                     }) {
+                        let _ = loaded_path_cell().set(Some(path));
                         std::mem::forget(library);
                         return Some(api);
                     }

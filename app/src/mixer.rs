@@ -583,6 +583,7 @@ impl App {
             egui::Window::new(locale::text(ctx, "Audio Engine"))
                 .id(egui::Id::new("Audio Engine"))
                 .open(&mut self.mixer.statistics)
+                .collapsible(false)
                 .default_width(500.0)
                 .show(ctx, |ui| {
                     ui.label(format!(
@@ -665,7 +666,11 @@ impl App {
         let mut open = true;
         match target {
             MixerSettings::Master => {
-                egui::Window::new("Audio Settings — Master").open(&mut open).show(ctx, |ui| {
+                egui::Window::new("Audio Settings — Master")
+                    .open(&mut open)
+                    .collapsible(false)
+                    .default_width(460.0)
+                    .show(ctx, |ui| {
                     ui.checkbox(&mut self.s.master_on, "Master audio");
                     ui.add(egui::Slider::new(&mut self.s.master_volume, 0.0..=100.0).text("Master volume").suffix("%"));
                     ui.add(egui::Slider::new(&mut self.mixer.headphones, 0.0..=100.0).text("Headphone volume").suffix("%"));
@@ -714,20 +719,25 @@ impl App {
                     .collect();
                 if let Some(input) = self.s.input_mut(id) {
                     let screen = ctx.screen_rect();
+                    let mut close_clicked = false;
+                    let body_h = 340.0_f32.min((screen.height() - 120.0).max(260.0));
                     egui::Window::new(format!(
-                        "{} — {}",
+                        "{} - {}",
                         locale::text(ctx, "Audio Settings"),
                         input.title
                     ))
-                    .id(egui::Id::new(("mixer-audio-settings", id)))
+                    .id(egui::Id::new(("mixer-audio-settings-v3", id)))
                     .open(&mut open)
-                    .default_width(screen.width().min(690.0))
-                    .default_height((screen.height() * 0.66).min(540.0))
-                    .max_height((screen.height() - 40.0).max(160.0))
+                    .collapsible(false)
+                    .resizable(false)
+                    .pivot(egui::Align2::CENTER_CENTER)
+                    .default_pos(screen.center())
                     .show(ctx, |ui| {
-                        let page_height = (ui.available_height() - 34.0).max(120.0);
-                        input_audio(ui, input, page_height, &others, &mut self.clap);
+                        close_clicked = input_audio(ui, input, body_h, &others, &mut self.clap);
                     });
+                    if close_clicked {
+                        open = false;
+                    }
                 } else {
                     open = false;
                 }
@@ -1291,7 +1301,7 @@ pub(crate) fn mixer_strip(
         .inner
 }
 
-fn draw_mute_icon(p: &egui::Painter, rect: egui::Rect, muted: bool) {
+pub(crate) fn draw_mute_icon(p: &egui::Painter, rect: egui::Rect, muted: bool) {
     let c = rect.center();
     let fg = Color32::WHITE;
     let body = egui::Rect::from_center_size(c + Vec2::new(-4.5, 0.0), Vec2::new(3.6, 5.2));

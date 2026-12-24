@@ -160,6 +160,7 @@ pub(crate) fn input_preview_window(
             egui::Window::new(&title)
                 .id(egui::Id::new("livemix-input-preview"))
                 .open(&mut open)
+                .collapsible(false)
                 .default_width(640.0)
                 .show(ctx, |ui| {
                     let width = ui.available_width();
@@ -1426,6 +1427,158 @@ pub(crate) fn input_general(
                 ui.label(RichText::new(f).size(11.0).color(TEXT_DIM));
                 ui.end_row();
             }
+            // Reselect source for Desktop / Window capture without deleting the input.
+            if matches!(inp.kind, Kind::Desktop) {
+                ui.label(tr(ui, "Source"));
+                let win_cache_id = egui::Id::new(("reselect-windows", inp.id));
+                let windows: Vec<crate::media_common::WindowInfo> = ui.ctx().data_mut(|d| {
+                    d.get_temp_mut_or_insert_with(win_cache_id, media::list_windows)
+                        .clone()
+                });
+                let monitors = media::monitors();
+                let mut targets: Vec<(String, String)> = Vec::new();
+                for (idx, m) in monitors.iter().enumerate() {
+                    let t_id = crate::media_common::desktop_monitor_target(idx);
+                    let w = (m[2] - m[0]).abs();
+                    let h = (m[3] - m[1]).abs();
+                    let label = if idx == 0 {
+                        format!("Monitor 1 (Primary) · {w}×{h}")
+                    } else {
+                        format!("Monitor {} · {w}×{h}", idx + 1)
+                    };
+                    targets.push((t_id, label));
+                }
+                for win in &windows {
+                    let t_id = crate::media_common::desktop_window_target(win);
+                    targets.push((t_id, format!("Window · {}", win.title)));
+                }
+                let cur_found = inp.desktop_target.is_empty()
+                    || targets.iter().any(|(id, _)| id == &inp.desktop_target);
+                let cur_label = if inp.desktop_target.is_empty() {
+                    "Monitor 1 (Primary)".to_owned()
+                } else {
+                    targets
+                        .iter()
+                        .find(|(id, _)| id == &inp.desktop_target)
+                        .map(|(_, lbl)| lbl.clone())
+                        .unwrap_or_else(|| crate::media_common::desktop_target_label(&inp.desktop_target))
+                };
+                ui.vertical(|ui| {
+                    ui.horizontal(|ui| {
+                        egui::ComboBox::from_id_salt(("reselect-desktop", inp.id))
+                            .width(240.0)
+                            .selected_text(cur_label)
+                            .show_ui(ui, |ui| {
+                                for (t_id, lbl) in &targets {
+                                    if ui
+                                        .selectable_label(inp.desktop_target == *t_id, lbl)
+                                        .clicked()
+                                    {
+                                        inp.desktop_target = t_id.clone();
+                                        inp.restart_req = true;
+                                    }
+                                }
+                            });
+                        if ui
+                            .button(tr(ui, "Refresh"))
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .clicked()
+                        {
+                            let fresh = media::list_windows();
+                            ui.ctx().data_mut(|d| d.insert_temp(win_cache_id, fresh));
+                        }
+                    });
+                    if !cur_found {
+                        ui.label(
+                            RichText::new("⚠ Source closed or unavailable — select another monitor/window above.")
+                                .size(11.0)
+                                .color(Color32::from_rgb(0xf5, 0x9e, 0x0b)),
+                        );
+                    }
+                });
+                ui.end_row();
+            }
+            // Reselect device/source for Camera, NDI, OMT, SRT, or Audio capture without deleting the input.
+            if let Kind::Device { link, blackmagic } = &mut inp.kind {
+                let is_net = link.starts_with("ndi:")
+                    || link.starts_with("omt:")
+                    || link.starts_with("srt:")
+                    || link.starts_with("audio:");
+                if is_net {
+                    ui.label(tr(ui, "Source"));
+                    let draft_id = egui::Id::new(("reselect-net-link", inp.id));
+                    let mut draft: String = ui
+                        .ctx()
+                        .data(|d| d.get_temp(draft_id))
+                        .unwrap_or_else(|| link.clone());
+                    ui.horizontal(|ui| {
+                        ui.add(egui::TextEdit::singleline(&mut draft).desired_width(220.0));
+                        if ui
+                            .button(tr(ui, "Apply"))
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .clicked()
+                        {
+                            let trimmed = draft.trim();
+                            if !trimmed.is_empty() {
+                                *link = trimmed.to_owned();
+                                inp.restart_req = true;
+                            }
+                        }
+                    });
+                    ui.ctx().data_mut(|d| d.insert_temp(draft_id, draft));
+                    ui.end_row();
+                } else {
+                    ui.label(tr(ui, "Device"));
+                    let dev_cache_id = egui::Id::new(("reselect-cameras", inp.id));
+                    let mut devs: Vec<crate::media_common::DeviceInfo> =
+                        ui.ctx().data_mut(|d| {
+                            d.get_temp_mut_or_insert_with(dev_cache_id, media::list_devices)
+                                .clone()
+                        });
+                    let cur_found = devs.iter().any(|d| d.link == *link);
+                    let cur_name = devs
+                        .iter()
+                        .find(|d| d.link == *link)
+                        .map(|d| d.name.clone())
+                        .unwrap_or_else(|| format!("Disconnected ({})", inp.title));
+                    ui.vertical(|ui| {
+                        ui.horizontal(|ui| {
+                            egui::ComboBox::from_id_salt(("reselect-camera", inp.id))
+                                .width(240.0)
+                                .selected_text(cur_name)
+                                .show_ui(ui, |ui| {
+                                    for dev in &devs {
+                                        if ui
+                                            .selectable_label(*link == dev.link, &dev.name)
+                                            .clicked()
+                                        {
+                                            *link = dev.link.clone();
+                                            *blackmagic = dev.blackmagic;
+                                            inp.restart_req = true;
+                                        }
+                                    }
+                                });
+                            if ui
+                                .button(tr(ui, "Refresh"))
+                                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                .clicked()
+                            {
+                                devs = media::list_devices();
+                                ui.ctx()
+                                    .data_mut(|d| d.insert_temp(dev_cache_id, devs));
+                            }
+                        });
+                        if !cur_found {
+                            ui.label(
+                                RichText::new("⚠ Device not connected — choose another camera or capture card above.")
+                                    .size(11.0)
+                                    .color(Color32::from_rgb(0xf5, 0x9e, 0x0b)),
+                            );
+                        }
+                    });
+                    ui.end_row();
+                }
+            }
             if let Some(call) = &mut inp.call {
                 ui.label("Video call");
                 let input = inp.id;
@@ -2610,6 +2763,7 @@ pub(crate) fn input_effects(ui: &mut egui::Ui, inp: &mut Input, page: &mut usize
 }
 
 /// Graphic equaliser: 10 bands, drag a node to set its gain (dsp::EQ_BANDS).
+#[allow(dead_code)]
 pub(crate) fn eq_graph(ui: &mut egui::Ui, eq: &mut [f32; 10]) {
     let width = ui.available_width().clamp(260.0, 460.0);
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, 132.0), Sense::click_and_drag());
@@ -2688,6 +2842,7 @@ pub(crate) fn eq_graph(ui: &mut egui::Ui, eq: &mut [f32; 10]) {
 }
 
 /// Noise gate and compressor transfer curve (input dBFS across, output dBFS up).
+#[allow(dead_code)]
 pub(crate) fn dynamics_graph(ui: &mut egui::Ui, fx: &mut crate::audio::Effects) {
     let width = ui.available_width().clamp(260.0, 460.0);
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 118.0), Sense::click_and_drag());
@@ -2949,75 +3104,1124 @@ pub(crate) fn input_audio_general(ui: &mut egui::Ui, inp: &mut Input) {
     });
 }
 
+const AUDIO_GREEN: Color32 = Color32::from_rgb(0x28, 0xa9, 0x6c);
+const AUDIO_METER_BLUE: Color32 = Color32::from_rgb(0x0b, 0x3b, 0x99);
+const AUDIO_MATRIX_BLUE: Color32 = Color32::from_rgb(0x2f, 0x56, 0x96);
+const AUDIO_CARD_BORDER: Color32 = Color32::from_rgb(0x3a, 0x40, 0x4a);
+
+fn format_db_readout(linear: f32) -> String {
+    if linear <= 0.001 {
+        "-inf".into()
+    } else {
+        format!("{:.0}", (20.0 * linear.log10()).clamp(-60.0, 0.0))
+    }
+}
+
+fn audio_format_summary(input: &Input) -> String {
+    let source_kind = match &input.kind {
+        Kind::VideoFile { .. } | Kind::AudioFile { .. } | Kind::VideoList { .. } => "File",
+        Kind::Camera(_) | Kind::Device { .. } => "Device",
+        Kind::Desktop => "Desktop",
+        Kind::Replay { .. } => "Replay",
+        Kind::Video { .. } => "Video",
+        _ => "Input",
+    };
+    let channels = match input.audio_channels {
+        1 => "Mono".to_owned(),
+        2 | 0 => "Stereo".to_owned(),
+        n => format!("{n} ch"),
+    };
+    format!("{source_kind} · 48000 Hz · {channels}")
+}
+
+/// Horizontal studio slider with tick marks below, centered readout, and optional Reset button.
+fn audio_tick_slider(
+    ui: &mut egui::Ui,
+    id: egui::Id,
+    value: &mut f32,
+    range: std::ops::RangeInclusive<f32>,
+    reset_to: f32,
+    slider_w: f32,
+    readout: impl Fn(f32) -> String,
+    delay_box_unit: Option<&str>,
+) {
+    let min = *range.start();
+    let max = *range.end();
+    let span = (max - min).max(f32::EPSILON);
+    ui.horizontal_top(|ui| {
+        ui.vertical(|ui| {
+            let total_h = 26.0;
+            let (rect, resp) = ui.allocate_exact_size(Vec2::new(slider_w, total_h), Sense::click_and_drag());
+            let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+            let pad_x = 5.0;
+            let track_y = rect.top() + 8.0;
+            let track_l = rect.left() + pad_x;
+            let track_r = rect.right() - pad_x;
+            let track_w = (track_r - track_l).max(1.0);
+            if resp.dragged() || resp.clicked() {
+                if let Some(pos) = resp.interact_pointer_pos() {
+                    let t = ((pos.x - track_l) / track_w).clamp(0.0, 1.0);
+                    *value = min + t * span;
+                }
+            }
+            let p = ui.painter();
+            // Track line
+            p.line_segment(
+                [egui::pos2(track_l, track_y), egui::pos2(track_r, track_y)],
+                Stroke::new(3.0_f32, Color32::from_rgb(0x4c, 0x52, 0x5c)),
+            );
+            // Tick marks underneath
+            let ticks = 20;
+            for i in 0..=ticks {
+                let x = track_l + (i as f32 / ticks as f32) * track_w;
+                let h = if i % 5 == 0 { 5.0 } else { 3.5 };
+                p.line_segment(
+                    [egui::pos2(x, track_y + 7.0), egui::pos2(x, track_y + 7.0 + h)],
+                    Stroke::new(1.0_f32, Color32::from_rgb(0x6b, 0x72, 0x7e)),
+                );
+            }
+            // Rectangular white thumb
+            let t = ((*value - min) / span).clamp(0.0, 1.0);
+            let tx = track_l + t * track_w;
+            let thumb = egui::Rect::from_center_size(egui::pos2(tx, track_y), Vec2::new(7.0, 15.0));
+            p.rect_filled(thumb, 1.0, Color32::from_rgb(0xec, 0xef, 0xf4));
+            p.rect_stroke(
+                thumb,
+                1.0,
+                Stroke::new(1.0_f32, Color32::from_rgb(0x28, 0x2c, 0x33)),
+                egui::StrokeKind::Inside,
+            );
+            let _ = id;
+
+            // Readout row directly under the slider
+            ui.add_space(4.0);
+            if let Some(unit) = delay_box_unit {
+                ui.horizontal(|ui| {
+                    ui.add_space((slider_w * 0.25).max(8.0));
+                    let mut ms = value.round();
+                    if ui
+                        .add_sized(
+                            [68.0, 22.0],
+                            egui::DragValue::new(&mut ms)
+                                .range(min..=max)
+                                .speed(1.0)
+                                .fixed_decimals(0),
+                        )
+                        .changed()
+                    {
+                        *value = ms;
+                    }
+                    ui.add_space(4.0);
+                    ui.label(RichText::new(tr(ui, unit)).size(11.5).color(TEXT_DIM));
+                });
+            } else {
+                ui.allocate_ui_with_layout(
+                    Vec2::new(slider_w, 16.0),
+                    egui::Layout::top_down(egui::Align::Center),
+                    |ui| {
+                        ui.label(RichText::new(readout(*value)).size(11.5).color(TEXT));
+                    },
+                );
+            }
+        });
+        ui.add_space(10.0);
+        if ui
+            .add(
+                egui::Button::new(RichText::new(tr(ui, "Reset")).size(12.0))
+                    .min_size(Vec2::new(74.0, 26.0))
+                    .corner_radius(3.0),
+            )
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .clicked()
+        {
+            *value = reset_to;
+        }
+    });
+}
+
+/// Vertical studio fader with side tick marks and crisp rectangular thumb cap (used in EQ & Channel Mixer).
+fn audio_vertical_fader(
+    ui: &mut egui::Ui,
+    value: &mut f32,
+    range: std::ops::RangeInclusive<f32>,
+    height: f32,
+    width: f32,
+) -> egui::Response {
+    let min = *range.start();
+    let max = *range.end();
+    let span = (max - min).max(f32::EPSILON);
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click_and_drag());
+    let resp = resp.on_hover_cursor(egui::CursorIcon::ResizeVertical);
+    let pad_y = 8.0;
+    let top = rect.top() + pad_y;
+    let bottom = rect.bottom() - pad_y;
+    let rail_h = (bottom - top).max(1.0);
+    if resp.dragged() || resp.clicked() {
+        if let Some(pos) = resp.interact_pointer_pos() {
+            let t = (1.0 - (pos.y - top) / rail_h).clamp(0.0, 1.0);
+            *value = min + t * span;
+        }
+    }
+    if resp.double_clicked() {
+        *value = 0.0_f32.clamp(min, max);
+    }
+    let cx = rect.center().x;
+    let p = ui.painter();
+    // Tick marks left & right
+    let ticks = 12;
+    for i in 0..=ticks {
+        let y = top + (i as f32 / ticks as f32) * rail_h;
+        let len = if i == 0 || i == ticks || i == ticks / 2 { 4.5 } else { 3.0 };
+        p.line_segment(
+            [egui::pos2(cx - 10.0, y), egui::pos2(cx - 10.0 + len, y)],
+            Stroke::new(1.0_f32, Color32::from_rgb(0x5b, 0x61, 0x6b)),
+        );
+        p.line_segment(
+            [egui::pos2(cx + 10.0 - len, y), egui::pos2(cx + 10.0, y)],
+            Stroke::new(1.0_f32, Color32::from_rgb(0x5b, 0x61, 0x6b)),
+        );
+    }
+    // Vertical dark slot rail
+    p.line_segment(
+        [egui::pos2(cx, top), egui::pos2(cx, bottom)],
+        Stroke::new(2.5_f32, Color32::from_rgb(0x4c, 0x52, 0x5c)),
+    );
+    // Thumb cap
+    let t = ((*value - min) / span).clamp(0.0, 1.0);
+    let ty = bottom - t * rail_h;
+    let thumb = egui::Rect::from_center_size(egui::pos2(cx, ty), Vec2::new(16.0, 8.0));
+    p.rect_filled(thumb, 1.0, Color32::from_rgb(0xb0, 0xb6, 0xc0));
+    p.rect_stroke(
+        thumb,
+        1.0,
+        Stroke::new(1.0_f32, Color32::from_rgb(0x28, 0x2c, 0x33)),
+        egui::StrokeKind::Inside,
+    );
+    resp
+}
+
+/// Tall Pre / Post stereo meter column matching the Audio Settings studio layout.
+fn audio_stereo_meters(ui: &mut egui::Ui, pre: [f32; 2], post: [f32; 2], height: f32) {
+    let meter_h = (height - 46.0).max(160.0);
+    let lane_w = 24.0;
+    let gap = 2.0;
+    let group_gap = 6.0;
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 3.0;
+        // Blue Pre / Post headers
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = group_gap;
+            for label in ["Pre", "Post"] {
+                let (hr, _) =
+                    ui.allocate_exact_size(Vec2::new(lane_w * 2.0 + gap, 20.0), Sense::hover());
+                ui.painter().rect_filled(hr, 1.0, AUDIO_METER_BLUE);
+                ui.painter().text(
+                    hr.center(),
+                    egui::Align2::CENTER_CENTER,
+                    tr(ui, label),
+                    egui::FontId::proportional(11.0),
+                    Color32::WHITE,
+                );
+            }
+        });
+        // Meter lanes + dBFS scale
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = group_gap;
+            for levels in [pre, post] {
+                ui.horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing.x = gap;
+                    for level in levels {
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = 2.0;
+                            let (lane, _) =
+                                ui.allocate_exact_size(Vec2::new(lane_w, meter_h), Sense::hover());
+                            ui.painter()
+                                .rect_filled(lane, 0.0, Color32::from_rgb(0x05, 0x06, 0x08));
+                            let inner = lane.shrink2(Vec2::new(2.0, 2.0));
+                            render::meter(ui.painter(), inner, meter_fraction(level));
+                            let (lbl_r, _) =
+                                ui.allocate_exact_size(Vec2::new(lane_w, 16.0), Sense::hover());
+                            ui.painter()
+                                .rect_filled(lbl_r, 0.0, Color32::from_rgb(0x05, 0x06, 0x08));
+                            ui.painter().text(
+                                lbl_r.center(),
+                                egui::Align2::CENTER_CENTER,
+                                format_db_readout(level),
+                                egui::FontId::proportional(9.5),
+                                Color32::from_gray(220),
+                            );
+                        });
+                    }
+                });
+            }
+            // Right-edge dBFS scale
+            let (scale_r, _) = ui.allocate_exact_size(Vec2::new(30.0, meter_h + 18.0), Sense::hover());
+            let p = ui.painter();
+            for db in [-3.0f32, -6.0, -9.0, -12.0, -18.0, -24.0, -36.0, -48.0, -60.0] {
+                let k = (db / 60.0 + 1.0).clamp(0.0, 1.0);
+                let y = scale_r.top() + (1.0 - k) * meter_h;
+                p.text(
+                    egui::pos2(scale_r.left() + 1.0, y),
+                    egui::Align2::LEFT_CENTER,
+                    format!("{}", (-db) as i32),
+                    egui::FontId::proportional(9.0),
+                    Color32::from_gray(165),
+                );
+            }
+            p.text(
+                egui::pos2(scale_r.left() + 1.0, scale_r.bottom() - 2.0),
+                egui::Align2::LEFT_BOTTOM,
+                "dBFS",
+                egui::FontId::proportional(8.5),
+                Color32::from_gray(150),
+            );
+        });
+    });
+}
+
+/// Compact circular pan knob matching the Audio Settings footer bar.
+fn audio_pan_knob(ui: &mut egui::Ui, pan: &mut f32) {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::click_and_drag());
+    let resp = resp.on_hover_cursor(egui::CursorIcon::ResizeVertical);
+    if resp.dragged() {
+        *pan = (*pan + ui.input(|i| i.pointer.delta().x - i.pointer.delta().y) * 0.015)
+            .clamp(-1.0, 1.0);
+    }
+    if resp.double_clicked() {
+        *pan = 0.0;
+    }
+    let center = rect.center();
+    let norm = (*pan + 1.0) * 0.5;
+    let angle = egui::lerp(0.75..=2.25, norm) * std::f32::consts::PI;
+    let pointer = Vec2::new(angle.cos(), angle.sin());
+    let p = ui.painter();
+    p.circle_filled(center, 9.5, Color32::from_rgb(0x3a, 0x41, 0x4c));
+    p.circle_stroke(center, 9.5, Stroke::new(1.0_f32, Color32::from_rgb(0x5a, 0x62, 0x70)));
+    p.line_segment(
+        [center, center + pointer * 7.0],
+        Stroke::new(1.6_f32, Color32::WHITE),
+    );
+    let label = if pan.abs() < 0.01 {
+        "Pan: Centre".to_owned()
+    } else if *pan < 0.0 {
+        format!("Pan: L{:.0}", -*pan * 100.0)
+    } else {
+        format!("Pan: R{:.0}", *pan * 100.0)
+    };
+    resp.on_hover_text(format!("{label} (drag to adjust, double-click to centre)"));
+}
+
 pub(crate) fn input_audio(
     ui: &mut egui::Ui,
     input: &mut Input,
     page_height: f32,
     others: &[(u32, String)],
     plugins: &mut clap::Registry,
-) {
+) -> bool {
     let id = ui.make_persistent_id(("audio-settings-page", input.id));
     let mut page = ui
         .data(|data| data.get_temp::<usize>(id))
         .unwrap_or_default();
-    ui.horizontal_wrapped(|ui| {
-        for (index, name) in [
-            "General",
-            "EQ",
-            "Compressor",
-            "Noise Gate",
-            "Channel Mixer",
-            "Channel Matrix",
-            "Bus Mixer",
-            "Dynamics",
-            "Ducking",
-            "Plug-ins",
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            ui.selectable_value(&mut page, index, tr(ui, name));
-        }
+    if page > 9 {
+        page = 0;
+    }
+
+    let post_levels = input.pre_fader_level.map(|level| {
+        level
+            * if input.audio_on {
+                crate::audio::fader_gain(input.volume)
+            } else {
+                0.0
+            }
     });
-    ui.data_mut(|data| data.insert_temp(id, page));
-    ui.separator();
-    egui::ScrollArea::vertical().id_salt(page).auto_shrink([false, true]).max_height(page_height).show(ui, |ui| match page {
-        1 => input_audio_eq(ui, input),
-        2 => {
-            setting_toggle(ui, &mut input.audio_effects.compressor_enabled, "Enable Compressor");
-            dynamics_graph(ui, &mut input.audio_effects);
-            ui.add(egui::Slider::new(&mut input.audio_effects.comp_threshold, -60.0..=0.0).text("Threshold").suffix(" dBFS"));
-            ui.add(egui::Slider::new(&mut input.audio_effects.comp_ratio, 1.0..=20.0).text("Ratio").suffix(":1"));
-            if ui.button(tr(ui, "Reset")).clicked() {
-                let defaults = audio::Effects::default();
-                input.audio_effects.comp_threshold = defaults.comp_threshold;
-                input.audio_effects.comp_ratio = defaults.comp_ratio;
+
+    let mut close_clicked = false;
+    let nav_w = 118.0;
+    let right_w = 480.0;
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+
+        // Main 3-column body: Sidebar | Pre/Post Meters | Page Content
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+
+            // 1. Dark left sidebar (must wrap in ui.vertical so items stack vertically!)
+            let nav_items: [(usize, &str); 7] = [
+                (0, "General"),
+                (1, "EQ"),
+                (2, "Compressor"),
+                (3, "Noise Gate"),
+                (4, "Plugins"),
+                (5, "Channel Mixer"),
+                (6, "Channel Matrix"),
+            ];
+            let extra_items: [(usize, &str); 3] = [(7, "Bus Mixer"), (8, "Dynamics"), (9, "Ducking")];
+            egui::Frame::new()
+                .fill(ui_kit::SIDEBAR_BG)
+                .inner_margin(egui::Margin::ZERO)
+                .show(ui, |ui| {
+                    ui.vertical(|ui| {
+                        ui.set_width(nav_w);
+                        ui.set_min_height(page_height);
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        for (index, label) in nav_items {
+                            let active = page == index;
+                            let (rect, resp) =
+                                ui.allocate_exact_size(Vec2::new(nav_w, 30.0), Sense::click());
+                            let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+                            if active {
+                                ui.painter().rect_filled(rect, 0.0, AUDIO_GREEN);
+                            } else if resp.hovered() {
+                                ui.painter()
+                                    .rect_filled(rect, 0.0, Color32::from_rgb(0x22, 0x26, 0x30));
+                            }
+                            ui.painter().text(
+                                egui::pos2(rect.left() + 12.0, rect.center().y),
+                                egui::Align2::LEFT_CENTER,
+                                tr(ui, label),
+                                egui::FontId::proportional(12.5),
+                                if active {
+                                    Color32::WHITE
+                                } else {
+                                    Color32::from_gray(225)
+                                },
+                            );
+                            if resp.clicked() {
+                                page = index;
+                            }
+                        }
+                        ui.add_space(6.0);
+                        let (sep, _) = ui.allocate_exact_size(Vec2::new(nav_w, 1.0), Sense::hover());
+                        ui.painter().rect_filled(
+                            sep.shrink2(Vec2::new(10.0, 0.0)),
+                            0.0,
+                            Color32::from_rgb(0x26, 0x2b, 0x34),
+                        );
+                        ui.add_space(6.0);
+                        for (index, label) in extra_items {
+                            let active = page == index;
+                            let (rect, resp) =
+                                ui.allocate_exact_size(Vec2::new(nav_w, 26.0), Sense::click());
+                            let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+                            if active {
+                                ui.painter().rect_filled(rect, 0.0, AUDIO_GREEN);
+                            } else if resp.hovered() {
+                                ui.painter()
+                                    .rect_filled(rect, 0.0, Color32::from_rgb(0x22, 0x26, 0x30));
+                            }
+                            ui.painter().text(
+                                egui::pos2(rect.left() + 12.0, rect.center().y),
+                                egui::Align2::LEFT_CENTER,
+                                tr(ui, label),
+                                egui::FontId::proportional(11.5),
+                                if active {
+                                    Color32::WHITE
+                                } else {
+                                    Color32::from_gray(165)
+                                },
+                            );
+                            if resp.clicked() {
+                                page = index;
+                            }
+                        }
+                    });
+                });
+
+            // 2. Pre / Post vertical stereo meter column
+            ui.add_space(8.0);
+            audio_stereo_meters(ui, input.pre_fader_level, post_levels, page_height);
+            ui.add_space(6.0);
+
+            // Subtle vertical divider
+            let (vd, _) = ui.allocate_exact_size(Vec2::new(1.0, page_height), Sense::hover());
+            ui.painter()
+                .rect_filled(vd, 0.0, ui_kit::DIVIDER_COLOR);
+
+            // 3. Right content pane
+            ui.allocate_ui_with_layout(
+                Vec2::new(right_w, page_height),
+                egui::Layout::top_down(egui::Align::LEFT),
+                |ui| {
+                    egui::Frame::new()
+                        .inner_margin(egui::Margin::symmetric(16, 12))
+                        .show(ui, |ui| {
+                            ui.set_width(right_w - 32.0);
+                            egui::ScrollArea::vertical()
+                                .id_salt(("audio-page-scroll", input.id, page))
+                                .auto_shrink([false, false])
+                                .max_height((page_height - 24.0).max(160.0))
+                                .show(ui, |ui| match page {
+                                0 => input_audio_page_general(ui, input),
+                                1 => input_audio_page_eq(ui, input),
+                                2 => input_audio_page_compressor(ui, input),
+                                3 => input_audio_page_gate(ui, input),
+                                4 => input_audio_plugins(ui, input, plugins),
+                                5 => input_audio_page_channel_mixer(ui, input),
+                                6 => input_audio_page_channel_matrix(ui, input),
+                                7 => {
+                                    for (name, enabled) in [
+                                        ("Master", &mut input.bus_m),
+                                        ("Bus A", &mut input.bus_a),
+                                        ("Bus B", &mut input.bus_b),
+                                    ] {
+                                        setting_toggle(ui, enabled, name);
+                                    }
+                                    for (name, enabled) in AUDIO_BUS_NAMES[3..]
+                                        .iter()
+                                        .zip(&mut input.extra_buses)
+                                    {
+                                        setting_toggle(ui, enabled, format!("Bus {name}"));
+                                    }
+                                }
+                                8 => {
+                                    let fx = &mut input.audio_effects;
+                                    setting_toggle(ui, &mut fx.agc, "Automatic Gain Control");
+                                    setting_toggle(ui, &mut fx.denoise, "Noise Suppression");
+                                    setting_toggle(
+                                        ui,
+                                        &mut fx.dereverb,
+                                        "Reverb Tail Reduction",
+                                    )
+                                    .on_hover_text(
+                                        "Attenuate decaying room tails between sounds.",
+                                    );
+                                    setting_toggle(ui, &mut fx.dynamics, "Enable Dynamics");
+                                    ui.add_enabled_ui(fx.dynamics, |ui| {
+                                        ui.add(
+                                            egui::Slider::new(
+                                                &mut fx.dynamics_low,
+                                                -80.0..=(fx.dynamics_high - 1.0).min(-12.0),
+                                            )
+                                            .text(tr(ui, "Low Threshold"))
+                                            .suffix(" dBFS"),
+                                        );
+                                        ui.add(
+                                            egui::Slider::new(
+                                                &mut fx.dynamics_high,
+                                                (fx.dynamics_low + 1.0)..=0.0,
+                                            )
+                                            .text(tr(ui, "High Threshold"))
+                                            .suffix(" dBFS"),
+                                        );
+                                        ui.add(
+                                            egui::Slider::new(
+                                                &mut fx.dynamics_attack_ms,
+                                                1.0..=200.0,
+                                            )
+                                            .text(tr(ui, "Attack"))
+                                            .suffix(" ms"),
+                                        );
+                                    });
+                                }
+                                9 => {
+                                    let own = input.id;
+                                    let fx = &mut input.audio_effects;
+                                    setting_toggle(
+                                        ui,
+                                        &mut fx.duck_enabled,
+                                        "Duck this input while another input is loud",
+                                    );
+                                    ui.label(
+                                        RichText::new("Lowers this input (music, for example) when the trigger input (a microphone) is above the threshold, and raises it again after the release time.")
+                                            .size(11.0)
+                                            .color(TEXT_DIM),
+                                    );
+                                    ui.add_enabled_ui(fx.duck_enabled, |ui| {
+                                        let name = fx
+                                            .duck_source
+                                            .and_then(|id| {
+                                                others.iter().find(|(other, _)| *other == id)
+                                            })
+                                            .map_or("None".to_owned(), |(_, title)| title.clone());
+                                        ui.horizontal(|ui| {
+                                            ui.label("Trigger input");
+                                            egui::ComboBox::from_id_salt(("duck-source", own))
+                                                .selected_text(name)
+                                                .show_ui(ui, |ui| {
+                                                    ui.selectable_value(
+                                                        &mut fx.duck_source,
+                                                        None,
+                                                        "None",
+                                                    );
+                                                    for (id, title) in
+                                                        others.iter().filter(|(id, _)| *id != own)
+                                                    {
+                                                        ui.selectable_value(
+                                                            &mut fx.duck_source,
+                                                            Some(*id),
+                                                            title,
+                                                        );
+                                                    }
+                                                });
+                                        });
+                                        ui.add(
+                                            egui::Slider::new(
+                                                &mut fx.duck_threshold_db,
+                                                -80.0..=0.0,
+                                            )
+                                            .text("Threshold")
+                                            .suffix(" dBFS"),
+                                        );
+                                        ui.add(
+                                            egui::Slider::new(&mut fx.duck_depth_db, 0.0..=60.0)
+                                                .text("Reduction")
+                                                .suffix(" dB"),
+                                        );
+                                        ui.add(
+                                            egui::Slider::new(
+                                                &mut fx.duck_attack_ms,
+                                                1.0..=2000.0,
+                                            )
+                                            .logarithmic(true)
+                                            .text("Attack")
+                                            .suffix(" ms"),
+                                        );
+                                        ui.add(
+                                            egui::Slider::new(
+                                                &mut fx.duck_release_ms,
+                                                10.0..=10_000.0,
+                                            )
+                                            .logarithmic(true)
+                                            .text("Release")
+                                            .suffix(" ms"),
+                                        );
+                                    });
+                                    if input.duck_gain < 0.999 {
+                                        ui.label(format!(
+                                            "Reducing by {:.1} dB",
+                                            -crate::master_audio::gain_to_db(input.duck_gain)
+                                        ));
+                                    }
+                                }
+                                _ => input_audio_page_general(ui, input),
+                            });
+                        });
+                },
+            );
+        });
+
+        ui.data_mut(|data| data.insert_temp(id, page));
+
+        // Bottom footer bar: Mute icon + Pan knob + Visible in Mixer + Solo PFL | Close
+        ui_kit::divider(ui);
+        ui.add_space(6.0);
+        let foot_w = (nav_w + 152.0 + right_w).min(ui.available_width().max(400.0));
+        ui.horizontal(|ui| {
+            ui.set_width(foot_w);
+            ui.spacing_mut().item_spacing.x = 12.0;
+
+            let (mute_r, mute_resp) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::click());
+            let mute_resp = mute_resp
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text(if input.audio_on { "Mute" } else { "Unmute" });
+            crate::mixer::draw_mute_icon(ui.painter(), mute_r, !input.audio_on);
+            if mute_resp.clicked() {
+                input.audio_on = !input.audio_on;
             }
-        }
-        3 => {
-            setting_toggle(ui, &mut input.audio_effects.gate_enabled, "Enable Noise Gate");
-            ui.add(egui::Slider::new(&mut input.audio_effects.gate_threshold, -90.0..=0.0).text("Threshold").suffix(" dBFS"));
-            if ui.button(tr(ui, "Reset")).clicked() {
-                input.audio_effects.gate_threshold = audio::Effects::default().gate_threshold;
+
+            audio_pan_knob(ui, &mut input.audio_effects.pan);
+
+            let mut visible = !input.audio_effects.hide_in_mixer;
+            if ui
+                .checkbox(&mut visible, tr(ui, "Visible in Mixer"))
+                .changed()
+            {
+                input.audio_effects.hide_in_mixer = !visible;
             }
-        }
-        4 => {
-            for (index, label) in ["Stereo", "Left to both", "Right to both", "Swap Left / Right", "Mono mix"].into_iter().enumerate() {
-                ui.radio_value(&mut input.audio_effects.channel, index as u8, tr(ui, label));
-            }
-        }
-        5 => {
-            let fx = &mut input.audio_effects;
-            let route_id = ui.id().with(("matrix-destination", input.id));
-            let mut route = ui.data(|data| data.get_temp::<usize>(route_id)).unwrap_or(0);
-            egui::ComboBox::from_id_salt("matrix-destination").selected_text(if route == 0 {
-                tr(ui, "Shared stereo mix")
-            } else { tr(ui, audio::DIRECT_ROUTES[route - 1]) }).show_ui(ui, |ui| {
-                ui.selectable_value(&mut route, 0, tr(ui, "Shared stereo mix"));
-                for (index, name) in audio::DIRECT_ROUTES.into_iter().enumerate() {
-                    ui.selectable_value(&mut route, index + 1, tr(ui, name));
+            ui.checkbox(&mut input.solo_pfl, tr(ui, "Solo PFL"));
+
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui
+                    .add(
+                        egui::Button::new(RichText::new(tr(ui, "Close")).size(12.5).strong())
+                            .min_size(Vec2::new(104.0, 26.0))
+                            .corner_radius(3.0),
+                    )
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .clicked()
+                {
+                    close_clicked = true;
                 }
             });
+        });
+        ui.add_space(2.0);
+    });
+    close_clicked
+}
+
+fn input_audio_page_general(ui: &mut egui::Ui, input: &mut Input) {
+    let format_text = audio_format_summary(input);
+    let slider_w = (ui.available_width() - 180.0).clamp(170.0, 260.0);
+    let channels = [
+        "Stereo",
+        "Left to both",
+        "Right to both",
+        "Swap Left / Right",
+        "Mono mix",
+    ];
+    let selected_ch = channels
+        .get(input.audio_effects.channel as usize)
+        .copied()
+        .unwrap_or("Stereo");
+
+    egui::Grid::new(("audio-general-grid", input.id))
+        .num_columns(2)
+        .spacing([14.0, 14.0])
+        .show(ui, |ui| {
+            // Format
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.strong(tr(ui, "Format"));
+            });
+            egui::Frame::new()
+                .fill(Color32::from_rgb(0x11, 0x13, 0x17))
+                .stroke(Stroke::new(1.0_f32, AUDIO_CARD_BORDER))
+                .corner_radius(2.0)
+                .inner_margin(egui::Margin::symmetric(8, 4))
+                .show(ui, |ui| {
+                    ui.set_min_width((slider_w + 84.0).min(ui.available_width()));
+                    ui.label(RichText::new(format_text).size(12.0).color(TEXT));
+                });
+            ui.end_row();
+
+            // Channel
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.strong(tr(ui, "Channel"));
+            });
+            ui.vertical(|ui| {
+                egui::ComboBox::from_id_salt(("audio-gen-channel", input.id))
+                    .width((slider_w + 84.0).min(300.0))
+                    .selected_text(tr(ui, selected_ch))
+                    .show_ui(ui, |ui| {
+                        for (idx, label) in channels.iter().enumerate() {
+                            ui.selectable_value(
+                                &mut input.audio_effects.channel,
+                                idx as u8,
+                                tr(ui, label),
+                            );
+                        }
+                    });
+                ui.add_space(6.0);
+                let mut pad = input.audio_effects.gain_db <= -19.5;
+                if ui.checkbox(&mut pad, tr(ui, "-20 dB Pad")).changed() {
+                    input.audio_effects.gain_db = if pad { -20.0 } else { 0.0 };
+                }
+            });
+            ui.end_row();
+
+            // Gain
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::TOP), |ui| {
+                ui.add_space(4.0);
+                ui.strong(tr(ui, "Gain"));
+            });
+            audio_tick_slider(
+                ui,
+                ui.id().with(("gen-gain", input.id)),
+                &mut input.audio_effects.gain_db,
+                -24.0..=24.0,
+                0.0,
+                slider_w,
+                |v| format!("{v:.0} dB"),
+                None,
+            );
+            ui.end_row();
+
+            // Delay
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::TOP), |ui| {
+                ui.add_space(4.0);
+                ui.strong(tr(ui, "Delay"));
+            });
+            audio_tick_slider(
+                ui,
+                ui.id().with(("gen-delay", input.id)),
+                &mut input.audio_effects.delay_ms,
+                0.0..=1000.0,
+                0.0,
+                slider_w,
+                |v| format!("{v:.0} ms"),
+                Some("milliseconds"),
+            );
+            ui.end_row();
+        });
+}
+
+fn input_audio_page_eq(ui: &mut egui::Ui, input: &mut Input) {
+    ui.horizontal(|ui| {
+        ui.checkbox(&mut input.audio_effects.eq_enabled, tr(ui, "Enable EQ"));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if ui
+                .add(
+                    egui::Button::new(RichText::new(tr(ui, "Reset")).size(12.0))
+                        .min_size(Vec2::new(76.0, 26.0))
+                        .corner_radius(3.0),
+                )
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .clicked()
+            {
+                input.audio_effects.eq = audio::Effects::default().eq;
+            }
+        });
+    });
+    ui.add_space(12.0);
+    let fader_h = 190.0;
+    let labels = ["31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"];
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        // Left dB scale
+        ui.vertical(|ui| {
+            let (sr, _) = ui.allocate_exact_size(Vec2::new(40.0, fader_h), Sense::hover());
+            let p = ui.painter();
+            for (frac, lbl) in [(0.04, "+12 dB"), (0.50, "0 dB"), (0.96, "-12 dB")] {
+                p.text(
+                    egui::pos2(sr.right() - 2.0, sr.top() + frac * sr.height()),
+                    egui::Align2::RIGHT_CENTER,
+                    lbl,
+                    egui::FontId::proportional(10.5),
+                    Color32::from_gray(200),
+                );
+            }
+            ui.add_space(4.0);
+            ui.allocate_ui_with_layout(
+                Vec2::new(40.0, 16.0),
+                egui::Layout::right_to_left(egui::Align::Center),
+                |ui| {
+                    ui.label(RichText::new("Hz").size(10.5).color(TEXT_DIM));
+                },
+            );
+        });
+        for (index, label) in labels.iter().enumerate() {
+            let val = &mut input.audio_effects.eq[index];
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 4.0;
+                audio_vertical_fader(ui, val, -12.0..=12.0, fader_h, 30.0)
+                    .on_hover_text(format!("{label} Hz: {val:+.1} dB"));
+                ui.allocate_ui_with_layout(
+                    Vec2::new(30.0, 14.0),
+                    egui::Layout::top_down(egui::Align::Center),
+                    |ui| {
+                        ui.label(RichText::new(*label).size(10.5).color(TEXT));
+                    },
+                );
+                ui.allocate_ui_with_layout(
+                    Vec2::new(30.0, 14.0),
+                    egui::Layout::top_down(egui::Align::Center),
+                    |ui| {
+                        ui.label(
+                            RichText::new(format!("{:.0}", *val))
+                                .size(9.5)
+                                .color(TEXT_DIM),
+                        );
+                    },
+                );
+            });
+        }
+    });
+}
+
+fn input_audio_page_compressor(ui: &mut egui::Ui, input: &mut Input) {
+    let slider_w = (ui.available_width() - 180.0).clamp(170.0, 260.0);
+    let defaults = audio::Effects::default();
+    ui.checkbox(
+        &mut input.audio_effects.compressor_enabled,
+        tr(ui, "Enable Compressor"),
+    );
+    ui.add_space(16.0);
+    egui::Grid::new(("audio-comp-grid", input.id))
+        .num_columns(2)
+        .spacing([14.0, 16.0])
+        .show(ui, |ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::TOP), |ui| {
+                ui.add_space(4.0);
+                ui.strong(tr(ui, "Ratio"));
+            });
+            audio_tick_slider(
+                ui,
+                ui.id().with(("comp-ratio", input.id)),
+                &mut input.audio_effects.comp_ratio,
+                1.0..=20.0,
+                defaults.comp_ratio,
+                slider_w,
+                |v| format!("{v:.0}:1"),
+                None,
+            );
+            ui.end_row();
+
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::TOP), |ui| {
+                ui.add_space(4.0);
+                ui.strong(tr(ui, "Threshold"));
+            });
+            audio_tick_slider(
+                ui,
+                ui.id().with(("comp-thresh", input.id)),
+                &mut input.audio_effects.comp_threshold,
+                -60.0..=0.0,
+                defaults.comp_threshold,
+                slider_w,
+                |v| format!("{v:.0} dB"),
+                None,
+            );
+            ui.end_row();
+
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.strong(tr(ui, "Gain Reduction"));
+            });
+            ui.horizontal(|ui| {
+                let gr_db = if input.audio_effects.compressor_enabled {
+                    let peak_db =
+                        20.0 * input.pre_fader_level[0].max(input.pre_fader_level[1]).max(1e-6).log10();
+                    let over = (peak_db - input.audio_effects.comp_threshold).max(0.0);
+                    let ratio = input.audio_effects.comp_ratio.max(1.0);
+                    over * (1.0 - 1.0 / ratio)
+                } else {
+                    0.0
+                };
+                let (bar, _) =
+                    ui.allocate_exact_size(Vec2::new(slider_w, 12.0), Sense::hover());
+                let p = ui.painter();
+                p.rect_filled(bar, 1.0, Color32::from_rgb(0x11, 0x13, 0x17));
+                p.rect_stroke(
+                    bar,
+                    1.0,
+                    Stroke::new(1.0_f32, AUDIO_CARD_BORDER),
+                    egui::StrokeKind::Inside,
+                );
+                let frac = (gr_db / 24.0).clamp(0.0, 1.0);
+                if frac > 0.001 {
+                    let fill = egui::Rect::from_min_size(
+                        bar.min,
+                        Vec2::new(bar.width() * frac, bar.height()),
+                    );
+                    p.rect_filled(fill, 1.0, Color32::from_rgb(0xf5, 0x9e, 0x0b));
+                }
+                ui.add_space(6.0);
+                ui.label(RichText::new(format!("{gr_db:.0} dB")).size(11.5).color(TEXT));
+            });
+            ui.end_row();
+        });
+    ui.add_space(12.0);
+    ui.label(
+        RichText::new(tr(
+            ui,
+            "Use Gain on the General tab to raise the level after compression.",
+        ))
+        .size(11.0)
+        .color(TEXT_DIM),
+    );
+}
+
+fn input_audio_page_gate(ui: &mut egui::Ui, input: &mut Input) {
+    let slider_w = (ui.available_width() - 180.0).clamp(170.0, 260.0);
+    let default_thresh = audio::Effects::default().gate_threshold;
+    ui.checkbox(
+        &mut input.audio_effects.gate_enabled,
+        tr(ui, "Enable Noise Gate"),
+    );
+    ui.add_space(16.0);
+    egui::Grid::new(("audio-gate-grid", input.id))
+        .num_columns(2)
+        .spacing([14.0, 16.0])
+        .show(ui, |ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::TOP), |ui| {
+                ui.add_space(4.0);
+                ui.strong(tr(ui, "Threshold"));
+            });
+            audio_tick_slider(
+                ui,
+                ui.id().with(("gate-thresh", input.id)),
+                &mut input.audio_effects.gate_threshold,
+                -90.0..=0.0,
+                default_thresh,
+                slider_w,
+                |v| format!("{v:.0} dB"),
+                None,
+            );
+            ui.end_row();
+
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.strong(tr(ui, "Gate"));
+            });
+            ui.horizontal(|ui| {
+                let peak_db =
+                    20.0 * input.pre_fader_level[0].max(input.pre_fader_level[1]).max(1e-6).log10();
+                let open = input.audio_effects.gate_enabled
+                    && peak_db >= input.audio_effects.gate_threshold;
+                let (sq, _) = ui.allocate_exact_size(Vec2::splat(13.0), Sense::hover());
+                ui.painter().rect_filled(
+                    sq,
+                    1.0,
+                    if open {
+                        AUDIO_GREEN
+                    } else {
+                        Color32::from_rgb(0x28, 0x2c, 0x34)
+                    },
+                );
+                ui.label(
+                    RichText::new(if open {
+                        tr(ui, "Open")
+                    } else {
+                        tr(ui, "Off")
+                    })
+                    .size(11.5)
+                    .color(if open { TEXT } else { TEXT_DIM }),
+                );
+            });
+            ui.end_row();
+        });
+    ui.add_space(12.0);
+    ui.label(
+        RichText::new(tr(
+            ui,
+            "Audio below the threshold fades out quickly. Good for microphones that pick up the room.",
+        ))
+        .size(11.0)
+        .color(TEXT_DIM),
+    );
+}
+
+fn input_audio_page_channel_mixer(ui: &mut egui::Ui, input: &mut Input) {
+    let fader_h = 200.0;
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = 24.0;
+        let fx = &mut input.audio_effects;
+        for (label, val) in [("1", &mut fx.gain_db), ("2", &mut fx.gain_right_db)] {
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 6.0;
+                let (hdr, _) = ui.allocate_exact_size(Vec2::new(36.0, 20.0), Sense::hover());
+                ui.painter()
+                    .rect_filled(hdr, 1.0, Color32::from_rgb(0x11, 0x13, 0x17));
+                ui.painter().text(
+                    hdr.center(),
+                    egui::Align2::CENTER_CENTER,
+                    label,
+                    egui::FontId::proportional(11.5),
+                    TEXT,
+                );
+                audio_vertical_fader(ui, val, -24.0..=24.0, fader_h, 36.0)
+                    .on_hover_text(format!("Channel {label}: {val:+.1} dB (double-click: 0 dB)"));
+                ui.allocate_ui_with_layout(
+                    Vec2::new(36.0, 16.0),
+                    egui::Layout::top_down(egui::Align::Center),
+                    |ui| {
+                        ui.label(RichText::new(format!("{val:.1} dB")).size(10.5).color(TEXT));
+                    },
+                );
+            });
+        }
+        ui.vertical(|ui| {
+            ui.add_space(28.0);
+            ui.label(
+                RichText::new(tr(
+                    ui,
+                    "Level of each source channel before the Channel Matrix. Useful when two microphones share one stereo input.",
+                ))
+                .size(11.5)
+                .color(TEXT_DIM),
+            );
+        });
+    });
+}
+
+fn input_audio_page_channel_matrix(ui: &mut egui::Ui, input: &mut Input) {
+    let fx = &mut input.audio_effects;
+    // Interactive click grid matching the screenshot
+    ui.add_space(4.0);
+    egui::Grid::new(("audio-matrix-boxes", input.id))
+        .spacing([2.0, 2.0])
+        .show(ui, |ui| {
+            ui.label("");
+            for ch in ["1", "2"] {
+                ui.allocate_ui_with_layout(
+                    Vec2::new(40.0, 20.0),
+                    egui::Layout::centered_and_justified(egui::Direction::TopDown),
+                    |ui| {
+                        ui.strong(ch);
+                    },
+                );
+            }
+            ui.end_row();
+            for (row_idx, row_label) in ["Output L", "Output R"].iter().enumerate() {
+                ui.allocate_ui_with_layout(
+                    Vec2::new(72.0, 40.0),
+                    egui::Layout::right_to_left(egui::Align::Center),
+                    |ui| {
+                        ui.label(RichText::new(tr(ui, row_label)).size(12.0));
+                        ui.add_space(8.0);
+                    },
+                );
+                for col_idx in 0..2 {
+                    let gain = &mut fx.matrix[row_idx][col_idx];
+                    let active = gain.abs() > 0.01;
+                    let fill = if active {
+                        AUDIO_MATRIX_BLUE
+                    } else {
+                        Color32::from_rgb(0x20, 0x24, 0x2a)
+                    };
+                    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::click());
+                    let resp = resp
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .on_hover_text(format!(
+                            "Input {} → {} ({:.2} ×) · Click to toggle",
+                            col_idx + 1,
+                            row_label,
+                            *gain
+                        ));
+                    let p = ui.painter();
+                    p.rect_filled(rect, 0.0, fill);
+                    p.rect_stroke(
+                        rect,
+                        0.0,
+                        Stroke::new(
+                            1.0_f32,
+                            if resp.hovered() {
+                                AUDIO_GREEN
+                            } else {
+                                Color32::from_rgb(0x52, 0x58, 0x62)
+                            },
+                        ),
+                        egui::StrokeKind::Inside,
+                    );
+                    if resp.clicked() {
+                        *gain = if active { 0.0 } else { 1.0 };
+                    }
+                }
+                ui.end_row();
+            }
+        });
+    ui.add_space(12.0);
+    ui.label(
+        RichText::new(tr(
+            ui,
+            "Columns are source channels, rows are outputs. Click a box to connect or disconnect it.",
+        ))
+        .size(11.0)
+        .color(TEXT_DIM),
+    );
+    ui.add_space(4.0);
+    ui.label(
+        RichText::new(tr(
+            ui,
+            "Example, a mono microphone on the left channel: turn 1 to Output L and 1 to Output R on.",
+        ))
+        .size(11.0)
+        .color(TEXT_DIM),
+    );
+    ui.add_space(14.0);
+    egui::CollapsingHeader::new(tr(ui, "Advanced routing, presets & multi-channel matrix"))
+        .id_salt(("audio-matrix-adv", input.id))
+        .show(ui, |ui| {
+            let route_id = ui.id().with(("matrix-destination", input.id));
+            let mut route = ui.data(|data| data.get_temp::<usize>(route_id)).unwrap_or(0);
+            egui::ComboBox::from_id_salt("matrix-destination")
+                .selected_text(if route == 0 {
+                    tr(ui, "Shared stereo mix")
+                } else {
+                    tr(ui, audio::DIRECT_ROUTES[route - 1])
+                })
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut route, 0, tr(ui, "Shared stereo mix"));
+                    for (index, name) in audio::DIRECT_ROUTES.into_iter().enumerate() {
+                        ui.selectable_value(&mut route, index + 1, tr(ui, name));
+                    }
+                });
             ui.data_mut(|data| data.insert_temp(route_id, route));
             if route > 0 {
                 let matrix = &mut fx.direct_routes[route - 1];
@@ -3032,41 +4236,66 @@ pub(crate) fn input_audio(
                 }
                 ui.label(tr(ui, "Direct routes use capture channels before input effects. Enable the corresponding bus in Bus Mixer."));
                 if let Some(matrix) = matrix {
-                    egui::Grid::new("direct-matrix").spacing([16.0, 5.0]).show(ui, |ui| {
-                        for label in ["Input", "Left", "Right"] { ui.strong(tr(ui, label)); }
-                        ui.end_row();
-                        for index in 0..usize::from(input.audio_channels.clamp(8, 16)) {
-                            ui.label((index + 1).to_string());
-                            for row in &mut *matrix {
-                                ui.add(egui::DragValue::new(&mut row[index]).range(-2.0..=2.0).speed(0.01)
-                                    .fixed_decimals(2).suffix(" ×"));
+                    egui::Grid::new("direct-matrix")
+                        .spacing([16.0, 5.0])
+                        .show(ui, |ui| {
+                            for label in ["Input", "Left", "Right"] {
+                                ui.strong(tr(ui, label));
                             }
                             ui.end_row();
-                        }
-                    });
+                            for index in 0..usize::from(input.audio_channels.clamp(8, 16)) {
+                                ui.label((index + 1).to_string());
+                                for row in &mut *matrix {
+                                    ui.add(
+                                        egui::DragValue::new(&mut row[index])
+                                            .range(-2.0..=2.0)
+                                            .speed(0.01)
+                                            .fixed_decimals(2)
+                                            .suffix(" ×"),
+                                    );
+                                }
+                                ui.end_row();
+                            }
+                        });
                 }
                 return;
             }
             let key = ui.id().with("matrix-preset-name");
-            let mut name = ui.data(|data| data.get_temp::<String>(key)).unwrap_or_default();
+            let mut name = ui
+                .data(|data| data.get_temp::<String>(key))
+                .unwrap_or_default();
             ui.horizontal_wrapped(|ui| {
                 ui.label(tr(ui, "Preset"));
-                egui::ComboBox::from_id_salt("matrix-preset").selected_text(if name.is_empty() { "—" } else { &name }).show_ui(ui, |ui| {
-                    for (label, matrix) in &fx.matrix_presets {
-                        if ui.selectable_label(name == *label, label).clicked() {
-                            name.clone_from(label);
-                            fx.matrix = *matrix;
+                egui::ComboBox::from_id_salt("matrix-preset")
+                    .selected_text(if name.is_empty() { "—" } else { &name })
+                    .show_ui(ui, |ui| {
+                        for (label, matrix) in &fx.matrix_presets {
+                            if ui.selectable_label(name == *label, label).clicked() {
+                                name.clone_from(label);
+                                fx.matrix = *matrix;
+                            }
                         }
-                    }
-                });
-                ui.add(egui::TextEdit::singleline(&mut name).desired_width(115.0).char_limit(48));
+                    });
+                ui.add(
+                    egui::TextEdit::singleline(&mut name)
+                        .desired_width(115.0)
+                        .char_limit(48),
+                );
                 let label = name.trim();
                 let existing = fx.matrix_presets.iter().position(|(name, _)| name == label);
-                if ui.add_enabled(!label.is_empty() && (existing.is_some() || fx.matrix_presets.len() < 32),
-                    egui::Button::new(tr(ui, "Save preset"))).clicked()
+                if ui
+                    .add_enabled(
+                        !label.is_empty()
+                            && (existing.is_some() || fx.matrix_presets.len() < 32),
+                        egui::Button::new(tr(ui, "Save preset")),
+                    )
+                    .clicked()
                 {
-                    if let Some(index) = existing { fx.matrix_presets[index].1 = fx.matrix; }
-                    else { fx.matrix_presets.push((label.to_owned(), fx.matrix)); }
+                    if let Some(index) = existing {
+                        fx.matrix_presets[index].1 = fx.matrix;
+                    } else {
+                        fx.matrix_presets.push((label.to_owned(), fx.matrix));
+                    }
                 }
                 if let Some(index) = existing {
                     if ui.button(tr(ui, "Delete")).clicked() {
@@ -3077,98 +4306,67 @@ pub(crate) fn input_audio(
             });
             ui.data_mut(|data| data.insert_temp(key, name));
             let matrix = &mut fx.matrix;
-            egui::Grid::new("input-channel-matrix").spacing([16.0, 8.0]).show(ui, |ui| {
-                ui.strong(tr(ui, "Output"));
-                ui.strong(tr(ui, "Input Left"));
-                ui.strong(tr(ui, "Input Right"));
-                ui.end_row();
-                for (row, name) in matrix.iter_mut().zip(["Left", "Right"]) {
-                    ui.label(tr(ui, name));
-                    for gain in row {
-                        ui.add(egui::DragValue::new(gain).range(-2.0..=2.0).speed(0.01).fixed_decimals(2).suffix(" ×"));
-                    }
+            egui::Grid::new("input-channel-matrix")
+                .spacing([16.0, 8.0])
+                .show(ui, |ui| {
+                    ui.strong(tr(ui, "Output"));
+                    ui.strong(tr(ui, "Input Left"));
+                    ui.strong(tr(ui, "Input Right"));
                     ui.end_row();
-                }
-            });
-            ui.horizontal_wrapped(|ui| {
-                if ui.button(tr(ui, "Reset")).clicked() { *matrix = audio::Effects::default().matrix; }
-                if ui.button(tr(ui, "Swap Left / Right")).clicked() { *matrix = [[0.0, 1.0], [1.0, 0.0]]; }
-                if ui.button(tr(ui, "Mono mix")).clicked() { *matrix = [[0.5, 0.5]; 2]; }
-            });
-            if input.audio_channels > 2 || fx.extra_channels != [[0.0; 6]; 2] {
-                ui.separator();
-                ui.label(tr(ui, "Additional capture channels"));
-                egui::Grid::new("extra-audio-channels").spacing([16.0, 8.0]).show(ui, |ui| {
-                    ui.strong(tr(ui, "Input"));
-                    ui.strong(tr(ui, "Left"));
-                    ui.strong(tr(ui, "Right"));
-                    ui.end_row();
-                    for index in 0..6 {
-                        ui.label(format!("{}", index + 3));
-                        for output in &mut fx.extra_channels {
-                            ui.add(egui::DragValue::new(&mut output[index]).range(-2.0..=2.0)
-                                .speed(0.01).fixed_decimals(2).suffix(" ×"));
+                    for (row, name) in matrix.iter_mut().zip(["Left", "Right"]) {
+                        ui.label(tr(ui, name));
+                        for gain in row {
+                            ui.add(
+                                egui::DragValue::new(gain)
+                                    .range(-2.0..=2.0)
+                                    .speed(0.01)
+                                    .fixed_decimals(2)
+                                    .suffix(" ×"),
+                            );
                         }
                         ui.end_row();
                     }
                 });
-                if ui.button(tr(ui, "Reset additional channels")).clicked() { fx.extra_channels = [[0.0; 6]; 2]; }
-            }
-        }
-        6 => {
-            for (name, enabled) in [("Master", &mut input.bus_m), ("Bus A", &mut input.bus_a), ("Bus B", &mut input.bus_b)] {
-                setting_toggle(ui, enabled, name);
-            }
-            for (name, enabled) in AUDIO_BUS_NAMES[3..].iter().zip(&mut input.extra_buses) {
-                setting_toggle(ui, enabled, format!("Bus {name}"));
-            }
-        }
-        7 => {
-            let fx = &mut input.audio_effects;
-            setting_toggle(ui, &mut fx.agc, "Automatic Gain Control");
-            setting_toggle(ui, &mut fx.denoise, "Noise Suppression");
-            setting_toggle(ui, &mut fx.dereverb, "Reverb Tail Reduction")
-                .on_hover_text("Attenuate decaying room tails between sounds.");
-            setting_toggle(ui, &mut fx.dynamics, "Enable Dynamics");
-            ui.add_enabled_ui(fx.dynamics, |ui| {
-                ui.add(egui::Slider::new(&mut fx.dynamics_low, -80.0..=(fx.dynamics_high - 1.0).min(-12.0))
-                    .text(tr(ui, "Low Threshold")).suffix(" dBFS"));
-                ui.add(egui::Slider::new(&mut fx.dynamics_high, (fx.dynamics_low + 1.0)..=0.0)
-                    .text(tr(ui, "High Threshold")).suffix(" dBFS"));
-                ui.add(egui::Slider::new(&mut fx.dynamics_attack_ms, 1.0..=200.0)
-                    .text(tr(ui, "Attack")).suffix(" ms"));
+            ui.horizontal_wrapped(|ui| {
+                if ui.button(tr(ui, "Reset")).clicked() {
+                    *matrix = audio::Effects::default().matrix;
+                }
+                if ui.button(tr(ui, "Swap Left / Right")).clicked() {
+                    *matrix = [[0.0, 1.0], [1.0, 0.0]];
+                }
+                if ui.button(tr(ui, "Mono mix")).clicked() {
+                    *matrix = [[0.5, 0.5]; 2];
+                }
             });
-        }
-        8 => {
-            let own = input.id;
-            let fx = &mut input.audio_effects;
-            setting_toggle(ui, &mut fx.duck_enabled, "Duck this input while another input is loud");
-            ui.label(RichText::new("Lowers this input (music, for example) when the trigger input (a microphone) is above the threshold, and raises it again after the release time.")
-                .size(11.0).color(TEXT_DIM));
-            ui.add_enabled_ui(fx.duck_enabled, |ui| {
-                let name = fx.duck_source.and_then(|id| others.iter().find(|(other, _)| *other == id))
-                    .map_or("None".to_owned(), |(_, title)| title.clone());
-                ui.horizontal(|ui| {
-                    ui.label("Trigger input");
-                    egui::ComboBox::from_id_salt(("duck-source", own)).selected_text(name).show_ui(ui, |ui| {
-                        ui.selectable_value(&mut fx.duck_source, None, "None");
-                        for (id, title) in others.iter().filter(|(id, _)| *id != own) {
-                            ui.selectable_value(&mut fx.duck_source, Some(*id), title);
+            if input.audio_channels > 2 || fx.extra_channels != [[0.0; 6]; 2] {
+                ui.separator();
+                ui.label(tr(ui, "Additional capture channels"));
+                egui::Grid::new("extra-audio-channels")
+                    .spacing([16.0, 8.0])
+                    .show(ui, |ui| {
+                        ui.strong(tr(ui, "Input"));
+                        ui.strong(tr(ui, "Left"));
+                        ui.strong(tr(ui, "Right"));
+                        ui.end_row();
+                        for index in 0..6 {
+                            ui.label(format!("{}", index + 3));
+                            for output in &mut fx.extra_channels {
+                                ui.add(
+                                    egui::DragValue::new(&mut output[index])
+                                        .range(-2.0..=2.0)
+                                        .speed(0.01)
+                                        .fixed_decimals(2)
+                                        .suffix(" ×"),
+                                );
+                            }
+                            ui.end_row();
                         }
                     });
-                });
-                ui.add(egui::Slider::new(&mut fx.duck_threshold_db, -80.0..=0.0).text("Threshold").suffix(" dBFS"));
-                ui.add(egui::Slider::new(&mut fx.duck_depth_db, 0.0..=60.0).text("Reduction").suffix(" dB"));
-                ui.add(egui::Slider::new(&mut fx.duck_attack_ms, 1.0..=2000.0).logarithmic(true).text("Attack").suffix(" ms"));
-                ui.add(egui::Slider::new(&mut fx.duck_release_ms, 10.0..=10_000.0).logarithmic(true).text("Release").suffix(" ms"));
-            });
-            if input.duck_gain < 0.999 {
-                ui.label(format!("Reducing by {:.1} dB", -crate::master_audio::gain_to_db(input.duck_gain)));
+                if ui.button(tr(ui, "Reset additional channels")).clicked() {
+                    fx.extra_channels = [[0.0; 6]; 2];
+                }
             }
-        }
-        9 => input_audio_plugins(ui, input, plugins),
-        _ => input_audio_general(ui, input),
-    });
+        });
 }
 
 /// The CLAP plug-in page of an input's Audio Settings.
@@ -3337,6 +4535,7 @@ fn input_audio_plugins(ui: &mut egui::Ui, input: &mut Input, registry: &mut clap
     }
 }
 
+#[allow(dead_code)]
 pub(crate) fn input_audio_eq(ui: &mut egui::Ui, inp: &mut Input) {
     setting_toggle(ui, &mut inp.audio_effects.eq_enabled, "Enable EQ");
     eq_graph(ui, &mut inp.audio_effects.eq);
@@ -3369,7 +4568,21 @@ pub(crate) fn input_audio_eq(ui: &mut egui::Ui, inp: &mut Input) {
 
 /// Tally Lights: the input's own tally colour, plus the original's notes.
 pub(crate) fn input_tally(ui: &mut egui::Ui, inp: &mut Input, number: usize) {
-    ui.label(format!("Tally Number: {number}"));
+    ui.horizontal(|ui| {
+        ui.label(tr(ui, "Tally Number:"));
+        let mut custom_num = inp.tally_number > 0;
+        if ui.checkbox(&mut custom_num, tr(ui, "Override")).changed() {
+            inp.tally_number = if custom_num { number.min(127) as u16 } else { 0 };
+        }
+        if custom_num {
+            let mut val = inp.tally_number.max(1);
+            if ui.add(egui::DragValue::new(&mut val).range(1..=127)).changed() {
+                inp.tally_number = val;
+            }
+        } else {
+            ui.label(RichText::new(format!("{number} (auto)")).color(TEXT_DIM));
+        }
+    });
     ui.label(
         RichText::new("The tally colour is used by Tally Lights and the Web Controller.")
             .size(11.0)
