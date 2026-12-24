@@ -59,7 +59,10 @@ impl TslSender {
         let target: SocketAddr = match format!("{ip}:{}", s.cfg.tally_tsl_port).parse() {
             Ok(addr) => addr,
             Err(_) => {
-                self.last_error = Some(format!("Invalid TSL destination: {ip}:{}", s.cfg.tally_tsl_port));
+                self.last_error = Some(format!(
+                    "Invalid TSL destination: {ip}:{}",
+                    s.cfg.tally_tsl_port
+                ));
                 return;
             }
         };
@@ -124,9 +127,7 @@ pub fn list_serial_ports() -> Vec<String> {
             RegCloseKey, RegEnumValueW, RegOpenKeyExW, HKEY, HKEY_LOCAL_MACHINE, KEY_READ,
         };
         let mut ports = Vec::new();
-        let subkey: Vec<u16> = "HARDWARE\\DEVICEMAP\\SERIALCOMM\0"
-            .encode_utf16()
-            .collect();
+        let subkey: Vec<u16> = "HARDWARE\\DEVICEMAP\\SERIALCOMM\0".encode_utf16().collect();
         let mut hkey = HKEY::default();
         unsafe {
             if RegOpenKeyExW(

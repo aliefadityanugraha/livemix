@@ -553,7 +553,6 @@ pub(crate) fn external_output_settings(ui: &mut egui::Ui, s: &mut Switcher) {
     }
 }
 
-
 #[cfg(test)]
 mod external_preset_tests {
     use super::{external_preset, EXTERNAL_PRESETS};

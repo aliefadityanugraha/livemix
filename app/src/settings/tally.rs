@@ -23,7 +23,11 @@ pub(crate) fn show(ui: &mut egui::Ui, s: &mut Switcher) {
     let tally_url = format!("{tally_base}/tally");
 
     // --- Web Tally Lights ---
-    ui.label(RichText::new(tr(ui, "Web Tally Lights")).strong().size(13.5));
+    ui.label(
+        RichText::new(tr(ui, "Web Tally Lights"))
+            .strong()
+            .size(13.5),
+    );
     ui.label(
         RichText::new(tr(
             ui,
@@ -303,7 +307,8 @@ pub(crate) fn show(ui: &mut egui::Ui, s: &mut Switcher) {
     }
     ui.add_space(4.0);
     if s.cfg.tally_arduino_pins.len() < crate::tally::ARDUINO_ROWS {
-        s.cfg.tally_arduino_pins
+        s.cfg
+            .tally_arduino_pins
             .resize(crate::tally::ARDUINO_ROWS, [0, 0]);
     }
     egui::Frame::new()
@@ -328,9 +333,7 @@ pub(crate) fn show(ui: &mut egui::Ui, s: &mut Switcher) {
                                 ui.label((idx + 1).to_string());
                                 if ui
                                     .add(
-                                        egui::DragValue::new(&mut pins[0])
-                                            .range(0..=99)
-                                            .speed(0.2),
+                                        egui::DragValue::new(&mut pins[0]).range(0..=99).speed(0.2),
                                     )
                                     .changed()
                                 {
@@ -338,9 +341,7 @@ pub(crate) fn show(ui: &mut egui::Ui, s: &mut Switcher) {
                                 }
                                 if ui
                                     .add(
-                                        egui::DragValue::new(&mut pins[1])
-                                            .range(0..=99)
-                                            .speed(0.2),
+                                        egui::DragValue::new(&mut pins[1]).range(0..=99).speed(0.2),
                                     )
                                     .changed()
                                 {

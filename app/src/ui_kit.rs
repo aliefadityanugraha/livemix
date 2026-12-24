@@ -109,12 +109,7 @@ pub fn number_badge(ui: &mut egui::Ui, number: usize) {
 }
 
 /// Compact `On` / `Off` toggle pill button.
-pub fn state_pill(
-    ui: &mut egui::Ui,
-    on: bool,
-    label_on: &str,
-    label_off: &str,
-) -> egui::Response {
+pub fn state_pill(ui: &mut egui::Ui, on: bool, label_on: &str, label_off: &str) -> egui::Response {
     let text = if on { label_on } else { label_off };
     let fill = if on {
         Color32::from_rgb(0x25, 0x63, 0xeb)

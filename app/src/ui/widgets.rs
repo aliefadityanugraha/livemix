@@ -50,7 +50,6 @@ pub(crate) fn setting_toggle(
     response.1
 }
 
-
 pub(super) fn alert_toast(ctx: &egui::Context, s: &mut Switcher) {
     if !s.has_alert() {
         return;

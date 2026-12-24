@@ -163,13 +163,23 @@ fn candidate_paths() -> Vec<PathBuf> {
             candidates.push(dir.join(dll));
         }
     }
-    for var in ["LIVEMIX_NDI_DIR", "NDI_RUNTIME_DIR_V6", "NDI_RUNTIME_DIR_V5"] {
+    for var in [
+        "LIVEMIX_NDI_DIR",
+        "NDI_RUNTIME_DIR_V6",
+        "NDI_RUNTIME_DIR_V5",
+    ] {
         if let Some(p) = std::env::var_os(var) {
             candidates.push(PathBuf::from(p).join(dll));
         }
     }
     if let Some(local_app) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
-        candidates.push(local_app.join("LiveMix").join("dependencies").join("ndi").join(dll));
+        candidates.push(
+            local_app
+                .join("LiveMix")
+                .join("dependencies")
+                .join("ndi")
+                .join(dll),
+        );
     }
     if let Some(programs) = std::env::var_os("ProgramFiles").map(PathBuf::from) {
         for dir in [
@@ -224,7 +234,11 @@ fn candidate_paths() -> Vec<PathBuf> {
             paths.push(dir.join("libndi.dylib"));
         }
     }
-    for var in ["LIVEMIX_NDI_DIR", "NDI_RUNTIME_DIR_V6", "NDI_RUNTIME_DIR_V5"] {
+    for var in [
+        "LIVEMIX_NDI_DIR",
+        "NDI_RUNTIME_DIR_V6",
+        "NDI_RUNTIME_DIR_V5",
+    ] {
         if let Some(p) = std::env::var_os(var) {
             paths.push(PathBuf::from(p).join("libndi.dylib"));
         }

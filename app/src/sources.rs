@@ -3151,7 +3151,8 @@ fn audio_tick_slider(
     ui.horizontal_top(|ui| {
         ui.vertical(|ui| {
             let total_h = 26.0;
-            let (rect, resp) = ui.allocate_exact_size(Vec2::new(slider_w, total_h), Sense::click_and_drag());
+            let (rect, resp) =
+                ui.allocate_exact_size(Vec2::new(slider_w, total_h), Sense::click_and_drag());
             let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
             let pad_x = 5.0;
             let track_y = rect.top() + 8.0;
@@ -3176,7 +3177,10 @@ fn audio_tick_slider(
                 let x = track_l + (i as f32 / ticks as f32) * track_w;
                 let h = if i % 5 == 0 { 5.0 } else { 3.5 };
                 p.line_segment(
-                    [egui::pos2(x, track_y + 7.0), egui::pos2(x, track_y + 7.0 + h)],
+                    [
+                        egui::pos2(x, track_y + 7.0),
+                        egui::pos2(x, track_y + 7.0 + h),
+                    ],
                     Stroke::new(1.0_f32, Color32::from_rgb(0x6b, 0x72, 0x7e)),
                 );
             }
@@ -3271,7 +3275,11 @@ fn audio_vertical_fader(
     let ticks = 12;
     for i in 0..=ticks {
         let y = top + (i as f32 / ticks as f32) * rail_h;
-        let len = if i == 0 || i == ticks || i == ticks / 2 { 4.5 } else { 3.0 };
+        let len = if i == 0 || i == ticks || i == ticks / 2 {
+            4.5
+        } else {
+            3.0
+        };
         p.line_segment(
             [egui::pos2(cx - 10.0, y), egui::pos2(cx - 10.0 + len, y)],
             Stroke::new(1.0_f32, Color32::from_rgb(0x5b, 0x61, 0x6b)),
@@ -3335,14 +3343,20 @@ fn audio_stereo_meters(ui: &mut egui::Ui, pre: [f32; 2], post: [f32; 2], height:
                             ui.spacing_mut().item_spacing.y = 2.0;
                             let (lane, _) =
                                 ui.allocate_exact_size(Vec2::new(lane_w, meter_h), Sense::hover());
-                            ui.painter()
-                                .rect_filled(lane, 0.0, Color32::from_rgb(0x05, 0x06, 0x08));
+                            ui.painter().rect_filled(
+                                lane,
+                                0.0,
+                                Color32::from_rgb(0x05, 0x06, 0x08),
+                            );
                             let inner = lane.shrink2(Vec2::new(2.0, 2.0));
                             render::meter(ui.painter(), inner, meter_fraction(level));
                             let (lbl_r, _) =
                                 ui.allocate_exact_size(Vec2::new(lane_w, 16.0), Sense::hover());
-                            ui.painter()
-                                .rect_filled(lbl_r, 0.0, Color32::from_rgb(0x05, 0x06, 0x08));
+                            ui.painter().rect_filled(
+                                lbl_r,
+                                0.0,
+                                Color32::from_rgb(0x05, 0x06, 0x08),
+                            );
                             ui.painter().text(
                                 lbl_r.center(),
                                 egui::Align2::CENTER_CENTER,
@@ -3355,9 +3369,12 @@ fn audio_stereo_meters(ui: &mut egui::Ui, pre: [f32; 2], post: [f32; 2], height:
                 });
             }
             // Right-edge dBFS scale
-            let (scale_r, _) = ui.allocate_exact_size(Vec2::new(30.0, meter_h + 18.0), Sense::hover());
+            let (scale_r, _) =
+                ui.allocate_exact_size(Vec2::new(30.0, meter_h + 18.0), Sense::hover());
             let p = ui.painter();
-            for db in [-3.0f32, -6.0, -9.0, -12.0, -18.0, -24.0, -36.0, -48.0, -60.0] {
+            for db in [
+                -3.0f32, -6.0, -9.0, -12.0, -18.0, -24.0, -36.0, -48.0, -60.0,
+            ] {
                 let k = (db / 60.0 + 1.0).clamp(0.0, 1.0);
                 let y = scale_r.top() + (1.0 - k) * meter_h;
                 p.text(
@@ -3396,7 +3413,11 @@ fn audio_pan_knob(ui: &mut egui::Ui, pan: &mut f32) {
     let pointer = Vec2::new(angle.cos(), angle.sin());
     let p = ui.painter();
     p.circle_filled(center, 9.5, Color32::from_rgb(0x3a, 0x41, 0x4c));
-    p.circle_stroke(center, 9.5, Stroke::new(1.0_f32, Color32::from_rgb(0x5a, 0x62, 0x70)));
+    p.circle_stroke(
+        center,
+        9.5,
+        Stroke::new(1.0_f32, Color32::from_rgb(0x5a, 0x62, 0x70)),
+    );
     p.line_segment(
         [center, center + pointer * 7.0],
         Stroke::new(1.6_f32, Color32::WHITE),
@@ -3863,7 +3884,9 @@ fn input_audio_page_eq(ui: &mut egui::Ui, input: &mut Input) {
     });
     ui.add_space(12.0);
     let fader_h = 190.0;
-    let labels = ["31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"];
+    let labels = [
+        "31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k",
+    ];
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
         // Left dB scale
@@ -3966,16 +3989,18 @@ fn input_audio_page_compressor(ui: &mut egui::Ui, input: &mut Input) {
             });
             ui.horizontal(|ui| {
                 let gr_db = if input.audio_effects.compressor_enabled {
-                    let peak_db =
-                        20.0 * input.pre_fader_level[0].max(input.pre_fader_level[1]).max(1e-6).log10();
+                    let peak_db = 20.0
+                        * input.pre_fader_level[0]
+                            .max(input.pre_fader_level[1])
+                            .max(1e-6)
+                            .log10();
                     let over = (peak_db - input.audio_effects.comp_threshold).max(0.0);
                     let ratio = input.audio_effects.comp_ratio.max(1.0);
                     over * (1.0 - 1.0 / ratio)
                 } else {
                     0.0
                 };
-                let (bar, _) =
-                    ui.allocate_exact_size(Vec2::new(slider_w, 12.0), Sense::hover());
+                let (bar, _) = ui.allocate_exact_size(Vec2::new(slider_w, 12.0), Sense::hover());
                 let p = ui.painter();
                 p.rect_filled(bar, 1.0, Color32::from_rgb(0x11, 0x13, 0x17));
                 p.rect_stroke(
@@ -3993,7 +4018,11 @@ fn input_audio_page_compressor(ui: &mut egui::Ui, input: &mut Input) {
                     p.rect_filled(fill, 1.0, Color32::from_rgb(0xf5, 0x9e, 0x0b));
                 }
                 ui.add_space(6.0);
-                ui.label(RichText::new(format!("{gr_db:.0} dB")).size(11.5).color(TEXT));
+                ui.label(
+                    RichText::new(format!("{gr_db:.0} dB"))
+                        .size(11.5)
+                        .color(TEXT),
+                );
             });
             ui.end_row();
         });
@@ -4040,8 +4069,11 @@ fn input_audio_page_gate(ui: &mut egui::Ui, input: &mut Input) {
                 ui.strong(tr(ui, "Gate"));
             });
             ui.horizontal(|ui| {
-                let peak_db =
-                    20.0 * input.pre_fader_level[0].max(input.pre_fader_level[1]).max(1e-6).log10();
+                let peak_db = 20.0
+                    * input.pre_fader_level[0]
+                        .max(input.pre_fader_level[1])
+                        .max(1e-6)
+                        .log10();
                 let open = input.audio_effects.gate_enabled
                     && peak_db >= input.audio_effects.gate_threshold;
                 let (sq, _) = ui.allocate_exact_size(Vec2::splat(13.0), Sense::hover());
@@ -4055,13 +4087,9 @@ fn input_audio_page_gate(ui: &mut egui::Ui, input: &mut Input) {
                     },
                 );
                 ui.label(
-                    RichText::new(if open {
-                        tr(ui, "Open")
-                    } else {
-                        tr(ui, "Off")
-                    })
-                    .size(11.5)
-                    .color(if open { TEXT } else { TEXT_DIM }),
+                    RichText::new(if open { tr(ui, "Open") } else { tr(ui, "Off") })
+                        .size(11.5)
+                        .color(if open { TEXT } else { TEXT_DIM }),
                 );
             });
             ui.end_row();
@@ -4572,11 +4600,18 @@ pub(crate) fn input_tally(ui: &mut egui::Ui, inp: &mut Input, number: usize) {
         ui.label(tr(ui, "Tally Number:"));
         let mut custom_num = inp.tally_number > 0;
         if ui.checkbox(&mut custom_num, tr(ui, "Override")).changed() {
-            inp.tally_number = if custom_num { number.min(127) as u16 } else { 0 };
+            inp.tally_number = if custom_num {
+                number.min(127) as u16
+            } else {
+                0
+            };
         }
         if custom_num {
             let mut val = inp.tally_number.max(1);
-            if ui.add(egui::DragValue::new(&mut val).range(1..=127)).changed() {
+            if ui
+                .add(egui::DragValue::new(&mut val).range(1..=127))
+                .changed()
+            {
                 inp.tally_number = val;
             }
         } else {

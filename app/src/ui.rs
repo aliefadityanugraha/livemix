@@ -7,10 +7,10 @@ mod video_call;
 mod widgets;
 
 pub(crate) use setup::setup_windows;
-pub(crate) use video_call::video_call_fields;
-pub(crate) use widgets::{big_btn, gear_btn, gear_icon, setting_toggle};
-use widgets::alert_toast;
 use vertical_editor::vertical_layout_window;
+pub(crate) use video_call::video_call_fields;
+use widgets::alert_toast;
+pub(crate) use widgets::{big_btn, gear_btn, gear_icon, setting_toggle};
 
 /// The New button's two windows: "save changes?" (frmCloseConfirm without closing: Save,
 /// Discard changes, Cancel) and "New Preset" (frmNewPreset: Resolution and Frame Rate set to the
@@ -1314,8 +1314,7 @@ pub(crate) fn dialogs(
             9 => 750.0_f32, // Web Controller + QR code card
             _ => 620.0_f32, // Single-column settings pages
         };
-        let win_w = (nav_width + 1.0 + content_target_w)
-            .min((screen.width() - 48.0).max(560.0));
+        let win_w = (nav_width + 1.0 + content_target_w).min((screen.width() - 48.0).max(560.0));
         let body_h = (screen.height() - 160.0).clamp(360.0, 560.0);
         let nav_bar_h = 40.0_f32;
 
@@ -1400,22 +1399,22 @@ pub(crate) fn dialogs(
                         nav_width,
                         body_h,
                         |ui, max_w, max_h| {
-                        egui::ScrollArea::vertical()
-                            .id_salt("settings-page")
-                            .auto_shrink([false, false])
-                            .max_width(max_w)
-                            .max_height(max_h)
-                            .show(ui, |ui| {
-                                ui.set_max_width((max_w - 14.0).max(200.0));
-                                settings_page(
-                                    ui,
-                                    s,
-                                    graphics_adapter,
-                                    encoder,
-                                    program_path,
-                                    controls,
-                                );
-                            });
+                            egui::ScrollArea::vertical()
+                                .id_salt("settings-page")
+                                .auto_shrink([false, false])
+                                .max_width(max_w)
+                                .max_height(max_h)
+                                .show(ui, |ui| {
+                                    ui.set_max_width((max_w - 14.0).max(200.0));
+                                    settings_page(
+                                        ui,
+                                        s,
+                                        graphics_adapter,
+                                        encoder,
+                                        program_path,
+                                        controls,
+                                    );
+                                });
                         },
                     );
                 });

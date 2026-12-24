@@ -306,9 +306,7 @@ fn to_brush(brush: Option<JsonBrush>) -> Brush {
         return Brush::Solid(Color32::TRANSPARENT);
     };
     if b.kind.eq_ignore_ascii_case("linear") && b.stops.len() >= 2 {
-        let start = b
-            .start
-            .map_or(Vec2::new(0.0, 0.0), |p| Vec2::new(p.x, p.y));
+        let start = b.start.map_or(Vec2::new(0.0, 0.0), |p| Vec2::new(p.x, p.y));
         let end = b.end.map_or(Vec2::new(0.0, 1.0), |p| Vec2::new(p.x, p.y));
         let stops = b
             .stops
@@ -499,18 +497,15 @@ pub(super) fn parse_json_title(raw: &str) -> Result<Document> {
             if end_t > dst.seconds {
                 dst.seconds = end_t;
             }
-            dst.animations
-                .entry(a.target)
-                .or_default()
-                .push(Animation {
-                    effect: to_motion(&a.effect),
-                    delay: a.delay.max(0.0),
-                    duration: dur,
-                    direction: to_direction(&a.direction),
-                    centered: a.from_center,
-                    reverse: a.reverse,
-                    ease: to_ease(&a.easing),
-                });
+            dst.animations.entry(a.target).or_default().push(Animation {
+                effect: to_motion(&a.effect),
+                delay: a.delay.max(0.0),
+                duration: dur,
+                direction: to_direction(&a.direction),
+                centered: a.from_center,
+                reverse: a.reverse,
+                ease: to_ease(&a.easing),
+            });
         }
     }
 
@@ -558,7 +553,10 @@ mod tests {
             parse_hex_rgba("#11223344"),
             Color32::from_rgba_unmultiplied(0x11, 0x22, 0x33, 0x44)
         );
-        assert_eq!(parse_hex_rgba("#FF8800"), Color32::from_rgb(0xff, 0x88, 0x00));
+        assert_eq!(
+            parse_hex_rgba("#FF8800"),
+            Color32::from_rgb(0xff, 0x88, 0x00)
+        );
         let doc = load_builtin("builtin:lower-third-clean").unwrap();
         assert_eq!(
             doc.fields.get("Title").map(String::as_str),

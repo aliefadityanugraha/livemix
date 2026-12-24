@@ -2923,10 +2923,18 @@ impl Switcher {
                 "tally_usb_enabled" => c.tally_usb_enabled = on,
                 "tally_usb_port" => c.tally_usb_port = v.to_string(),
                 "tally_usb_group" => {
-                    c.tally_usb_group = v.parse::<u8>().ok().filter(|x| (1..=16).contains(x)).unwrap_or(1);
+                    c.tally_usb_group = v
+                        .parse::<u8>()
+                        .ok()
+                        .filter(|x| (1..=16).contains(x))
+                        .unwrap_or(1);
                 }
                 "tally_usb_channel" => {
-                    c.tally_usb_channel = v.parse::<u8>().ok().filter(|x| (1..=16).contains(x)).unwrap_or(1);
+                    c.tally_usb_channel = v
+                        .parse::<u8>()
+                        .ok()
+                        .filter(|x| (1..=16).contains(x))
+                        .unwrap_or(1);
                 }
                 "tally_tsl_enabled" => c.tally_tsl_enabled = on,
                 "tally_tsl_ip" => c.tally_tsl_ip = v.to_string(),
@@ -5032,9 +5040,7 @@ impl Switcher {
                 }
                 let document = crate::gt::Document::load(path)?;
                 let name = if is_builtin {
-                    crate::gt::builtin_name(raw)
-                        .unwrap_or("Title")
-                        .to_owned()
+                    crate::gt::builtin_name(raw).unwrap_or("Title").to_owned()
                 } else {
                     path.file_stem()
                         .unwrap_or_default()

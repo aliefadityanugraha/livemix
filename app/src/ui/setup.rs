@@ -712,8 +712,11 @@ pub(crate) fn setup_windows(ctx: &egui::Context, s: &mut Switcher) {
                                 egui::pos2(ac.x, ac.y + 2.5),
                             ]
                         };
-                        ui.painter()
-                            .add(egui::Shape::convex_polygon(pts, Color32::WHITE, Stroke::NONE));
+                        ui.painter().add(egui::Shape::convex_polygon(
+                            pts,
+                            Color32::WHITE,
+                            Stroke::NONE,
+                        ));
                         if resp.clicked() {
                             adv_open = !adv_open;
                         }

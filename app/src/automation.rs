@@ -320,9 +320,7 @@ pub fn local_lan_ip() -> Option<String> {
 /// Returns true for loopback, private RFC1918, link-local, and IPv6 ULA/link-local addresses.
 pub fn is_lan_ip(ip: std::net::IpAddr) -> bool {
     match ip {
-        std::net::IpAddr::V4(v4) => {
-            v4.is_loopback() || v4.is_private() || v4.is_link_local()
-        }
+        std::net::IpAddr::V4(v4) => v4.is_loopback() || v4.is_private() || v4.is_link_local(),
         std::net::IpAddr::V6(v6) => {
             if let Some(v4) = v6.to_ipv4_mapped() {
                 return v4.is_loopback() || v4.is_private() || v4.is_link_local();
@@ -376,7 +374,11 @@ impl Drop for Remote {
 impl Remote {
     pub fn start_with(cfg: &WebConfig) -> std::io::Result<Self> {
         let port = if cfg.port == 0 { 8088 } else { cfg.port };
-        let tcp_port = if cfg.tcp_port == 0 { 8099 } else { cfg.tcp_port };
+        let tcp_port = if cfg.tcp_port == 0 {
+            8099
+        } else {
+            cfg.tcp_port
+        };
         let bind_ip = if cfg.lan { "0.0.0.0" } else { "127.0.0.1" };
         let listener = TcpListener::bind((bind_ip, port))?;
         listener.set_nonblocking(true)?;
@@ -431,7 +433,8 @@ impl Remote {
                                     let c_shared = tcp_shared.clone();
                                     let c_tx = tcp_tx.clone();
                                     std::thread::spawn(move || {
-                                        let _ = handle_tcp_client(socket, &c_stop, &c_shared, &c_tx);
+                                        let _ =
+                                            handle_tcp_client(socket, &c_stop, &c_shared, &c_tx);
                                     });
                                 }
                                 Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
@@ -492,7 +495,8 @@ impl Remote {
         if !recent {
             return false;
         }
-        let min_gap = Duration::from_millis((1000 / u64::from(self.cfg.video_fps().max(1))).max(40));
+        let min_gap =
+            Duration::from_millis((1000 / u64::from(self.cfg.video_fps().max(1))).max(40));
         let mut last_push = self
             .shared
             .last_video_push
@@ -567,9 +571,13 @@ impl Remote {
                     crate::model::Kind::Device { link, .. } if link.starts_with("omt:") => "OMT",
                     crate::model::Kind::Device { link, .. } if link.starts_with("srt:") => "SRT",
                     crate::model::Kind::Device { .. } => "Camera",
-                    crate::model::Kind::VideoFile { .. } | crate::model::Kind::Video { .. } => "Video",
+                    crate::model::Kind::VideoFile { .. } | crate::model::Kind::Video { .. } => {
+                        "Video"
+                    }
                     crate::model::Kind::ImageFile { .. } | crate::model::Kind::Image(_) => "Image",
-                    crate::model::Kind::GtTitle { .. } | crate::model::Kind::Title { .. } => "Title",
+                    crate::model::Kind::GtTitle { .. } | crate::model::Kind::Title { .. } => {
+                        "Title"
+                    }
                     crate::model::Kind::Presentation { .. } => "Presentation",
                     crate::model::Kind::AudioFile { .. } => "Audio",
                     crate::model::Kind::Desktop => "Desktop",
@@ -618,9 +626,21 @@ impl Remote {
             "inputs": tally_inputs,
         })
         .to_string();
-        *self.shared.snapshot.lock().unwrap_or_else(|e| e.into_inner()) = snapshot;
-        *self.shared.tally_json.lock().unwrap_or_else(|e| e.into_inner()) = tally_json;
-        *self.shared.tally_code.lock().unwrap_or_else(|e| e.into_inner()) = tally_code;
+        *self
+            .shared
+            .snapshot
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = snapshot;
+        *self
+            .shared
+            .tally_json
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = tally_json;
+        *self
+            .shared
+            .tally_code
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = tally_code;
     }
 
     pub fn receive(&self) -> Option<String> {
@@ -670,7 +690,10 @@ fn check_auth(
         }
     }
     if let Some(basic) = basic_hdr {
-        if let Some(encoded) = basic.strip_prefix("Basic ").or_else(|| basic.strip_prefix("basic ")) {
+        if let Some(encoded) = basic
+            .strip_prefix("Basic ")
+            .or_else(|| basic.strip_prefix("basic "))
+        {
             use base64::Engine;
             if let Ok(decoded) = base64::engine::general_purpose::STANDARD.decode(encoded.trim()) {
                 if let Ok(pair) = String::from_utf8(decoded) {
@@ -745,12 +768,17 @@ fn parse_query(query: &str) -> Vec<(String, String)> {
 
 fn api_function_to_command(func: &str, input: Option<&str>, value: Option<&str>) -> Option<String> {
     let f = func.trim().to_ascii_lowercase();
-    let num = input.and_then(|s| s.trim().parse::<usize>().ok()).filter(|n| *n > 0);
+    let num = input
+        .and_then(|s| s.trim().parse::<usize>().ok())
+        .filter(|n| *n > 0);
     let val = value.map(str::trim).filter(|s| !s.is_empty());
     let cmd = match f.as_str() {
         "cut" => "Cut".into(),
         "fade" | "transition1" => {
-            let ms = val.and_then(|v| v.parse::<u32>().ok()).unwrap_or(500).clamp(1, 60_000);
+            let ms = val
+                .and_then(|v| v.parse::<u32>().ok())
+                .unwrap_or(500)
+                .clamp(1, 60_000);
             format!("Fade {ms}")
         }
         "activeinput" => format!("ActiveInput {}", num?),
@@ -788,7 +816,11 @@ fn api_function_to_command(func: &str, input: Option<&str>, value: Option<&str>)
         "setslide" => format!("SetSlide {}", val?.parse::<usize>().ok()?),
         other if other.starts_with("overlayinput") => {
             let rest = &other["overlayinput".len()..];
-            let ch = rest.trim_end_matches("in").trim_end_matches("out").parse::<usize>().ok()?;
+            let ch = rest
+                .trim_end_matches("in")
+                .trim_end_matches("out")
+                .parse::<usize>()
+                .ok()?;
             if (1..=crate::model::OVERLAY_CHANNELS).contains(&ch) {
                 format!("Overlay {ch}")
             } else {
@@ -934,7 +966,12 @@ fn request_with_peer(
     cfg: &WebConfig,
 ) -> std::io::Result<()> {
     if cfg.lan_only && !is_lan_ip(peer_ip) {
-        return response(&mut socket, "403 Forbidden", "text/plain", "LAN access only");
+        return response(
+            &mut socket,
+            "403 Forbidden",
+            "text/plain",
+            "LAN access only",
+        );
     }
     const MAX_HEADERS: usize = 16_384;
     const MAX_REQUEST: u64 = MAX_HEADERS as u64 + 65_536;
@@ -1031,7 +1068,11 @@ fn request_with_peer(
         if !authed(PageKind::Controller) {
             return response_auth(&mut socket);
         }
-        let snapshot = shared.snapshot.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let snapshot = shared
+            .snapshot
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
         return response(&mut socket, "200 OK", "application/json", &snapshot);
     }
 
@@ -1045,7 +1086,11 @@ fn request_with_peer(
         if !authed(PageKind::Tally) {
             return response_auth(&mut socket);
         }
-        let tally = shared.tally_json.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let tally = shared
+            .tally_json
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
         return response(&mut socket, "200 OK", "application/json", &tally);
     }
 
@@ -1062,13 +1107,29 @@ fn request_with_peer(
             cfg.video_source == 0 || cfg.video_source == 1
         };
         if !enabled {
-            return response(&mut socket, "404 Not Found", "text/plain", "Video source disabled");
+            return response(
+                &mut socket,
+                "404 Not Found",
+                "text/plain",
+                "Video source disabled",
+            );
         }
-        *shared.last_video_req.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+        *shared
+            .last_video_req
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
         let jpg = if is_preview {
-            shared.preview_jpg.lock().unwrap_or_else(|e| e.into_inner()).clone()
+            shared
+                .preview_jpg
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone()
         } else {
-            shared.output_jpg.lock().unwrap_or_else(|e| e.into_inner()).clone()
+            shared
+                .output_jpg
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone()
         };
         if let Some(bytes) = jpg {
             return response_bytes(&mut socket, "200 OK", "image/jpeg", &bytes);
@@ -1090,16 +1151,30 @@ fn request_with_peer(
                 .map(|(_, v)| v.as_str())
         };
         let Some(func) = get("Function") else {
-            let snapshot = shared.snapshot.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            let snapshot = shared
+                .snapshot
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone();
             return response(&mut socket, "200 OK", "application/json", &snapshot);
         };
         let Some(cmd) = api_function_to_command(func, get("Input"), get("Value")) else {
-            return response(&mut socket, "400 Bad Request", "text/plain", "Invalid Function");
+            return response(
+                &mut socket,
+                "400 Bad Request",
+                "text/plain",
+                "Invalid Function",
+            );
         };
         if tx.try_send(cmd).is_ok() {
             return response(&mut socket, "200 OK", "text/plain", "Function completed.");
         }
-        return response(&mut socket, "503 Service Unavailable", "text/plain", "Command queue is full");
+        return response(
+            &mut socket,
+            "503 Service Unavailable",
+            "text/plain",
+            "Command queue is full",
+        );
     }
 
     // --- Pages & POST actions ---
@@ -1176,7 +1251,12 @@ fn response(socket: &mut TcpStream, status: &str, mime: &str, body: &str) -> std
     write!(socket, "HTTP/1.1 {status}\r\nContent-Type: {mime}; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{body}", body.len())
 }
 
-fn response_bytes(socket: &mut TcpStream, status: &str, mime: &str, body: &[u8]) -> std::io::Result<()> {
+fn response_bytes(
+    socket: &mut TcpStream,
+    status: &str,
+    mime: &str,
+    body: &[u8],
+) -> std::io::Result<()> {
     write!(socket, "HTTP/1.1 {status}\r\nContent-Type: {mime}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n", body.len())?;
     socket.write_all(body)
 }
@@ -1413,7 +1493,11 @@ fn web_controller_enforces_password_when_set() {
     client
         .set_read_timeout(Some(Duration::from_secs(2)))
         .unwrap();
-    write!(client, "GET /state HTTP/1.1\r\nHost: 192.168.1.2:8088\r\n\r\n").unwrap();
+    write!(
+        client,
+        "GET /state HTTP/1.1\r\nHost: 192.168.1.2:8088\r\n\r\n"
+    )
+    .unwrap();
     let mut reply = String::new();
     client.read_to_string(&mut reply).unwrap();
     assert!(reply.starts_with("HTTP/1.1 401"), "{reply}");
@@ -1441,10 +1525,34 @@ fn web_controller_http_api_and_auth_exemptions() {
     assert!(!is_lan_ip(public_ip));
 
     // Tally allowed without login from LAN
-    assert!(check_auth(&cfg, lan_ip, PageKind::Tally, None, None, None, ""));
+    assert!(check_auth(
+        &cfg,
+        lan_ip,
+        PageKind::Tally,
+        None,
+        None,
+        None,
+        ""
+    ));
     // API denied without login from LAN, allowed with Basic Auth, allowed from localhost
-    assert!(!check_auth(&cfg, lan_ip, PageKind::Api, None, None, None, ""));
-    assert!(check_auth(&cfg, local_ip, PageKind::Api, None, None, None, ""));
+    assert!(!check_auth(
+        &cfg,
+        lan_ip,
+        PageKind::Api,
+        None,
+        None,
+        None,
+        ""
+    ));
+    assert!(check_auth(
+        &cfg,
+        local_ip,
+        PageKind::Api,
+        None,
+        None,
+        None,
+        ""
+    ));
     assert!(check_auth(
         &cfg,
         lan_ip,
@@ -1482,7 +1590,9 @@ fn web_controller_http_api_and_auth_exemptions() {
         .unwrap();
     });
     let mut client = TcpStream::connect(address).unwrap();
-    client.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    client
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
     write!(
         client,
         "GET /api/?Function=PreviewInput&Input=2 HTTP/1.1\r\nHost: {WEB_ADDRESS}\r\n\r\n"
@@ -1491,7 +1601,10 @@ fn web_controller_http_api_and_auth_exemptions() {
     let mut reply = String::new();
     client.read_to_string(&mut reply).unwrap();
     assert!(reply.starts_with("HTTP/1.1 200"), "{reply}");
-    assert_eq!(receive.recv_timeout(Duration::from_secs(1)).unwrap(), "Preview 2");
+    assert_eq!(
+        receive.recv_timeout(Duration::from_secs(1)).unwrap(),
+        "Preview 2"
+    );
     worker.join().unwrap();
 }
 
@@ -1510,7 +1623,9 @@ fn tcp_api_handles_version_tally_and_function() {
         let _ = handle_tcp_client(sock, &worker_stop, &worker_shared, &send);
     });
     let mut client = TcpStream::connect(address).unwrap();
-    client.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    client
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
     let mut reader = BufReader::new(client.try_clone().unwrap());
     let mut line = String::new();
     reader.read_line(&mut line).unwrap();

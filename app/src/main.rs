@@ -140,7 +140,11 @@ fn install_panic_hook() {
         let bt = std::backtrace::Backtrace::force_capture();
         let report = format!("LiveMix panic: {info}\n\nBacktrace:\n{bt}\n");
         let log_path = std::env::var_os("LOCALAPPDATA")
-            .map(|dir| std::path::PathBuf::from(dir).join("LiveMix").join("crash.log"))
+            .map(|dir| {
+                std::path::PathBuf::from(dir)
+                    .join("LiveMix")
+                    .join("crash.log")
+            })
             .unwrap_or_else(|| std::path::PathBuf::from("crash.log"));
         if let Some(parent) = log_path.parent() {
             let _ = std::fs::create_dir_all(parent);

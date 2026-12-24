@@ -2052,9 +2052,8 @@ impl App {
             .remote
             .as_ref()
             .is_some_and(|r| r.wants_video_due(Instant::now()));
-        let want = record_due
-            || web_video_due
-            || (got.is_none() && (check_due || self.s.snapshot_req));
+        let want =
+            record_due || web_video_due || (got.is_none() && (check_due || self.s.snapshot_req));
         if want && !self.shot_pending {
             self.shot_pending = true;
             self.shot_recording = record_due.then_some(now);

@@ -11,13 +11,9 @@ mod web;
 // ---------------------------------------------------------------- settings window
 
 pub(crate) use display::multiview_settings;
-pub(crate) use external::{
-    decklink_connector, decklink_mode_picker, external_output_settings,
-};
-pub(crate) use recording::{
-    new_file_every, recording_groups, recording_profile, stream_route,
-};
 use display::{display_fullscreen, display_project};
+pub(crate) use external::{decklink_connector, decklink_mode_picker, external_output_settings};
+pub(crate) use recording::{new_file_every, recording_groups, recording_profile, stream_route};
 
 /// The original's Settings sections, in its order (language file frmSettings.tMenu.*).
 pub(crate) const SETTINGS_PAGES: [&str; 16] = [
@@ -40,14 +36,12 @@ pub(crate) const SETTINGS_PAGES: [&str; 16] = [
 ];
 /// Sections built in this version (indexes into SETTINGS_PAGES). Streaming has no page of its
 /// own: its button is on the Outputs page.
-pub(crate) const SETTINGS_BUILT: [usize; 16] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
+pub(crate) const SETTINGS_BUILT: [usize; 16] =
+    [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
 
 pub(crate) use crate::ui_kit::{
-    footer_divider as dialog_footer_divider,
-    number_badge,
-    primary_btn as dialog_primary_btn,
-    secondary_btn as dialog_secondary_btn,
-    section_bar as settings_section_bar,
+    footer_divider as dialog_footer_divider, number_badge, primary_btn as dialog_primary_btn,
+    secondary_btn as dialog_secondary_btn, section_bar as settings_section_bar,
     state_pill as state_pill_button,
 };
 
@@ -581,7 +575,6 @@ pub(crate) fn external_menu_items(ui: &mut egui::Ui, s: &mut Switcher) {
         }
     }
 }
-
 
 pub(crate) fn settings_page(
     ui: &mut egui::Ui,
