@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.0.1-alpha.9 — 2026-12-25
+
 - Added **macOS Apple Silicon (`arm64`) packaging** (`scripts/package-macos.sh`, `.github/workflows/release.yml`, `docs/SETUP.md`): builds `LiveMix.app` with `Info.plist` TCC permissions (Camera, Microphone, Screen Recording, Local Network), bundles `livemix.icns`, licenses, optional FFmpeg/FFprobe (`LIVEMIX_FFMPEG_DIR`), optional `libndi.dylib` (`NDI_MACOS_DYLIB_URL`), and Title templates (`TITLES_BUNDLE_URL`), ad-hoc signs the bundle, and publishes `LiveMix-macOS-arm64-<version>.dmg` and `LiveMix-macOS-arm64.zip` alongside Windows releases.
 
 - Added **live thumbnail preview gallery** for **Add Input → NDI / Desktop Capture** (`app/src/ui.rs`, `app/src/media.rs`, `app/src/media_macos.rs`): switched from a plain dropdown to tabbed **Network** (NDI / OMT) and **Local Desktop Capture** (Displays & Windows) views with **Grid / List** toggles, `DISPLAY` / `WINDOW` / `NDI` / `OMT` badges, selection highlight, and lazy off-thread snapshot capture (`desktop_target_thumbnail`, with one-shot attempt tracking to prevent respawn loops and a 4096×4096 bitmap guard).
