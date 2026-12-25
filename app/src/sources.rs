@@ -509,13 +509,16 @@ pub(crate) const TILE_HEADER: f32 = 26.0;
 pub(crate) const TILE_ROW: f32 = 20.0;
 pub(crate) const BW_CLOSE: f32 = 42.0;
 pub(crate) const BW_CUT: f32 = 33.0;
+#[allow(dead_code)]
 pub(crate) const BW_LOOP: f32 = 38.0;
+#[allow(dead_code)]
 pub(crate) const BW_AUDIO: f32 = 65.0;
+#[allow(dead_code)]
 pub(crate) const BW_ICON: f32 = 24.0;
 
 /// (width, height) of one input tile from the InputSize setting.
 pub(crate) fn tile_size(s: &Switcher) -> (f32, f32) {
-    (s.cfg.input_w, TILE_HEADER + s.cfg.input_h + TILE_ROW * 3.0)
+    (s.cfg.input_w, TILE_HEADER + s.cfg.input_h + TILE_ROW * 2.0)
 }
 
 /// A flat tile button of a fixed width (the original's button widths).
@@ -700,6 +703,13 @@ pub(crate) fn tile(ui: &mut egui::Ui, s: &mut Switcher, id: u32, number: usize, 
                 s.settings_input = Some(id);
                 ui.close_menu();
             }
+            if ui.button(tr(ui, "Duplicate")).clicked() {
+                match s.duplicate_input(id) {
+                    Ok(_) => s.notice("Input duplicated"),
+                    Err(msg) => s.alert(msg),
+                }
+                ui.close_menu();
+            }
             if ui.button(if collapsed { "Expand" } else { "Shrink" }).clicked() {
                 if let Some(i) = s.input_mut(id) {
                     i.collapsed = !i.collapsed;
@@ -803,69 +813,67 @@ pub(crate) fn tile(ui: &mut egui::Ui, s: &mut Switcher, id: u32, number: usize, 
                 }
             });
         } else {
+            // Compact 2-row control strip aligned in matching columns:
+            // Row 1: [1][2][3][4] [GO][Cut] [Play/Pause][Loop]
+            // Row 2: [5][6][7][8] [  Audio  ] [Preview][Settings]
+            let inner_w = (tile_w - 7.0).max(80.0);
+            let ov_w = inner_w * 0.105;
+            let act_w = inner_w * 0.15;
+            let audio_w = act_w * 2.0 + 1.0;
+            let icon_w = (inner_w - ov_w * 4.0 - act_w * 2.0) * 0.5;
+            let overlay_slot = |ui: &mut egui::Ui, s: &mut Switcher, c: usize| {
+                let assigned = s.overlays[c].assigned.filter(|source| source.input == id);
+                let target = if assigned.is_some_and(|source| source.on_preview) {
+                    "Preview"
+                } else {
+                    "Output"
+                };
+                let tip = if assigned.is_some() {
+                    format!("Clear Overlay {} ({target})", c + 1)
+                } else {
+                    format!("Activate Overlay {} (right-click activates on Preview)", c + 1)
+                };
+                let r = tile_btn(ui, &(c + 1).to_string(), ov_w, assigned.is_some(), true, CYAN)
+                    .on_hover_text(tip);
+                if r.secondary_clicked() {
+                    s.press_input_overlay(c, id, true);
+                } else if r.clicked() {
+                    s.press_input_overlay(c, id, false);
+                }
+            };
+            // Row 1
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 1.0;
                 ui.spacing_mut().button_padding.x = 1.0;
-                let scale = ((tile_w - 3.0) / 153.0).min(1.0);
-                if tile_btn(ui, "Preview", 48.0 * scale, s.input_preview == Some(id), true, s.cfg.preview_colour)
-                    .on_hover_text("Open a larger preview of this input").clicked()
-                {
-                    s.input_preview = Some(id);
-                    ui.ctx().send_viewport_cmd_to(egui::ViewportId::from_hash_of("livemix-input-preview"), egui::ViewportCommand::Focus);
+                for c in 0..4 {
+                    overlay_slot(ui, s, c);
                 }
                 let action = s.input(id).map(|input| input.go_action.as_str()).unwrap_or_default();
                 let hint = if action.trim().is_empty() { "Quick Play" } else { action };
-                if tile_btn(ui, "GO", 34.0 * scale, false, true, BTN).on_hover_text(hint).clicked() {
+                if tile_btn(ui, "GO", act_w, false, true, BTN).on_hover_text(hint).clicked() {
                     s.go_input(id, t);
                 }
-                if tile_btn(ui, "Cut", BW_CUT * scale, false, true, BTN).on_hover_text("Switch this Input directly to Output").clicked() {
+                if tile_btn(ui, "Cut", act_w, false, true, BTN)
+                    .on_hover_text("Switch this Input directly to Output")
+                    .clicked()
+                {
                     s.cut_direct(id);
                 }
-                if tile_btn(ui, "Loop", BW_LOOP * scale, loop_on, playable, Color32::from_rgb(0x50, 0x9a, 0xe0))
-                    .on_hover_text("Enable looping of this Input when it has finished playing")
-                    .clicked()
-                {
-                    if let Some(i) = s.input_mut(id) {
-                        i.loop_on = !i.loop_on;
-                    }
-                }
-            });
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 1.0;
-                ui.spacing_mut().button_padding.x = 2.0;
-                let width = (tile_w - (OVERLAY_CHANNELS - 1) as f32) / OVERLAY_CHANNELS as f32;
-                for c in 0..OVERLAY_CHANNELS {
-                    let assigned = s.overlays[c].assigned.filter(|source| source.input == id);
-                    let target = if assigned.is_some_and(|source| source.on_preview) { "Preview" } else { "Output" };
-                    let tip = if assigned.is_some() {
-                        format!("Clear Overlay {} ({target})", c + 1)
-                    } else {
-                        format!("Activate Overlay {} (right-click activates on Preview)", c + 1)
-                    };
-                    let r = tile_btn(ui, &(c + 1).to_string(), width, assigned.is_some(), true, CYAN).on_hover_text(tip);
-                    if r.secondary_clicked() {
-                        s.press_input_overlay(c, id, true);
-                    } else if r.clicked() {
-                        s.press_input_overlay(c, id, false);
-                    }
-                }
-            });
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 1.0;
-                let is_slides = s.input(id).is_some_and(|i| matches!(i.kind, Kind::Presentation { .. }));
-                let audio_w = if is_slides && tile_w < 190.0 { (BW_AUDIO - 18.0).min(tile_w * 0.28) } else { BW_AUDIO - 8.0 };
-                if tile_btn(ui, "Audio", audio_w, audio_on && has_audio, has_audio, Color32::from_rgb(0x4c, 0xc0, 0x50))
-                    .on_hover_text("Turn on or off the audio on this Input")
-                    .clicked()
-                {
-                    if let Some(i) = s.input_mut(id) {
-                        i.audio_on = !i.audio_on;
-                    }
-                }
                 let playing = s.input(id).map(|i| i.playing).unwrap_or(false);
-                if tile_btn(ui, if playing { "||" } else { "▶" }, BW_ICON, playing, playable, Color32::from_rgb(0x50, 0x9a, 0xe0))
-                    .on_hover_text("Play or pause this Input")
-                    .clicked()
+                if tile_btn(
+                    ui,
+                    if playable {
+                        if playing { "||" } else { "▶" }
+                    } else {
+                        ""
+                    },
+                    icon_w,
+                    playing,
+                    playable,
+                    Color32::from_rgb(0x50, 0x9a, 0xe0),
+                )
+                .on_hover_text("Play or pause this Input")
+                .clicked()
                 {
                     if let Some(i) = s.input_mut(id) {
                         if !i.playing && i.duration > 0.0 && i.pos + 0.05 >= i.duration {
@@ -874,12 +882,118 @@ pub(crate) fn tile(ui: &mut egui::Ui, s: &mut Switcher, id: u32, number: usize, 
                         i.playing = !i.playing;
                     }
                 }
-                if let Some(input) = s.input_mut(id).filter(|input| matches!(input.kind, Kind::Presentation { .. })) {
-                    tile_slide_buttons(ui, input);
+                if tile_btn(
+                    ui,
+                    if playable { "⟲" } else { "" },
+                    icon_w,
+                    loop_on,
+                    playable,
+                    Color32::from_rgb(0x50, 0x9a, 0xe0),
+                )
+                .on_hover_text("Enable looping of this Input when it has finished playing")
+                .clicked()
+                {
+                    if let Some(i) = s.input_mut(id) {
+                        i.loop_on = !i.loop_on;
+                    }
                 }
-                if tile_btn(ui, "⚙", BW_ICON, s.settings_input == Some(id), true, Color32::from_rgb(0x50, 0x9a, 0xe0))
-                    .on_hover_text(tr(ui, "Input Settings"))
-                    .clicked()
+            });
+            // Row 2
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 1.0;
+                ui.spacing_mut().button_padding.x = 1.0;
+                for c in 4..OVERLAY_CHANNELS {
+                    overlay_slot(ui, s, c);
+                }
+                let is_slides = s.input(id).is_some_and(|i| matches!(i.kind, Kind::Presentation { .. }));
+                if is_slides {
+                    if let Some(input) = s.input_mut(id) {
+                        let current = input
+                            .seek_ms
+                            .map_or(input.pos.max(0.0) as u64, |ms| ms / 1000);
+                        let count = input.duration.max(0.0) as u64;
+                        let slide_w = (audio_w - 1.0) * 0.5;
+                        if tile_btn(ui, "‹", slide_w, false, current > 0, BTN)
+                            .on_hover_text("Previous slide")
+                            .clicked()
+                        {
+                            let next = (current - 1) * 1000;
+                            input.pos = next as f32 / 1000.0;
+                            input.seek_ms = Some(next);
+                        }
+                        if tile_btn(
+                            ui,
+                            "›",
+                            slide_w,
+                            false,
+                            current + 1 < count,
+                            BTN,
+                        )
+                        .on_hover_text("Next slide")
+                        .clicked()
+                        {
+                            let next = (current + 1) * 1000;
+                            input.pos = next as f32 / 1000.0;
+                            input.seek_ms = Some(next);
+                        }
+                    }
+                } else if tile_btn(
+                    ui,
+                    "Audio",
+                    audio_w,
+                    audio_on && has_audio,
+                    has_audio,
+                    Color32::from_rgb(0x4c, 0xc0, 0x50),
+                )
+                .on_hover_text("Turn on or off the audio on this Input")
+                .clicked()
+                {
+                    if let Some(i) = s.input_mut(id) {
+                        i.audio_on = !i.audio_on;
+                    }
+                }
+                // Preview monitor icon button
+                let pvw_active = s.input_preview == Some(id);
+                let pvw_resp = tile_btn(ui, "", icon_w, pvw_active, true, s.cfg.preview_colour)
+                    .on_hover_text("Open a larger preview of this input");
+                {
+                    let c = pvw_resp.rect.center();
+                    let stroke = Stroke::new(
+                        1.1_f32,
+                        if pvw_active {
+                            Color32::BLACK
+                        } else {
+                            Color32::from_gray(225)
+                        },
+                    );
+                    let screen = egui::Rect::from_center_size(c - Vec2::new(0.0, 1.0), Vec2::new(10.0, 7.0));
+                    ui.painter().rect_stroke(screen, 0.5, stroke, egui::StrokeKind::Inside);
+                    ui.painter().line_segment(
+                        [egui::pos2(c.x - 2.5, screen.bottom() + 2.0), egui::pos2(c.x + 2.5, screen.bottom() + 2.0)],
+                        stroke,
+                    );
+                    ui.painter().line_segment(
+                        [egui::pos2(c.x, screen.bottom()), egui::pos2(c.x, screen.bottom() + 2.0)],
+                        stroke,
+                    );
+                }
+                if pvw_resp.clicked() {
+                    s.input_preview = Some(id);
+                    ui.ctx().send_viewport_cmd_to(
+                        egui::ViewportId::from_hash_of("livemix-input-preview"),
+                        egui::ViewportCommand::Focus,
+                    );
+                }
+                if tile_btn(
+                    ui,
+                    "⚙",
+                    icon_w,
+                    s.settings_input == Some(id),
+                    true,
+                    Color32::from_rgb(0x50, 0x9a, 0xe0),
+                )
+                .on_hover_text(tr(ui, "Input Settings"))
+                .clicked()
                 {
                     s.settings_input = Some(id);
                 }
@@ -1277,6 +1391,7 @@ pub(crate) fn next_slide_preview(ui: &mut egui::Ui, input: &Input) {
     }
 }
 
+#[allow(dead_code)]
 pub(crate) fn tile_slide_buttons(ui: &mut egui::Ui, input: &mut Input) {
     let current = input
         .seek_ms
@@ -1622,6 +1737,123 @@ pub(crate) fn input_general(
                     ui.end_row();
                 }
             }
+            // Missing file check & in-place relink for file-backed inputs.
+            let file_path_opt = match &inp.kind {
+                Kind::VideoFile { path }
+                | Kind::AudioFile { path }
+                | Kind::ImageFile { path }
+                | Kind::Presentation { path } => Some(path.clone()),
+                Kind::GtTitle { path, .. } if !path.starts_with("builtin:") => Some(path.clone()),
+                _ => None,
+            };
+            if let Some(cur_path) = file_path_opt {
+                let exists = std::path::Path::new(&cur_path).exists();
+                let draft_id = egui::Id::new(("relink-path", inp.id));
+                let mut draft = ui
+                    .data(|d| d.get_temp::<String>(draft_id))
+                    .unwrap_or_else(|| cur_path.clone());
+                ui.label(tr(ui, "File"));
+                ui.vertical(|ui| {
+                    ui.horizontal(|ui| {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut draft)
+                                .desired_width(220.0)
+                                .hint_text("Path to media file"),
+                        );
+                        let trimmed = draft.trim();
+                        let new_exists =
+                            !trimmed.is_empty() && std::path::Path::new(trimmed).exists();
+                        if ui
+                            .add_enabled(new_exists && trimmed != cur_path, egui::Button::new("Relink"))
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .clicked()
+                        {
+                            let new_path = trimmed.to_owned();
+                            match &mut inp.kind {
+                                Kind::VideoFile { path }
+                                | Kind::AudioFile { path }
+                                | Kind::ImageFile { path }
+                                | Kind::Presentation { path } => {
+                                    *path = new_path;
+                                    inp.restart_req = true;
+                                    inp.status.clear();
+                                    inp.pos = 0.0;
+                                }
+                                Kind::GtTitle {
+                                    path,
+                                    document,
+                                    texts,
+                                } => {
+                                    if let Ok(doc) =
+                                        crate::gt::Document::load(std::path::Path::new(&new_path))
+                                    {
+                                        *texts = doc.fields.clone();
+                                        *document = Some(std::sync::Arc::new(doc));
+                                        *path = new_path;
+                                        inp.status.clear();
+                                    }
+                                }
+                                _ => {}
+                            }
+                        }
+                    });
+                    if !exists {
+                        ui.label(
+                            RichText::new(tr(
+                                ui,
+                                "File not found — enter a valid path and click Relink.",
+                            ))
+                            .size(10.5)
+                            .color(Color32::from_rgb(0xf5, 0x9e, 0x0b)),
+                        );
+                    }
+                });
+                ui.data_mut(|d| d.insert_temp(draft_id, draft));
+                ui.end_row();
+            }
+
+            // Combined A/V Sync offset row (video delay frames + audio delay ms).
+            ui.label(tr(ui, "A/V Sync"));
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Video").size(11.0).color(TEXT_DIM));
+                let vd_changed = ui
+                    .add(
+                        egui::DragValue::new(&mut inp.delay_frames)
+                            .range(0..=300)
+                            .suffix(" f"),
+                    )
+                    .on_hover_text("Video delay in frames (click Apply to restart input)")
+                    .changed();
+                if vd_changed {
+                    inp.restart_req = true;
+                }
+                if inp.kind.has_audio() {
+                    ui.add_space(6.0);
+                    ui.label(RichText::new("Audio").size(11.0).color(TEXT_DIM));
+                    ui.add(
+                        egui::DragValue::new(&mut inp.audio_effects.delay_ms)
+                            .range(0.0..=1000.0)
+                            .speed(1.0)
+                            .suffix(" ms"),
+                    )
+                    .on_hover_text("Audio delay in milliseconds");
+                }
+                if (inp.delay_frames > 0
+                    || (inp.kind.has_audio() && inp.audio_effects.delay_ms > 0.0))
+                    && ui
+                        .small_button(tr(ui, "Reset"))
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .clicked()
+                {
+                    if inp.delay_frames > 0 {
+                        inp.delay_frames = 0;
+                        inp.restart_req = true;
+                    }
+                    inp.audio_effects.delay_ms = 0.0;
+                }
+            });
+            ui.end_row();
+
             if matches!(inp.kind, Kind::Presentation { .. }) {
                 ui.label("Slides");
                 slide_buttons(ui, inp);

@@ -1459,7 +1459,7 @@ impl AddKind {
             AddKind::ImageFile => "A picture file (PNG, JPG, BMP). PNG transparency is kept, so logos work as Overlays.",
             AddKind::Photos => "A slideshow of every picture in a folder (JPG, PNG, BMP, TIF, GIF); while playing it moves to the next picture every 2 seconds.",
             AddKind::Colour => "A solid colour, a transparent (empty) input or colour bars.",
-            AddKind::Title => "Open a .gtzip template created in GT Designer. Edit its text in Input Settings.",
+            AddKind::Title => "Open a built-in or custom .json / .gtzip title template. Edit its text in Input Settings.",
             AddKind::Clock => "A clock counting up from when the show started.",
             AddKind::Teleprompter => "A script that scrolls at the reading speed. Show it to the presenter by sending the input to an external output window, mirrored if the display sits under a glass.",
             AddKind::TestCamera => "A drawn stand-in camera picture (for practice without hardware).",
@@ -3511,6 +3511,54 @@ impl Switcher {
         s.overlays[0].on = true;
         s.overlays[0].level = FULL;
         s
+    }
+
+    /// Duplicate an input with its full visual, position, layer, and audio settings.
+    /// Physical camera capture devices cannot be opened twice simultaneously.
+    pub fn duplicate_input(&mut self, id: u32) -> Result<u32, &'static str> {
+        let Some(pos) = self.inputs.iter().position(|i| i.id == id) else {
+            return Err("Input not found.");
+        };
+        let is_physical_cam = matches!(
+            &self.inputs[pos].kind,
+            Kind::Device { link, .. }
+                if !link.starts_with("ndi:")
+                    && !link.starts_with("omt:")
+                    && !link.starts_with("srt:")
+                    && !link.starts_with("audio:")
+        );
+        if is_physical_cam {
+            return Err(
+                "Physical cameras cannot be duplicated; use Layers or a Mix input instead.",
+            );
+        }
+        let mut dup = self.inputs[pos].clone();
+        dup.id = self.next_id;
+        self.next_id += 1;
+        dup.title = format!("{} (Copy)", dup.title);
+        dup.playing = false;
+        dup.pos = 0.0;
+        dup.level = [0.0; 2];
+        dup.pre_fader_level = [0.0; 2];
+        dup.duck_gain = 1.0;
+        dup.picture_seq = 0;
+        dup.picture_at = None;
+        dup.stale_secs = 0.0;
+        dup.slide_folder = None;
+        dup.tex = None;
+        dup.prev_tex = None;
+        dup.status.clear();
+        dup.restart_req = true;
+        dup.seek_ms = None;
+        dup.tally_number = 0;
+        dup.mix_preview = None;
+        dup.mix_fade = None;
+        dup.gt_changes.clear();
+        dup.countdowns.clear();
+        dup.gt_page = None;
+        let new_id = dup.id;
+        self.inputs.insert(pos + 1, dup);
+        Ok(new_id)
     }
 
     pub fn add(&mut self, mut i: Input) -> u32 {

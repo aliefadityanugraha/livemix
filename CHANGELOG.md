@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- Added **macOS Apple Silicon (`arm64`) packaging** (`scripts/package-macos.sh`, `.github/workflows/release.yml`, `docs/SETUP.md`): builds `LiveMix.app` with `Info.plist` TCC permissions (Camera, Microphone, Screen Recording, Local Network), bundles `livemix.icns`, licenses, optional FFmpeg/FFprobe (`LIVEMIX_FFMPEG_DIR`), optional `libndi.dylib` (`NDI_MACOS_DYLIB_URL`), and Title templates (`TITLES_BUNDLE_URL`), ad-hoc signs the bundle, and publishes `LiveMix-macOS-arm64-<version>.dmg` and `LiveMix-macOS-arm64.zip` alongside Windows releases.
+
+- Added **live thumbnail preview gallery** for **Add Input → NDI / Desktop Capture** (`app/src/ui.rs`, `app/src/media.rs`, `app/src/media_macos.rs`): switched from a plain dropdown to tabbed **Network** (NDI / OMT) and **Local Desktop Capture** (Displays & Windows) views with **Grid / List** toggles, `DISPLAY` / `WINDOW` / `NDI` / `OMT` badges, selection highlight, and lazy off-thread snapshot capture (`desktop_target_thumbnail`, with one-shot attempt tracking to prevent respawn loops and a 4096×4096 bitmap guard).
+
+- Added **Missing File Relink** and combined **A/V Sync** controls in **Input Settings → General** (`app/src/sources.rs`): file-backed inputs (**Video**, **Audio**, **Image**, **Presentation**, and custom **Title**) now detect missing files with an amber warning and let operators relink to a new valid path in place; a unified **A/V Sync** row exposes both `Video` delay (`frames`) and `Audio` delay (`ms`) with one-click **Reset**.
+
+- Added **Search** filtering in **Add Input** (`app/src/ui.rs`) to filter all input types by label or description, updated the **Title** help text (`app/src/model.rs`) to cover both `.json` and `.gtzip` templates, and added **Duplicate** (`Switcher::duplicate_input`) to the input tile right-click menu (`app/src/sources.rs`, `app/src/model.rs`) to copy visual, position, layer, and audio settings (rejecting duplicate physical camera capture devices).
+
+- Removed the redundant `⚙` gear button beside **Quality** in **Streaming Settings** (`app/src/ui/setup.rs`) so only the single **Advanced** toggle opens extra stream options and the **Quality** dropdown aligns flush with the other fields.
+
+- Redesigned **Vertical Layout Editor (9:16)** (`app/src/ui/vertical_editor.rs`) into a clean, flat 3-pane studio layout with unified `ui_kit` styling: streamlined top toolbar (**Canvas / Preset / Safe Zones / Grid / Snap**), flat dark **LAYERS** sidebar with blue active highlight and compact visibility pills, pure dark studio stage backdrop for the interactive 9:16 preview, crisp **Properties Inspector**, and a full-width footer bar (**Reset** | **Apply & Save / Cancel**).
+
+- Simplified **Input Tile controls** (`app/src/sources.rs`) into a compact **2-row** aligned grid (**Row 1**: `1–4 | GO | Cut | Play/Pause | Loop`; **Row 2**: `5–8 | Audio (or < / > for presentations) | Preview monitor icon | Settings gear`), reducing `tile_size` height by one row (`TILE_ROW * 2.0`).
+
 ## v0.0.1-alpha.8 — 2026-12-25
 
 ### Web Controller, Tally & Remote API

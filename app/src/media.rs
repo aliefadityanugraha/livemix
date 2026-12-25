@@ -2913,6 +2913,134 @@ pub fn monitors() -> Vec<[i32; 4]> {
     list.into_iter().map(|(r, _)| r).collect()
 }
 
+/// One-shot low-resolution RGBA thumbnail (max 192×108) for a monitor or window target.
+pub fn desktop_target_thumbnail(target: &str) -> Option<(usize, usize, Vec<u8>)> {
+    use windows::Win32::Foundation::{BOOL, HWND, RECT};
+    use windows::Win32::Graphics::Gdi::*;
+    use windows::Win32::UI::WindowsAndMessaging::{GetWindowRect, IsIconic, IsWindow};
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn PrintWindow(hwnd: HWND, hdc_blt: HDC, n_flags: u32) -> BOOL;
+    }
+    const PW_RENDERFULLCONTENT: u32 = 2;
+
+    let (src_w, src_h, rgba_full) = if target.starts_with(DESKTOP_WINDOW_PREFIX) {
+        let (saved_hwnd, saved_class, saved_title) = parse_desktop_window(target)?;
+        let hwnd = resolve_window(saved_hwnd, saved_class, saved_title)?;
+        unsafe {
+            if !IsWindow(hwnd).as_bool() || IsIconic(hwnd).as_bool() {
+                return None;
+            }
+            let mut rect = RECT::default();
+            if GetWindowRect(hwnd, &mut rect).is_err()
+                || rect.right <= rect.left
+                || rect.bottom <= rect.top
+            {
+                return None;
+            }
+            let w = (rect.right - rect.left).max(1);
+            let h = (rect.bottom - rect.top).max(1);
+            if w > 4096 || h > 4096 {
+                return None;
+            }
+            let screen = GetDC(HWND::default());
+            let mem = CreateCompatibleDC(screen);
+            let bmp = CreateCompatibleBitmap(screen, w, h);
+            let old = SelectObject(mem, bmp);
+            let mut bi = BITMAPINFO::default();
+            bi.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
+            bi.bmiHeader.biWidth = w;
+            bi.bmiHeader.biHeight = -h;
+            bi.bmiHeader.biPlanes = 1;
+            bi.bmiHeader.biBitCount = 32;
+            bi.bmiHeader.biCompression = BI_RGB.0;
+            let mut buf = vec![0u8; (w * h * 4) as usize];
+            let ok = (PrintWindow(hwnd, mem, PW_RENDERFULLCONTENT).as_bool()
+                || PrintWindow(hwnd, mem, 0).as_bool())
+                && GetDIBits(
+                    mem,
+                    bmp,
+                    0,
+                    h as u32,
+                    Some(buf.as_mut_ptr() as *mut _),
+                    &mut bi,
+                    DIB_RGB_COLORS,
+                ) > 0;
+            SelectObject(mem, old);
+            let _ = DeleteObject(bmp);
+            let _ = DeleteDC(mem);
+            ReleaseDC(HWND::default(), screen);
+            if !ok {
+                return None;
+            }
+            (w as usize, h as usize, buf)
+        }
+    } else {
+        let idx = parse_desktop_monitor(target).unwrap_or(0);
+        let &[left, top, raw_w, raw_h] = monitors().get(idx)?;
+        let w = raw_w.max(1);
+        let h = raw_h.max(1);
+        unsafe {
+            let screen = GetDC(HWND::default());
+            let mem = CreateCompatibleDC(screen);
+            let bmp = CreateCompatibleBitmap(screen, w, h);
+            let old = SelectObject(mem, bmp);
+            let mut bi = BITMAPINFO::default();
+            bi.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
+            bi.bmiHeader.biWidth = w;
+            bi.bmiHeader.biHeight = -h;
+            bi.bmiHeader.biPlanes = 1;
+            bi.bmiHeader.biBitCount = 32;
+            bi.bmiHeader.biCompression = BI_RGB.0;
+            let mut buf = vec![0u8; (w * h * 4) as usize];
+            let ok = BitBlt(mem, 0, 0, w, h, screen, left, top, SRCCOPY | CAPTUREBLT).is_ok()
+                && GetDIBits(
+                    mem,
+                    bmp,
+                    0,
+                    h as u32,
+                    Some(buf.as_mut_ptr() as *mut _),
+                    &mut bi,
+                    DIB_RGB_COLORS,
+                ) > 0;
+            SelectObject(mem, old);
+            let _ = DeleteObject(bmp);
+            let _ = DeleteDC(mem);
+            ReleaseDC(HWND::default(), screen);
+            if !ok {
+                return None;
+            }
+            (w as usize, h as usize, buf)
+        }
+    };
+
+    // Fast downsample to max 192×108 (BGRA → RGBA).
+    let (tw, th) = if src_w * 9 >= src_h * 16 {
+        let tw = src_w.min(192).max(1);
+        let th = ((src_h as f32 * tw as f32) / src_w as f32).round().max(1.0) as usize;
+        (tw, th)
+    } else {
+        let th = src_h.min(108).max(1);
+        let tw = ((src_w as f32 * th as f32) / src_h as f32).round().max(1.0) as usize;
+        (tw, th)
+    };
+    let mut out = vec![0u8; tw * th * 4];
+    for y in 0..th {
+        let sy = (y * src_h) / th;
+        for x in 0..tw {
+            let sx = (x * src_w) / tw;
+            let si = (sy * src_w + sx) * 4;
+            let di = (y * tw + x) * 4;
+            out[di] = rgba_full[si + 2];
+            out[di + 1] = rgba_full[si + 1];
+            out[di + 2] = rgba_full[si];
+            out[di + 3] = 255;
+        }
+    }
+    Some((tw, th, out))
+}
+
 pub fn storage_folder() -> std::path::PathBuf {
     let docs = unsafe {
         windows::Win32::UI::Shell::SHGetKnownFolderPath(

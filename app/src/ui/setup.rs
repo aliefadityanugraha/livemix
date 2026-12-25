@@ -917,7 +917,7 @@ pub(crate) fn setup_windows(ctx: &egui::Context, s: &mut Switcher) {
                     s.vertical_editor_open = true;
                 }
 
-                // Quality row + gear shortcut to toggle Advanced
+                // Quality row (uses full field width; Advanced toggle above handles extra options)
                 ui.add_space(4.0);
                 ui.add_enabled_ui(!*active, |ui| {
                     ui.horizontal(|ui| {
@@ -928,7 +928,7 @@ pub(crate) fn setup_windows(ctx: &egui::Context, s: &mut Switcher) {
                         let codec_lbl = if destination.hevc { "H.265" } else { "H.264" };
                         let br = destination.bitrate.unwrap_or(stream::QUALITIES[q].2);
                         egui::ComboBox::from_id_salt("stream-q")
-                            .width((field_w - 40.0).max(200.0))
+                            .width(field_w.max(200.0))
                             .selected_text(format!(
                                 "{codec_lbl} {} ({rw}×{rh}) · {br} Mbps · AAC 128 kbps",
                                 stream::QUALITIES[q].0
@@ -946,18 +946,6 @@ pub(crate) fn setup_windows(ctx: &egui::Context, s: &mut Switcher) {
                                     );
                                 }
                             });
-                        if ui
-                            .add(
-                                egui::Button::new("⚙")
-                                    .min_size(Vec2::new(30.0, 24.0))
-                                    .corner_radius(3.0),
-                            )
-                            .on_hover_text(tr(ui, "Advanced stream settings"))
-                            .on_hover_cursor(egui::CursorIcon::PointingHand)
-                            .clicked()
-                        {
-                            adv_open = !adv_open;
-                        }
                     });
                 });
 

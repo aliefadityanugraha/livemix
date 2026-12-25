@@ -242,16 +242,56 @@ pub(crate) fn dialogs(
             ui.set_max_width(add_w);
             ui.spacing_mut().item_spacing = Vec2::ZERO;
             ui.horizontal_top(|ui| {
-                // Left dark sidebar with flat full-width rows matching Settings & screenshot
+                // Left dark sidebar with Search box + flat full-width rows
                 crate::ui_kit::sidebar_pane(ui, nav_w, body_height, |ui, nav_h| {
+                    let search_id = egui::Id::new("add-input-search");
+                    let mut query = ui
+                        .ctx()
+                        .data(|d| d.get_temp::<String>(search_id))
+                        .unwrap_or_default();
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        ui.add_space(8.0);
+                        let box_w = if query.is_empty() {
+                            nav_w - 16.0
+                        } else {
+                            nav_w - 38.0
+                        };
+                        ui.add_sized(
+                            [box_w, 22.0],
+                            egui::TextEdit::singleline(&mut query)
+                                .hint_text(tr(ui, "Search inputs...")),
+                        );
+                        if !query.is_empty()
+                            && ui
+                                .add_sized([18.0, 22.0], egui::Button::new("x"))
+                                .on_hover_text(tr(ui, "Clear search"))
+                                .clicked()
+                        {
+                            query.clear();
+                        }
+                    });
+                    ui.add_space(4.0);
+                    crate::ui_kit::divider(ui);
+                    let q_lower = query.trim().to_ascii_lowercase();
+                    ui.ctx().data_mut(|d| d.insert_temp(search_id, query));
+
                     egui::ScrollArea::vertical()
                         .id_salt("input-select-types")
                         .auto_shrink([false, false])
-                        .max_height(nav_h)
+                        .max_height((nav_h - 38.0).max(120.0))
                         .show(ui, |ui| {
                             ui.spacing_mut().item_spacing = Vec2::new(0.0, 1.0);
+                            let mut shown = 0usize;
                             for (n, k) in ADD_KINDS.into_iter().enumerate() {
-                                if n == ORIGINAL_ADD_KINDS {
+                                if !q_lower.is_empty() {
+                                    let hay_label = k.label().to_ascii_lowercase();
+                                    let hay_help = k.help().to_ascii_lowercase();
+                                    if !hay_label.contains(&q_lower) && !hay_help.contains(&q_lower)
+                                    {
+                                        continue;
+                                    }
+                                } else if n == ORIGINAL_ADD_KINDS {
                                     ui.add_space(6.0);
                                     crate::ui_kit::divider(ui);
                                     ui.horizontal(|ui| {
@@ -264,6 +304,7 @@ pub(crate) fn dialogs(
                                     });
                                     ui.add_space(2.0);
                                 }
+                                shown += 1;
                                 let active = s.add_dialog.kind == k;
                                 let (rect, resp) = ui.allocate_exact_size(
                                     Vec2::new(nav_w, 28.0),
@@ -315,6 +356,17 @@ pub(crate) fn dialogs(
                                     }
                                     s.dialog_error.clear();
                                 }
+                            }
+                            if shown == 0 {
+                                ui.add_space(12.0);
+                                ui.horizontal(|ui| {
+                                    ui.add_space(14.0);
+                                    ui.label(
+                                        RichText::new(tr(ui, "No matching input"))
+                                            .size(11.5)
+                                            .color(TEXT_DIM),
+                                    );
+                                });
                             }
                         });
                 });
@@ -772,85 +824,349 @@ pub(crate) fn dialogs(
                         }
                         AddKind::Desktop => {
                             let d = &mut s.add_dialog;
-                            let selected_label = match d.ndi_source.as_deref() {
-                                None => {
-                                    if let Some(&[_, _, w, h]) = d.desktop_monitors.first() {
-                                        format!("Monitor 1 ({w}×{h}, Primary)")
-                                    } else {
-                                        "Monitor 1 (Primary)".into()
+                            let tab_id = egui::Id::new("desktop-capture-tab");
+                            let grid_id = egui::Id::new("desktop-capture-grid");
+                            let thumbs_id = egui::Id::new("desktop-capture-thumbs");
+                            let attempted_id = egui::Id::new("desktop-capture-attempted");
+                            let rx_id = egui::Id::new("desktop-capture-thumb-rx");
+
+                            let mut tab: u8 = ui.ctx().data(|data| data.get_temp(tab_id)).unwrap_or(1);
+                            let mut grid_mode: bool = ui.ctx().data(|data| data.get_temp(grid_id)).unwrap_or(true);
+                            let mut thumbs: std::collections::HashMap<String, egui::TextureHandle> =
+                                ui.ctx().data(|data| data.get_temp(thumbs_id)).unwrap_or_default();
+                            let mut attempted: std::collections::HashSet<String> =
+                                ui.ctx().data(|data| data.get_temp(attempted_id)).unwrap_or_default();
+
+                            // Poll background thumbnail worker without blocking the UI thread.
+                            type ThumbMsg = (String, Option<(usize, usize, Vec<u8>)>);
+                            type ThumbRx = std::sync::Arc<std::sync::Mutex<std::sync::mpsc::Receiver<ThumbMsg>>>;
+                            let existing_rx: Option<ThumbRx> = ui.ctx().data(|data| data.get_temp(rx_id));
+                            let mut rx_done = false;
+                            if let Some(rx) = &existing_rx {
+                                if let Ok(guard) = rx.lock() {
+                                    loop {
+                                        match guard.try_recv() {
+                                            Ok((key, Some((w, h, rgba)))) => {
+                                                let img = egui::ColorImage::from_rgba_unmultiplied([w, h], &rgba);
+                                                let tex = ui.ctx().load_texture(
+                                                    format!("desk-thumb-{key}"),
+                                                    img,
+                                                    egui::TextureOptions::LINEAR,
+                                                );
+                                                thumbs.insert(key, tex);
+                                                ui.ctx().request_repaint();
+                                            }
+                                            Ok((key, None)) => {
+                                                attempted.insert(key);
+                                            }
+                                            Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                                            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                                                rx_done = true;
+                                                break;
+                                            }
+                                        }
                                     }
                                 }
-                                Some(link) if link.starts_with(crate::media_common::DESKTOP_MONITOR_PREFIX) => {
-                                    let idx = crate::media_common::parse_desktop_monitor(link).unwrap_or(0);
-                                    if let Some(&[_, _, w, h]) = d.desktop_monitors.get(idx) {
-                                        if idx == 0 {
-                                            format!("Monitor 1 ({w}×{h}, Primary)")
-                                        } else {
-                                            format!("Monitor {} ({w}×{h})", idx + 1)
-                                        }
+                            }
+                            if rx_done {
+                                ui.ctx().data_mut(|data| data.remove::<ThumbRx>(rx_id));
+                            }
+
+                            // Collect local monitor & window entries
+                            let mut local_entries: Vec<(Option<String>, String, String, String)> = Vec::new();
+                            if d.desktop_monitors.is_empty() {
+                                local_entries.push((
+                                    None,
+                                    crate::media_common::desktop_monitor_target(0),
+                                    "Monitor 1 (Primary)".into(),
+                                    "DISPLAY".into(),
+                                ));
+                            } else {
+                                for (idx, &[_, _, w, h]) in d.desktop_monitors.iter().enumerate() {
+                                    let target = crate::media_common::desktop_monitor_target(idx);
+                                    let label = if idx == 0 {
+                                        format!("Display 1 ({w}×{h})")
                                     } else {
-                                        crate::media_common::desktop_target_label(link)
+                                        format!("Display {} ({w}×{h})", idx + 1)
+                                    };
+                                    local_entries.push((
+                                        if idx == 0 { None } else { Some(target.clone()) },
+                                        target,
+                                        label,
+                                        "DISPLAY".into(),
+                                    ));
+                                }
+                            }
+                            for win in &d.desktop_windows {
+                                let target = crate::media_common::desktop_window_target(win);
+                                local_entries.push((
+                                    Some(target.clone()),
+                                    target,
+                                    win.title.clone(),
+                                    "WINDOW".into(),
+                                ));
+                            }
+
+                            // Capture each local thumbnail at most once per open/Refresh (prevents 60 fps spawn loop).
+                            if tab == 1 && (existing_rx.is_none() || rx_done) {
+                                let missing: Vec<String> = local_entries
+                                    .iter()
+                                    .map(|(_, key, _, _)| key.clone())
+                                    .filter(|key| !thumbs.contains_key(key) && !attempted.contains(key))
+                                    .collect();
+                                if !missing.is_empty() {
+                                    for key in &missing {
+                                        attempted.insert(key.clone());
                                     }
-                                }
-                                Some(link) if link.starts_with(crate::media_common::DESKTOP_WINDOW_PREFIX) => {
-                                    format!("Window · {}", crate::media_common::desktop_target_label(link))
-                                }
-                                Some(link) if link.len() > 4 => link[4..].to_owned(),
-                                Some(link) => link.to_owned(),
-                            };
-                            ui.horizontal(|ui| {
-                                egui::ComboBox::from_id_salt("ndi-source").width(300.0)
-                                    .selected_text(selected_label)
-                                    .show_ui(ui, |ui| {
-                                        ui.label(RichText::new(tr(ui, "Screens")).strong().size(11.0).color(TEXT_DIM));
-                                        if d.desktop_monitors.is_empty() {
-                                            ui.selectable_value(&mut d.ndi_source, None, "Monitor 1 (Primary)");
-                                        } else {
-                                            for (idx, &[_, _, w, h]) in d.desktop_monitors.iter().enumerate() {
-                                                let target = crate::media_common::desktop_monitor_target(idx);
-                                                let label = if idx == 0 {
-                                                    format!("Monitor 1 ({w}×{h}, Primary)")
-                                                } else {
-                                                    format!("Monitor {} ({w}×{h})", idx + 1)
-                                                };
-                                                let val = if idx == 0 { None } else { Some(target) };
-                                                ui.selectable_value(&mut d.ndi_source, val, label);
+                                    let (tx, rx) = std::sync::mpsc::channel::<ThumbMsg>();
+                                    let ctx_clone = ui.ctx().clone();
+                                    std::thread::spawn(move || {
+                                        for key in missing {
+                                            let res = media::desktop_target_thumbnail(&key);
+                                            if tx.send((key, res)).is_err() {
+                                                break;
                                             }
-                                        }
-                                        if !d.desktop_windows.is_empty() {
-                                            ui.separator();
-                                            ui.label(RichText::new(tr(ui, "Windows")).strong().size(11.0).color(TEXT_DIM));
-                                            for win in &d.desktop_windows {
-                                                let target = crate::media_common::desktop_window_target(win);
-                                                let label = if win.title.chars().count() > 56 {
-                                                    format!("{}…", win.title.chars().take(55).collect::<String>())
-                                                } else {
-                                                    win.title.clone()
-                                                };
-                                                ui.selectable_value(&mut d.ndi_source, Some(target), label);
-                                            }
-                                        }
-                                        if !d.ndi_sources.is_empty() || !d.omt_sources.is_empty() {
-                                            ui.separator();
-                                            ui.label(RichText::new("NDI / OMT").strong().size(11.0).color(TEXT_DIM));
-                                            for source in &d.ndi_sources {
-                                                ui.selectable_value(&mut d.ndi_source, Some(format!("ndi:{source}")), format!("NDI · {source}"));
-                                            }
-                                            for source in &d.omt_sources {
-                                                ui.selectable_value(&mut d.ndi_source, Some(format!("omt:{source}")), format!("OMT · {source}"));
-                                            }
+                                            ctx_clone.request_repaint();
                                         }
                                     });
-                                if ui.button(tr(ui, "Refresh")).clicked() { d.ndi_scan = true; }
-                            });
-                            let mon_count = d.desktop_monitors.len();
-                            let win_count = d.desktop_windows.len();
-                            ui.label(RichText::new(format!("{mon_count} screen(s) · {win_count} window(s)")).size(11.0).color(TEXT_DIM));
-                            ui.label(RichText::new(&d.ndi_status).size(11.0).color(TEXT_DIM));
-                            ui.label(RichText::new(&d.omt_status).size(11.0).color(TEXT_DIM));
-                            if s.cfg.network_thumbnails {
-                                network_thumbnail_grid(ui, d);
+                                    ui.ctx().data_mut(|data| {
+                                        data.insert_temp(rx_id, std::sync::Arc::new(std::sync::Mutex::new(rx)));
+                                    });
+                                }
                             }
+
+                            // Top bar: Network | Local Desktop Capture + Grid/List toggles
+                            let active_green = Color32::from_rgb(0x1b, 0x7f, 0x4b);
+                            let inactive_tab = Color32::from_rgb(0x23, 0x28, 0x31);
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 6.0;
+                                for (idx, label, min_w) in [
+                                    (0u8, "Network", 120.0),
+                                    (1u8, "Local Desktop Capture", 168.0),
+                                ] {
+                                    let sel = tab == idx;
+                                    if ui
+                                        .add(
+                                            egui::Button::new(
+                                                RichText::new(tr(ui, label))
+                                                    .strong()
+                                                    .size(12.0)
+                                                    .color(Color32::WHITE),
+                                            )
+                                            .fill(if sel { active_green } else { inactive_tab })
+                                            .min_size(Vec2::new(min_w, 30.0))
+                                            .corner_radius(2.0),
+                                        )
+                                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                        .clicked()
+                                    {
+                                        tab = idx;
+                                    }
+                                }
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    ui.spacing_mut().item_spacing.x = 4.0;
+                                    for (is_grid, tip) in [(false, "List view"), (true, "Grid view")] {
+                                        let sel = grid_mode == is_grid;
+                                        let (r, resp) = ui.allocate_exact_size(Vec2::new(30.0, 28.0), Sense::click());
+                                        let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tr(ui, tip));
+                                        ui.painter().rect_filled(r, 2.0, if sel { active_green } else { inactive_tab });
+                                        let st = Stroke::new(1.2_f32, Color32::WHITE);
+                                        if is_grid {
+                                            for c in 0..3 {
+                                                let sq = egui::Rect::from_min_size(
+                                                    egui::pos2(r.left() + 6.0 + c as f32 * 6.5, r.center().y - 3.5),
+                                                    Vec2::new(5.0, 7.0),
+                                                );
+                                                ui.painter().rect_stroke(sq, 0.5, st, egui::StrokeKind::Inside);
+                                            }
+                                        } else {
+                                            for row in 0..3 {
+                                                let y = r.top() + 8.0 + row as f32 * 6.0;
+                                                ui.painter().line_segment([egui::pos2(r.left() + 7.0, y), egui::pos2(r.right() - 7.0, y)], st);
+                                            }
+                                        }
+                                        if resp.clicked() {
+                                            grid_mode = is_grid;
+                                        }
+                                    }
+                                });
+                            });
+
+                            // Bordered scrollable preview gallery
+                            let gallery_h = (ui.available_height() - 36.0).max(180.0);
+                            egui::Frame::new()
+                                .fill(Color32::from_rgb(0x10, 0x13, 0x18))
+                                .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
+                                .corner_radius(2.0)
+                                .inner_margin(egui::Margin::same(10))
+                                .show(ui, |ui| {
+                                    ui.set_min_width(ui.available_width());
+                                    ui.set_min_height(gallery_h - 20.0);
+                                    egui::ScrollArea::vertical()
+                                        .id_salt(("desktop-gallery-scroll", tab, grid_mode))
+                                        .auto_shrink([false, false])
+                                        .max_height((gallery_h - 20.0).max(140.0))
+                                        .show(ui, |ui| {
+                                            if tab == 1 {
+                                                // Local Desktop Capture: Displays & Windows with live snapshots
+                                                if grid_mode {
+                                                    let avail_w = ui.available_width();
+                                                    let cols = ((avail_w / 146.0).floor() as usize).clamp(2, 5);
+                                                    let gap = 8.0;
+                                                    let card_w = ((avail_w - gap * (cols - 1) as f32) / cols as f32).max(108.0);
+                                                    let img_h = (card_w * 9.0 / 16.0).round();
+                                                    for chunk in local_entries.chunks(cols) {
+                                                        ui.horizontal(|ui| {
+                                                            ui.spacing_mut().item_spacing.x = gap;
+                                                            for (val, key, label, badge) in chunk {
+                                                                let selected = d.ndi_source == *val;
+                                                                let card_h = img_h + 26.0;
+                                                                let (rect, resp) = ui.allocate_exact_size(Vec2::new(card_w, card_h), Sense::click());
+                                                                let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(label);
+                                                                let p = ui.painter();
+                                                                if selected {
+                                                                    p.rect_filled(rect, 3.0, Color32::from_rgba_unmultiplied(0x25, 0x63, 0xeb, 60));
+                                                                    p.rect_stroke(rect, 3.0, Stroke::new(1.5_f32, Color32::from_rgb(0x60, 0xa5, 0xfa)), egui::StrokeKind::Inside);
+                                                                } else if resp.hovered() {
+                                                                    p.rect_filled(rect, 3.0, Color32::from_white_alpha(14));
+                                                                }
+                                                                let img_r = egui::Rect::from_min_size(rect.min + Vec2::new(4.0, 4.0), Vec2::new(card_w - 8.0, img_h - 4.0));
+                                                                p.rect_filled(img_r, 1.0, Color32::BLACK);
+                                                                if let Some(tex) = thumbs.get(key) {
+                                                                    p.image(tex.id(), img_r, egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)), Color32::WHITE);
+                                                                }
+                                                                // Bottom-left badge
+                                                                let badge_r = egui::Rect::from_min_size(egui::pos2(img_r.left() + 3.0, img_r.bottom() - 15.0), Vec2::new(48.0, 13.0));
+                                                                p.rect_filled(badge_r, 1.0, Color32::from_black_alpha(200));
+                                                                p.text(badge_r.center(), egui::Align2::CENTER_CENTER, badge, egui::FontId::proportional(8.5), Color32::WHITE);
+                                                                // Caption
+                                                                let caption = if label.chars().count() > 22 {
+                                                                    format!("{}…", label.chars().take(21).collect::<String>())
+                                                                } else {
+                                                                    label.clone()
+                                                                };
+                                                                p.text(egui::pos2(rect.center().x, rect.bottom() - 11.0), egui::Align2::CENTER_CENTER, caption, egui::FontId::proportional(10.5), Color32::WHITE);
+                                                                if resp.clicked() {
+                                                                    d.ndi_source = val.clone();
+                                                                }
+                                                            }
+                                                        });
+                                                        ui.add_space(8.0);
+                                                    }
+                                                } else {
+                                                    for (val, key, label, badge) in &local_entries {
+                                                        let selected = d.ndi_source == *val;
+                                                        ui.horizontal(|ui| {
+                                                            let row_resp = ui.allocate_exact_size(Vec2::new(96.0, 54.0), Sense::click()).1;
+                                                            let img_r = row_resp.rect;
+                                                            ui.painter().rect_filled(img_r, 1.0, Color32::BLACK);
+                                                            if let Some(tex) = thumbs.get(key) {
+                                                                ui.painter().image(tex.id(), img_r, egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)), Color32::WHITE);
+                                                            }
+                                                            if row_resp.clicked() || ui.selectable_label(selected, format!("[{badge}] {label}")).clicked() {
+                                                                d.ndi_source = val.clone();
+                                                            }
+                                                        });
+                                                        ui.add_space(4.0);
+                                                    }
+                                                }
+                                            } else {
+                                                // Network tab: NDI & OMT sources with thumbnails
+                                                let net_rows: Vec<(&str, &String)> = d
+                                                    .ndi_sources
+                                                    .iter()
+                                                    .map(|n| ("NDI", n))
+                                                    .chain(d.omt_sources.iter().map(|n| ("OMT", n)))
+                                                    .collect();
+                                                if net_rows.is_empty() {
+                                                    ui.add_space(20.0);
+                                                    ui.vertical_centered(|ui| {
+                                                        ui.label(RichText::new(tr(ui, "No NDI or OMT sources found yet.")).size(12.5).color(TEXT_DIM));
+                                                        if !d.ndi_status.is_empty() {
+                                                            ui.label(RichText::new(&d.ndi_status).size(11.0).color(TEXT_DIM));
+                                                        }
+                                                        if !d.omt_status.is_empty() {
+                                                            ui.label(RichText::new(&d.omt_status).size(11.0).color(TEXT_DIM));
+                                                        }
+                                                    });
+                                                } else if grid_mode {
+                                                    let avail_w = ui.available_width();
+                                                    let cols = ((avail_w / 146.0).floor() as usize).clamp(2, 5);
+                                                    let gap = 8.0;
+                                                    let card_w = ((avail_w - gap * (cols - 1) as f32) / cols as f32).max(108.0);
+                                                    let img_h = (card_w * 9.0 / 16.0).round();
+                                                    for chunk in net_rows.chunks(cols) {
+                                                        ui.horizontal(|ui| {
+                                                            ui.spacing_mut().item_spacing.x = gap;
+                                                            for (proto, name) in chunk {
+                                                                let key = format!("{}:{}", proto.to_ascii_lowercase(), name);
+                                                                let selected = d.ndi_source.as_ref() == Some(&key);
+                                                                let (rect, resp) = ui.allocate_exact_size(Vec2::new(card_w, img_h + 26.0), Sense::click());
+                                                                let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(*name);
+                                                                let p = ui.painter();
+                                                                if selected {
+                                                                    p.rect_filled(rect, 3.0, Color32::from_rgba_unmultiplied(0x25, 0x63, 0xeb, 60));
+                                                                    p.rect_stroke(rect, 3.0, Stroke::new(1.5_f32, Color32::from_rgb(0x60, 0xa5, 0xfa)), egui::StrokeKind::Inside);
+                                                                } else if resp.hovered() {
+                                                                    p.rect_filled(rect, 3.0, Color32::from_white_alpha(14));
+                                                                }
+                                                                let img_r = egui::Rect::from_min_size(rect.min + Vec2::new(4.0, 4.0), Vec2::new(card_w - 8.0, img_h - 4.0));
+                                                                p.rect_filled(img_r, 1.0, Color32::BLACK);
+                                                                if let Some(tex) = d.thumbnails.get(&key) {
+                                                                    p.image(tex.id(), img_r, egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)), Color32::WHITE);
+                                                                }
+                                                                let badge_r = egui::Rect::from_min_size(egui::pos2(img_r.left() + 3.0, img_r.bottom() - 15.0), Vec2::new(36.0, 13.0));
+                                                                p.rect_filled(badge_r, 1.0, Color32::from_black_alpha(200));
+                                                                p.text(badge_r.center(), egui::Align2::CENTER_CENTER, *proto, egui::FontId::proportional(8.5), Color32::WHITE);
+                                                                let caption = if name.chars().count() > 22 {
+                                                                    format!("{}…", name.chars().take(21).collect::<String>())
+                                                                } else {
+                                                                    (*name).clone()
+                                                                };
+                                                                p.text(egui::pos2(rect.center().x, rect.bottom() - 11.0), egui::Align2::CENTER_CENTER, caption, egui::FontId::proportional(10.5), Color32::WHITE);
+                                                                if resp.clicked() {
+                                                                    d.ndi_source = Some(key);
+                                                                }
+                                                            }
+                                                        });
+                                                        ui.add_space(8.0);
+                                                    }
+                                                } else {
+                                                    network_thumbnail_grid(ui, d);
+                                                }
+                                            }
+                                        });
+                                });
+
+                            // Bottom bar: source counts | Refresh
+                            ui.add_space(2.0);
+                            ui.horizontal(|ui| {
+                                let info = if tab == 1 {
+                                    format!("{} screen(s) · {} window(s)", d.desktop_monitors.len(), d.desktop_windows.len())
+                                } else {
+                                    format!("{} NDI · {} OMT source(s)", d.ndi_sources.len(), d.omt_sources.len())
+                                };
+                                ui.label(RichText::new(info).size(11.0).color(TEXT_DIM));
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    if ui
+                                        .add(egui::Button::new(tr(ui, "Refresh")).min_size(Vec2::new(82.0, 24.0)))
+                                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                        .clicked()
+                                    {
+                                        d.ndi_scan = true;
+                                        thumbs.clear();
+                                        attempted.clear();
+                                        ui.ctx().data_mut(|data| data.remove::<ThumbRx>(rx_id));
+                                    }
+                                });
+                            });
+
+                            ui.ctx().data_mut(|data| {
+                                data.insert_temp(tab_id, tab);
+                                data.insert_temp(grid_id, grid_mode);
+                                data.insert_temp(thumbs_id, thumbs);
+                                data.insert_temp(attempted_id, attempted);
+                            });
                         }
                         AddKind::SonySrt => {
                             ui.label("Set the camera to SRT Caller. Enter this computer’s LAN IP as the destination and use the same UDP port.");

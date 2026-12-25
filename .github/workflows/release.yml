@@ -124,8 +124,34 @@ jobs:
             dist/LiveMix-Windows-x64.zip
             dist/LiveMix-Setup-Windows-x64-*.exe
 
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Select Rust toolchain
+        run: |
+          rustup default stable
+          rustup target add aarch64-apple-darwin
+      - name: Build & package macOS app (.dmg and .zip)
+        env:
+          NDI_MACOS_DYLIB_URL: ${{ secrets.NDI_MACOS_DYLIB_URL || vars.NDI_MACOS_DYLIB_URL || '' }}
+          TITLES_BUNDLE_URL: ${{ secrets.TITLES_BUNDLE_URL || vars.TITLES_BUNDLE_URL || 'https://github.com/aliefadityanugraha/livemix-title-template/raw/refs/heads/main/livemix-title-template.zip' }}
+        run: |
+          chmod +x scripts/package-macos.sh
+          VER="${GITHUB_REF_NAME#v}"
+          if [[ "${GITHUB_REF_NAME}" != v* ]]; then
+            VER="$(grep -E '^version\s*=' app/Cargo.toml | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')"
+          fi
+          ./scripts/package-macos.sh --version "${VER}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LiveMix-macOS-arm64
+          path: |
+            dist/LiveMix-macOS-arm64.zip
+            dist/LiveMix-macOS-arm64-*.dmg
+
   release:
-    needs: [windows]
+    needs: [windows, macos]
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     steps:
@@ -134,6 +160,11 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: LiveMix-Windows-x64
+          path: release-assets
+      - name: Download macOS artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: LiveMix-macOS-arm64
           path: release-assets
       - name: Extract release notes from CHANGELOG.md
         run: |
@@ -148,18 +179,21 @@ jobs:
           if not body:
               m2 = re.search(r"^##\s+Unreleased\s*\n(.*?)(?=^##\s+|\Z)", text, re.M | re.S)
               body = m2.group(1).strip() if m2 else f"LiveMix {tag} release."
+          ver = tag.lstrip("v")
           header = f"## LiveMix {tag}\n\n"
           footer = (
               "\n\n---\n### Downloads\n"
-              f"- **`LiveMix-Setup-Windows-x64-{tag.lstrip('v')}.exe`** — Windows x64 installer (recommended; includes Terms Agreement, FFmpeg, optional Virtual Camera registration, and bundled Title templates).\n"
+              f"- **`LiveMix-Setup-Windows-x64-{ver}.exe`** — Windows x64 installer (recommended; includes Terms Agreement, FFmpeg, optional Virtual Camera registration, and bundled Title templates).\n"
               "- **`LiveMix-Windows-x64.zip`** — Portable Windows x64 bundle (extract and run `livemix.exe`).\n"
+              f"- **`LiveMix-macOS-arm64-{ver}.dmg`** — macOS Apple Silicon disk image (drag `LiveMix.app` to Applications; ad-hoc signed, use Right-click → Open on first launch).\n"
+              "- **`LiveMix-macOS-arm64.zip`** — Portable macOS Apple Silicon `LiveMix.app` archive.\n"
               "- **`SHA256SUMS.txt`** — Checksums for all release files.\n"
           )
           open("release-notes.md", "w", encoding="utf-8").write(header + body + footer)
           PY
       - name: Generate SHA-256 checksums
         working-directory: release-assets
-        run: sha256sum LiveMix-Windows-x64.zip LiveMix-Setup-Windows-x64-*.exe > SHA256SUMS.txt
+        run: sha256sum LiveMix-Windows-x64.zip LiveMix-Setup-Windows-x64-*.exe LiveMix-macOS-arm64.zip LiveMix-macOS-arm64-*.dmg > SHA256SUMS.txt
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
@@ -170,4 +204,6 @@ jobs:
           files: |
             release-assets/LiveMix-Windows-x64.zip
             release-assets/LiveMix-Setup-Windows-x64-*.exe
+            release-assets/LiveMix-macOS-arm64.zip
+            release-assets/LiveMix-macOS-arm64-*.dmg
             release-assets/SHA256SUMS.txt

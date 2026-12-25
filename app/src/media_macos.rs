@@ -273,6 +273,10 @@ pub fn list_windows() -> Vec<WindowInfo> {
     Vec::new()
 }
 
+pub fn desktop_target_thumbnail(_target: &str) -> Option<(usize, usize, Vec<u8>)> {
+    None
+}
+
 pub fn monitors() -> Vec<[i32; 4]> {
     #[repr(C)]
     struct Bounds {
