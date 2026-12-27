@@ -17,17 +17,17 @@ permissions:
 
 concurrency:
   group: "pages"
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
 
       - name: Assemble the site
         run: |
@@ -37,7 +37,7 @@ jobs:
           # Salin seluruh isi docs/site ke root _site
           cp -r docs/site/. _site/
 
-          # Salin folder screenshots jika ada (mencegah error jika folder kosong/belum dibuat)
+          # Salin folder screenshots jika ada
           if [ -d "docs/screenshots" ]; then
             cp -r docs/screenshots _site/screenshots
           fi
@@ -50,14 +50,18 @@ jobs:
           # Nonaktifkan pemrosesan Jekyll agar file/folder berawalan underscore tidak diabaikan
           touch _site/.nojekyll
 
-      - name: Setup Pages
-        uses: actions/configure-pages@v5
-
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
           path: _site
 
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
