@@ -466,6 +466,7 @@ fn ffmpeg_path() -> PathBuf {
 }
 
 pub(crate) fn command() -> Command {
+    #[allow(unused_mut)]
     let mut command = Command::new(ffmpeg_path());
     #[cfg(windows)]
     command.creation_flags(0x08000000);

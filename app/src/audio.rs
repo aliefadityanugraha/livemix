@@ -835,6 +835,7 @@ const LOOPBACK_PREFIX: &str = "loopback:";
 pub fn devices() -> Vec<crate::media::DeviceInfo> {
     use cpal::traits::HostTrait;
     let host = cpal::default_host();
+    #[allow(unused_mut)]
     let mut list: Vec<_> = host
         .input_devices()
         .into_iter()

@@ -1,6 +1,5 @@
 //! Linux media backend: V4L2 camera capture via FFmpeg, X11 desktop capture via FFmpeg,
 //! native file dialogs via `zenity`/`kdialog`, and recording via `ffmpeg_media`.
-pub(crate) use crate::ffmpeg_media::publish;
 pub use crate::media_common::*;
 
 use std::path::PathBuf;
@@ -32,9 +31,10 @@ pub fn list_devices() -> Vec<DeviceInfo> {
         }
         let name_path = format!("/sys/class/video4linux/{node}/name");
         let name = std::fs::read_to_string(&name_path)
+            .ok()
             .map(|s| s.trim().to_owned())
             .filter(|s| !s.is_empty())
-            .unwrap_or_else(|_| node.clone());
+            .unwrap_or_else(|| node.clone());
         devices.push(DeviceInfo {
             name,
             link: format!("v4l2:{dev_path}"),
