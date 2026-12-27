@@ -2,6 +2,54 @@
 
 ## Unreleased
 
+- **Live Caption & Subtitles** (`app/src/caption/`, `app/src/ui/caption.rs`, `app/assets/web/caption.html`): non-blocking 16 kHz mono PCM audio tap with bounded ring buffer, direct system microphone/loopback capture (`audio.rs` `Buffer::drain_stereo`) and live Audio Signal VU meter, failover state machine, and `.srt`/`.vtt` export. Supports three engines:
+  1. **Browser Web Speech** (Chrome / Edge) controlled either in the **background headless** directly inside LiveMix or via the standalone `/caption/` studio page (with automatic mic release to prevent Intel SST conflicts and exponential-backoff auto-reconnect).
+  2. **Offline Local Whisper AI** (`whisper-cli` bundled in Windows/Linux releases) with persistent on-disk downloader for 6 GGML models (`tiny`, `base`, `small-q5_1`, `medium-q5_0`, `large-v3-turbo-q5_0`, `large-v3-q5_0`), priority detection, adaptive per-model timeouts, CPU thread capping, and unique per-worker temporary WAV filenames.
+  3. **Deepgram Cloud WebSocket** (`wss://` via `rustls-tls-webpki-roots` on `tungstenite`) with hotwords and custom correction dictionary.
+  Includes dual **16:9 & 9:16** overlay rendering, left-to-right word pagination (`max_words`), per-word animations (`SlideUp`, `PopScale`, `FadeIn`, `Typewriter`) without full-line flicker, a compact **Pratinjau Live** card in `Mesin & Input`, manual Pin text, and Web Controller mirroring (`/api/`).
+
+- **Modular Modern Broadcast Theming** (`app/src/ui/theme.rs`, `app/src/ui/gradients.rs`, `app/src/ui/widgets.rs`, `app/src/settings/display.rs`): added 4 presets (`Midnight Slate`, `Obsidian Cyan`, `Studio Graphite`, `Broadcast Emerald`), `MotionLevel` (`High`, `Subtle`, `Low Power`) with reduced-motion and ambient-glow gating, lightweight `egui::Mesh` backdrop gradients, elevation/tally/meter tokens, `#[serde(default)]` persistence, and a unified **Theme** selector + **Reset to Default** in **Settings → Display**.
+
+- **Vector Icon System & UI/UX Polish** (`app/src/ui/icons.rs`, `app/src/desk.rs`, `app/src/sources.rs`, `app/src/mixer.rs`, `app/src/ui.rs`, `app/src/settings/about.rs`, `app/src/main.rs`): added 23 DPI-independent painted vector icons across the top/bottom bars, **Add Input** 29-item sidebar, **Live Caption**, **Live Data**, and **Settings**; redesigned **Audio Settings — Master** with a vertical left sidebar (**Output**, **Limiter**, **Loudness**); added live previews across **Input Settings** tabs and a **Virtual Set** selector directly in **Add Input**; added **Live Audio Check** with VU meter (`app/src/ui/audio_check.rs`); added **Input Categories** manager (`app/src/ui/categories.rs`); added workspace **Undo/Redo** (`app/src/history.rs`); enriched **Settings → About** with 4 themed cards (version, key features, system/runtime diagnostics, NDI & MIT license viewers); and updated the main window title dynamically to `LiveMix v<version>`.
+
+- **Live Data, Event Timer & Scoreboard** (`app/src/livedata.rs`, `app/src/ui/livedata.rs`): added real-time **Event Timer** (Countdown / Count-up / Clock), 2-team **Scoreboard**, and **JSON/CSV Data Sources** bound to GT Title fields with live field dropdowns, case-insensitive matching, active binding hints, and immediate push.
+
+- **Portable Project Bundles (`.zip`)** (`app/src/bundle.rs`, `app/src/desk.rs`): added streaming export/import of self-contained `.zip` project archives (`.livemix` preset + referenced media files) with XML escaping and path rewriting.
+
+- **Vertical Layout Editor (9:16) Overlay Rotation** (`app/src/model.rs`, `app/src/desk.rs`, `app/src/ui/vertical_editor.rs`): added per-overlay `0° / 90° / 180° / 270°` rotation with preset persistence and mesh rotation rendering.
+
+- **Linux Support & CI Release Packaging** (`.github/workflows/release.yml`, `app/src/media_linux.rs`, `app/src/decklink_linux.rs`): added Linux x64 release packaging (`LiveMix-Linux-x64.tar.gz` with bundled `whisper-cli` and title templates) alongside Windows x64 installer/ZIP, updated `decklink_linux.rs` and `media_linux.rs` (`1280×720` pad/scale `-vf`), and temporarily paused the macOS job in `release.yml` (local `./scripts/package-macos.sh` remains available).
+
+- **Bug Fixes**: enabled `rustls-tls-webpki-roots` TLS and non-blocking reads on `tungstenite` for Deepgram `wss://` (`app/Cargo.toml`, `app/src/caption/stt.rs`); switched `bundle.rs` to streaming `std::io::copy` with safe `xml_escape`; cleared disconnected channel receivers in `livedata.rs`; reset stale out-of-bounds `Input::category` indices on category deletion (`app/src/ui/categories.rs`); wired selected `audio_bus` routing into the Live Caption audio tap (`app/src/main.rs`); and fixed missing `9:16` Live Caption rendering on the main desk (`app/src/desk.rs`).
+
+- UI/UX polish across **Title Editor**, **Inputs Panel**, and **Top Bar**: added **Center H / Center V**, **`Delete`** shortcut, and **Outro Animation** controls to `app/src/gt/editor.rs`; added an empty-state onboarding hint when only the initial `Blank` input is present (`app/src/sources.rs`); added live playing count & active/disabled feedback to **Pause Inputs** (`app/src/desk.rs`); and added a **Title Editor** shortcut button in the main top bar (`app/src/desk.rs`).
+
+- Added a visual **GT Title Editor** (`app/src/gt/editor.rs`, `app/src/gt/json.rs`, `app/src/gt.rs`, `app/src/ui.rs`, `app/src/sources.rs`): operators can create new `formatVersion: 1` JSON title templates or edit existing templates directly from **Add Input → Title** (**New Title…** / **Edit Design…**) and **Input Settings → General** (**Edit Design…**). Includes a 3-pane studio layout with **Layers** (reorder/duplicate/delete/visibility), interactive 16:9 **Canvas** (live `gt::Document::draw_with` rendering, alpha checkerboard, drag/resize, snap-to-center, grid/safe-area toggles, and Intro/Static/Outro animation preview), **Inspector** (geometry, rotation, opacity, solid/linear gradient fill, radius, text styling, editable field toggle, and intro animation), undo/redo (`Ctrl+Z`/`Ctrl+Y`), **Save**, and **Add to Switcher**.
+
+- Redesigned **Camera Match** (`app/src/cammatch.rs`) with a cleaner, more informative studio layout: numbered 1–2–3 step guide pills, symmetric **Reference / Target** selector bar with a painted vector **Swap** button (fixing the missing glyph box), side-by-side 16:9 previews, per-source live frame status cards while waiting, framed score/verdict bar, 2×2 comparison charts, and a balanced two-column recommendations & auto-match panel.
+
+- Centered and width-constrained all popup `egui::Window` dialogs (`app/src/ui.rs`, `app/src/mixer.rs`, `app/src/settings.rs`, `app/src/sources.rs`, `app/src/controls.rs`, `app/src/cammatch.rs`, `app/src/main.rs`, `app/src/replay/controller.rs`, `app/src/replay/ui.rs`) using `.constrain(true)`, `.anchor(Align2::CENTER_CENTER, Vec2::ZERO)`, and explicit `.max_size(...)` bounds so long text wraps cleanly without shifting dialogs off-center or overflowing the window.
+
+- Moved **stream URLs and keys** from global `settings.txt` into project presets (`.livemix` `<LiveMixStreams>`) (`app/src/model.rs`, `app/src/preset.rs`): opening LiveMix without loading a preset now starts with empty stream URLs and keys by default, and saving/loading a `.livemix` preset preserves stream destinations and keys.
+
+- Added **RTSP / RTMP / HLS (`.m3u8`) pull stream URL** support in **Add Input → Stream / SRT** (`app/src/ui.rs`, `app/src/model.rs`): enter an `rtsp://`, `rtsps://`, `rtmp://`, `rtmps://`, `http://`, or `https://` URL directly, or leave it empty to configure an SRT listener/caller.
+
+- Added optional `input` field to `StrokeMessage` (`app/src/automation.rs`, `app/src/main.rs`) so `/telestrator/stroke` can target a specific **Telestrator** input (falling back to the first one when omitted).
+
+- Added native **`Browse…`** file picker button to **Missing File Relink** in **Input Settings → General** (`app/src/media_common.rs`, `app/src/media.rs`, `app/src/app.rs`, `app/src/sources.rs`, `app/src/ui.rs`).
+
+- Standardized mixed Indonesian/English labels in **Settings → Web Controller** (`app/src/settings/web.rs`) to English so they match `tr(ui, ...)` across the rest of the application.
+
+- Bundled and set **Poppins** (`app/assets/fonts/Poppins-Regular.ttf`, `app/assets/fonts/Poppins-SemiBold.ttf`, SIL OFL 1.1) as the primary UI font across proportional and heading text (`apply_fonts` in `app/src/main.rs`), replacing the earlier unused `Inter-*.ttf` font files while preserving `egui`'s built-in fallbacks.
+
+- Hid unavailable **`DVD`** and **`Zoom`** entries from **Add Input** (`app/src/ui.rs`) while keeping enum variants intact for preset compatibility.
+
+- Synced `app/Cargo.toml` and `scripts/livemix-setup.iss` default version to **`0.0.1-alpha.8`** and updated repository/homepage URLs to `aliefadityanugraha/livemix`.
+
+- Removed unsupported **WMV Streaming** and **VMX AVI** entries from **Recording Setup / MultiCorder** (`app/src/settings/recording.rs`) since both were empty placeholders.
+
+- Improved **minimize, idle, and startup stability** (`app/src/main.rs`, `app/src/app.rs`, `app/src/startup.rs`): skipped UI layout, 0×0 GPU draws, and screenshots while the window is minimized (while keeping media, audio, recording, streaming, tally, and automation ticks active at 20–30 Hz), floored repaint intervals at `4 ms` to prevent 100% CPU busy-loops on restore/clock stalls, and gave the startup splash screen an extra painted frame before running `initialize()`.
+
 ## v0.0.1-alpha.9 — 2026-12-25
 
 - Added **macOS Apple Silicon (`arm64`) packaging** (`scripts/package-macos.sh`, `.github/workflows/release.yml`, `docs/SETUP.md`): builds `LiveMix.app` with `Info.plist` TCC permissions (Camera, Microphone, Screen Recording, Local Network), bundles `livemix.icns`, licenses, optional FFmpeg/FFprobe (`LIVEMIX_FFMPEG_DIR`), optional `libndi.dylib` (`NDI_MACOS_DYLIB_URL`), and Title templates (`TITLES_BUNDLE_URL`), ad-hoc signs the bundle, and publishes `LiveMix-macOS-arm64-<version>.dmg` and `LiveMix-macOS-arm64.zip` alongside Windows releases.

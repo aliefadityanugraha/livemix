@@ -143,6 +143,7 @@
     <button class="tab" data-tab="titles" onclick="switchTab('titles')">Titles</button>
     <button class="tab" data-tab="shortcuts" onclick="switchTab('shortcuts')">Shortcuts</button>
     <button class="tab" data-tab="tally" onclick="switchTab('tally')">Tally</button>
+    <button class="tab" data-tab="caption" onclick="switchTab('caption')">Caption</button>
     <a class="tab" href="/tally">Full Tally</a>
     <a class="tab" href="/telestrator/">Telestrator</a>
   </div>
@@ -262,6 +263,40 @@
         Choose the input this device shows. Red means Active (on air), green means Preview. Set the device's Auto-Lock to Never.
       </div>
       <div id="tallyPills" class="tally-pills"></div>
+    </div>
+  </section>
+  <!-- CAPTION TAB -->
+  <section id="tab-caption" class="view">
+    <div style="max-width:720px;display:flex;flex-direction:column;gap:12px">
+      <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
+        <div>
+          <h2 style="margin:0;font-size:18px">Live Caption</h2>
+          <div id="capStatus" style="color:var(--dim);font-size:12.5px;margin-top:2px">Status: OFF</div>
+        </div>
+        <div id="capLogCount" style="color:var(--dim);font-size:12px">0 lines</div>
+      </div>
+      <div style="background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.1);border-radius:8px;padding:14px;min-height:54px;font-size:15px;color:#fff" id="capActiveText">—</div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px">
+        <button onclick="send('CaptionOn')">Enable</button>
+        <button onclick="send('CaptionOff')">Disable</button>
+        <button onclick="send('CaptionPause')">Pause STT</button>
+        <button onclick="send('CaptionResume')">Resume STT</button>
+        <button onclick="send('CaptionClear')">Clear Active</button>
+        <button onclick="send('CaptionExportSrt')">Export .SRT</button>
+        <button onclick="send('CaptionExportVtt')">Export .VTT</button>
+      </div>
+      <div class="sec-label" style="margin-top:4px">Profile</div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px">
+        <button onclick="send('CaptionProfile cloud_first')">Cloud First</button>
+        <button onclick="send('CaptionProfile local_only')">Local Only</button>
+        <button onclick="send('CaptionProfile mock')">Mock Test</button>
+      </div>
+      <div class="sec-label" style="margin-top:4px">Pin Manual Text (Override)</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <input id="capPinInput" type="text" placeholder="Type announcement or caption override…" style="flex:1;min-width:200px;padding:8px 10px;border-radius:6px;border:1px solid rgba(255,255,255,0.18);background:#10151e;color:#fff">
+        <button onclick="const v=document.querySelector('#capPinInput').value; send('CaptionPin '+v)">Pin</button>
+        <button onclick="send('CaptionPin ')">Unpin</button>
+      </div>
     </div>
   </section>
 </main>
@@ -552,6 +587,19 @@ function render(s){
       card.append(h, row);
       return card;
     }));
+  }
+
+  // Caption Tab
+  const cap = s.caption;
+  if (cap) {
+    const st = !cap.enabled ? 'OFF' : (cap.paused ? 'PAUSED' : 'LIVE');
+    const vad = cap.speech_active ? ' · Voice Active' : '';
+    const elSt = document.querySelector('#capStatus');
+    if (elSt) elSt.textContent = 'Status: ' + st + ' · Profile: ' + cap.profile + ' · Lang: ' + cap.language + vad;
+    const elLc = document.querySelector('#capLogCount');
+    if (elLc) elLc.textContent = (cap.log_count || 0) + ' lines';
+    const elTxt = document.querySelector('#capActiveText');
+    if (elTxt) elTxt.textContent = cap.active_text || '—';
   }
 
   // Tally Tab

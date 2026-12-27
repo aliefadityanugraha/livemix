@@ -217,13 +217,56 @@ pub(super) fn display_project(ui: &mut egui::Ui, s: &mut Switcher) {
             });
             ui.end_row();
             ui.label(tr(ui, "Theme:"));
-            egui::ComboBox::from_id_salt("interface-theme")
-                .selected_text(tr(ui, s.cfg.theme.label()))
-                .show_ui(ui, |ui| {
-                    for theme in InterfaceTheme::ALL {
-                        ui.selectable_value(&mut s.cfg.theme, theme, tr(ui, theme.label()));
+            let cur_theme_label = if s.cfg.theme == InterfaceTheme::Classic {
+                tr(ui, "Classic (Legacy)")
+            } else {
+                s.cfg.theme_cfg.preset.label()
+            };
+            ui.horizontal(|ui| {
+                egui::ComboBox::from_id_salt("modern-theme-preset")
+                    .selected_text(cur_theme_label)
+                    .show_ui(ui, |ui| {
+                        for preset in crate::ui::theme::ThemePreset::ALL {
+                            let selected = s.cfg.theme != InterfaceTheme::Classic
+                                && s.cfg.theme_cfg.preset == preset;
+                            if ui.selectable_label(selected, preset.label()).clicked() {
+                                s.cfg.theme = InterfaceTheme::Modern;
+                                s.cfg.theme_cfg.preset = preset;
+                            }
+                        }
+                        ui.separator();
+                        if ui
+                            .selectable_label(
+                                s.cfg.theme == InterfaceTheme::Classic,
+                                tr(ui, "Classic (Legacy)"),
+                            )
+                            .clicked()
+                        {
+                            s.cfg.theme = InterfaceTheme::Classic;
+                        }
+                    });
+                if ui.small_button(tr(ui, "Reset to Default")).clicked() {
+                    s.cfg.theme = InterfaceTheme::Modern;
+                    s.cfg.theme_cfg = crate::ui::theme::ThemeConfig::default();
+                }
+            });
+            ui.end_row();
+            ui.label(tr(ui, "Motion Level:"));
+            let tokens = s.cfg.theme_cfg.preset.tokens();
+            ui.horizontal(|ui| {
+                for motion in crate::ui::theme::MotionLevel::ALL {
+                    if crate::ui::widgets::pill_button(
+                        ui,
+                        &tokens,
+                        motion.label(),
+                        s.cfg.theme_cfg.motion == motion,
+                    )
+                    .clicked()
+                    {
+                        s.cfg.theme_cfg.motion = motion;
                     }
-                });
+                }
+            });
             ui.end_row();
         });
 }

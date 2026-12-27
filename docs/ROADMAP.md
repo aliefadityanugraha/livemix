@@ -1,6 +1,6 @@
 # Roadmap
 
-See the [LiveMix stabilization plan](PLANO-ESTABILIZACAO.md) for acceptance criteria and the [Testing guide](TESTING.md) for how to run each test and what to report.
+See the [Testing guide](TESTING.md) for how to run each test and what to report.
 
 | Priority | Open work | What a contribution can verify |
 | --- | --- | --- |
@@ -37,7 +37,7 @@ See the [LiveMix stabilization plan](PLANO-ESTABILIZACAO.md) for acceptance crit
 - Extend the Replay controller with recorded thumbnails for all angles, a music bed and imported clips in playlists, cueing a quick mark as soon as its segment closes, and control-surface mapping for Shift In/Out, jog and the speed fader. Validate playlist mixes between Replay A and B and Preview Mode Take on recorded sessions.
 
 - Reuse encoders across segment boundaries and support reading the active recording without finalizing it. Normal-speed LiveMix events already play directly from finalized segments. The indexed transport plays finalized segments directly and provides frame stepping and seek-based reverse. OMT VMX1 and optional fragmented MP4 can prepare a clip from the active file. Direct playback from the active file without preparing a clip and GPU-assisted reverse playback remain open. Legacy replay manifests open read-only, with MPEG track preparation and codec compatibility still requiring validation against production sessions. Validate eight live angles and synchronization on production hardware.
-- Extend Telestrator beyond freehand drawing and verify operation with multiple configured Telestrator inputs. Browser drawing currently targets the first one. The local controller listens on loopback. Remote LAN control would need its own access controls.
+- Extend Telestrator beyond freehand drawing and verify operation with multiple configured Telestrator inputs. `/telestrator/stroke` now accepts an optional `input` target, and the Web Controller now supports configurable LAN access with Username/Password authentication and per-page exemptions.
 - Expand executable shortcut coverage beyond the current switching, media, audio, output and Replay commands. The function reference includes 713 names from the inspected version, including commands that depend on unavailable features. Per-device MIDI controller profiles, vendor feedback protocols, foreign preset GUID mapping and physical MIDI/VISCA validation remain open.
 
 ## Compatibility notes from the original Windows build
@@ -62,5 +62,5 @@ See the [LiveMix stabilization plan](PLANO-ESTABILIZACAO.md) for acceptance crit
 - Validate compressed OMT in long multicamera sessions, including mixed source formats, changing signal formats and multiple disks. Add direct-to-MKV NDI capture with a supported SDK and integrate compressed NDI into Replay.
 - Verify physical macOS capture and DeckLink input and output, plus NDI, OMT and SRT between separate machines. Native CI exercises media files and builds the Mac package. It does not provide physical production hardware.
 - Validate channel routing and long-duration A/V synchronization in simultaneous recordings and MultiCorder at production resolutions. VMX AVI and WMV Streaming remain unavailable.
-- Windows has an optional DirectShow video path with MPEG-2 and H.264 selection and a blocklist. Selected filters can open their own property pages, and the per-input field blend works on DirectShow video. MPEG audio selection and higher-quality native deinterlacing remain open. See the [modal audit](AUDITORIA-MODAIS.md) for additional differences.
-- Add Developer ID signing and notarization for public macOS distribution.
+- Windows has an optional DirectShow video path with MPEG-2 and H.264 selection and a blocklist. Selected filters can open their own property pages, and the per-input field blend works on DirectShow video. MPEG audio selection and higher-quality native deinterlacing remain open.
+- Linux x64 release packaging (`LiveMix-Linux-x64.tar.gz`) is active in `.github/workflows/release.yml`. Re-enabling macOS CI packaging and adding Developer ID signing and notarization for public macOS distribution remain open.

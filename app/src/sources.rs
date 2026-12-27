@@ -161,6 +161,8 @@ pub(crate) fn input_preview_window(
                 .id(egui::Id::new("livemix-input-preview"))
                 .open(&mut open)
                 .collapsible(false)
+                .constrain(true)
+                .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
                 .default_width(640.0)
                 .show(ctx, |ui| {
                     let width = ui.available_width();
@@ -192,6 +194,15 @@ pub(crate) fn inputs_panel(ctx: &egui::Context, s: &mut Switcher, t: f64) {
                 .inner_margin(egui::Margin::same(6)),
         )
         .show(ctx, |ui| {
+            if s.cfg.theme != InterfaceTheme::Classic {
+                let tokens = s.cfg.theme_cfg.preset.tokens();
+                crate::ui::gradients::paint_subtle_backdrop(
+                    ui.painter(),
+                    ui.max_rect(),
+                    &tokens,
+                    s.cfg.theme_cfg.motion,
+                );
+            }
             // Category filter: "All" button + coloured category squares, followed by quick
             // input search and a compact input count indicator (primary Add Input sits in the bottom bar).
             let search_id = egui::Id::new("input-search-query");
@@ -201,25 +212,45 @@ pub(crate) fn inputs_panel(ctx: &egui::Context, s: &mut Switcher, t: f64) {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 3.0;
                 let cr = ui.style().visuals.widgets.inactive.corner_radius;
-                let square = |ui: &mut egui::Ui,
-                              w: f32,
-                              col: Color32,
-                              label: Option<&str>,
-                              sel: bool,
-                              tip: String|
+                let cats_snapshot = s.categories.clone();
+                let tab_btn = |ui: &mut egui::Ui,
+                               col: Color32,
+                               label: &str,
+                               is_all: bool,
+                               sel: bool,
+                               tip: String|
                  -> bool {
+                    let font = egui::FontId::proportional(11.0);
+                    let galley = ui
+                        .fonts(|f| f.layout_no_wrap(label.to_owned(), font.clone(), Color32::WHITE));
+                    let dot_w = if is_all { 0.0 } else { 11.0 };
+                    let w = (galley.size().x + dot_w + 16.0).max(38.0);
                     let (r, resp) = ui.allocate_exact_size(Vec2::new(w, 24.0), Sense::click());
                     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-                    ui.painter().rect_filled(r, cr, col);
-                    if let Some(txt) = label {
-                        ui.painter().text(
-                            r.center(),
-                            egui::Align2::CENTER_CENTER,
-                            txt,
-                            egui::FontId::proportional(11.0),
-                            if sel { Color32::WHITE } else { TEXT },
+                    let bg = if sel {
+                        col
+                    } else if is_all {
+                        BTN
+                    } else {
+                        Color32::from_rgba_unmultiplied(col.r(), col.g(), col.b(), 150)
+                    };
+                    ui.painter().rect_filled(r, cr, bg);
+                    let mut text_x = r.left() + 8.0;
+                    if !is_all {
+                        ui.painter().circle_filled(
+                            egui::pos2(r.left() + 10.0, r.center().y),
+                            3.5,
+                            Color32::WHITE,
                         );
+                        text_x = r.left() + 18.0;
                     }
+                    ui.painter().text(
+                        egui::pos2(text_x, r.center().y),
+                        egui::Align2::LEFT_CENTER,
+                        label,
+                        font,
+                        Color32::WHITE,
+                    );
                     if sel {
                         ui.painter().rect_stroke(
                             r.shrink(1.0),
@@ -231,34 +262,66 @@ pub(crate) fn inputs_panel(ctx: &egui::Context, s: &mut Switcher, t: f64) {
                         ui.painter().rect_stroke(
                             r.shrink(1.0),
                             cr,
-                            Stroke::new(1.0_f32, Color32::from_white_alpha(120)),
+                            Stroke::new(1.0_f32, Color32::from_white_alpha(140)),
                             egui::StrokeKind::Inside,
                         );
                     }
                     resp.on_hover_text(tip).clicked()
                 };
-                if square(
-                    ui,
-                    34.0,
-                    BTN,
-                    Some(tr(ui, "All")),
-                    s.filter.is_none(),
-                    "Show all Inputs".into(),
-                ) {
-                    s.filter = None;
-                }
-                for (k, (name, col)) in CATEGORIES.iter().enumerate() {
-                    if square(
-                        ui,
-                        28.0,
-                        *col,
-                        None,
-                        s.filter == Some(k as u8),
-                        format!("Show Inputs assigned to {name} category"),
-                    ) {
-                        s.filter = Some(k as u8);
-                    }
-                }
+                egui::ScrollArea::horizontal()
+                    .id_salt("cat-tabs-scroll")
+                    .auto_shrink([true, true])
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 3.0;
+                            for (k, cat) in cats_snapshot.iter().enumerate() {
+                                let sel = if cat.is_all {
+                                    s.filter.is_none()
+                                } else {
+                                    s.filter == Some(k as u8)
+                                };
+                                let count = s.category_match_count(cat, Some(k));
+                                let tip = if cat.description.trim().is_empty() {
+                                    format!("{} ({count})", cat.name)
+                                } else {
+                                    format!("{} — {} ({count})", cat.name, cat.description)
+                                };
+                                if tab_btn(ui, cat.color32(), &cat.name, cat.is_all, sel, tip) {
+                                    s.filter = if cat.is_all { None } else { Some(k as u8) };
+                                }
+                            }
+                            let (gr, gresp) =
+                                ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
+                            let gresp = gresp.on_hover_cursor(egui::CursorIcon::PointingHand);
+                            let gbg = if s.categories_dialog {
+                                HOVER
+                            } else if gresp.hovered() {
+                                ui.visuals().widgets.hovered.bg_fill
+                            } else {
+                                BTN
+                            };
+                            ui.painter().rect_filled(gr, cr, gbg);
+                            if gresp.hovered() || s.categories_dialog {
+                                ui.painter().rect_stroke(
+                                    gr.shrink(0.5),
+                                    cr,
+                                    Stroke::new(1.0_f32, Color32::from_white_alpha(140)),
+                                    egui::StrokeKind::Inside,
+                                );
+                            }
+                            let icon_r =
+                                egui::Rect::from_center_size(gr.center(), Vec2::splat(12.5));
+                            crate::ui::icons::paint(
+                                ui.painter(),
+                                icon_r,
+                                crate::ui::icons::Icon::Gear,
+                                Color32::WHITE,
+                            );
+                            if gresp.on_hover_text(tr(ui, "Manage Categories")).clicked() {
+                                s.categories_dialog = true;
+                            }
+                        });
+                    });
                 ui.add_space(6.0);
                 let search_w = (ui.available_width() - 96.0).clamp(90.0, 180.0);
                 if ui
@@ -289,7 +352,8 @@ pub(crate) fn inputs_panel(ctx: &egui::Context, s: &mut Switcher, t: f64) {
                         .inputs
                         .iter()
                         .filter(|inp| {
-                            s.filter.is_none_or(|c| inp.category == Some(c))
+                            s.filter
+                                .is_none_or(|c| s.input_matches_category(usize::from(c), inp))
                                 && (ql.is_empty() || inp.title.to_ascii_lowercase().contains(&ql))
                         })
                         .count();
@@ -324,7 +388,8 @@ pub(crate) fn inputs_panel(ctx: &egui::Context, s: &mut Switcher, t: f64) {
                         .iter()
                         .enumerate()
                         .filter(|(_, i)| {
-                            s.filter.map_or(true, |f| i.category == Some(f))
+                            s.filter
+                                .is_none_or(|f| s.input_matches_category(usize::from(f), i))
                                 && (query_lower.is_empty()
                                     || i.title.to_ascii_lowercase().contains(&query_lower))
                         })
@@ -499,6 +564,20 @@ pub(crate) fn inputs_panel(ctx: &egui::Context, s: &mut Switcher, t: f64) {
                             }
                         }
                     }
+                    if s.inputs.len() == 1 && matches!(s.inputs[0].kind, Kind::Blank) {
+                        ui.add_space(8.0);
+                        ui.horizontal(|ui| {
+                            ui.add_space(8.0);
+                            ui.label(
+                                RichText::new(tr(
+                                    ui,
+                                    "Tip: Click Add Input (bottom-left) to add a camera, video, NDI source, or title.",
+                                ))
+                                .size(11.5)
+                                .color(TEXT_DIM),
+                            );
+                        });
+                    }
                 });
         });
 }
@@ -574,6 +653,9 @@ pub(crate) fn tile(ui: &mut egui::Ui, s: &mut Switcher, id: u32, number: usize, 
     };
     let title = inp.title.clone();
     let cat = inp.category;
+    let cat_color = cat
+        .and_then(|c| s.categories.get(c as usize))
+        .map(InputCategory::color32);
     let loop_on = inp.loop_on;
     let audio_on = inp.audio_on;
     let has_audio = inp.kind.has_audio();
@@ -610,8 +692,8 @@ pub(crate) fn tile(ui: &mut egui::Ui, s: &mut Switcher, id: u32, number: usize, 
         let p = ui.painter();
         p.rect_filled(hr, 0.0, hcol);
         if shrunk {
-            if let Some(c) = cat {
-                p.rect_filled(egui::Rect::from_min_size(hr.min, Vec2::new(hr.width(), 4.0)), 0.0, CATEGORIES[c as usize].1);
+            if let Some(col) = cat_color {
+                p.rect_filled(egui::Rect::from_min_size(hr.min, Vec2::new(hr.width(), 4.0)), 0.0, col);
             }
             let mut y = hr.top() + 8.0;
             if show_numbers {
@@ -631,8 +713,8 @@ pub(crate) fn tile(ui: &mut egui::Ui, s: &mut Switcher, id: u32, number: usize, 
             let x = hr.center().x + g.size().y / 2.0;
             p.add(egui::epaint::TextShape::new(egui::pos2(x, y), g, Color32::WHITE).with_angle(std::f32::consts::FRAC_PI_2));
         } else {
-            if let Some(c) = cat {
-                p.rect_filled(egui::Rect::from_min_size(hr.min, Vec2::new(4.0, hr.height())), 0.0, CATEGORIES[c as usize].1);
+            if let Some(col) = cat_color {
+                p.rect_filled(egui::Rect::from_min_size(hr.min, Vec2::new(4.0, hr.height())), 0.0, col);
             }
             if show_numbers {
                 p.text(hr.left_center() + Vec2::new(10.0, 0.0), egui::Align2::LEFT_CENTER, number.to_string(), egui::FontId::proportional(13.0), Color32::WHITE);
@@ -737,18 +819,31 @@ pub(crate) fn tile(ui: &mut egui::Ui, s: &mut Switcher, id: u32, number: usize, 
             }
             ui.label("Category");
             if ui.button(tr(ui, "None")).clicked() {
+                s.push_undo("Change Category");
                 if let Some(i) = s.input_mut(id) {
                     i.category = None;
                 }
                 ui.close_menu();
             }
-            for (k, (name, _)) in CATEGORIES.iter().enumerate() {
-                if ui.button(*name).clicked() {
-                    if let Some(i) = s.input_mut(id) {
-                        i.category = Some(k as u8);
+            let cat_items: Vec<(usize, String, Color32)> = s
+                .categories
+                .iter()
+                .enumerate()
+                .filter(|(_, c)| !c.is_all)
+                .map(|(k, c)| (k, c.name.clone(), c.color32()))
+                .collect();
+            for (k, name, col) in cat_items {
+                ui.horizontal(|ui| {
+                    let (d, _) = ui.allocate_exact_size(Vec2::splat(10.0), Sense::hover());
+                    ui.painter().circle_filled(d.center(), 4.5, col);
+                    if ui.button(&name).clicked() {
+                        s.push_undo("Change Category");
+                        if let Some(i) = s.input_mut(id) {
+                            i.category = Some(k as u8);
+                        }
+                        ui.close_menu();
                     }
-                    ui.close_menu();
-                }
+                });
             }
         });
         if collapsed {
@@ -1463,6 +1558,9 @@ pub(crate) fn input_general(
     others: &[(usize, u32, String)],
     page: &mut usize,
     project: ([u32; 2], f32),
+    browse_relink: &mut bool,
+    open_replay_setup: &mut bool,
+    categories: &[InputCategory],
 ) {
     egui::Grid::new("in-general")
         .num_columns(2)
@@ -1528,18 +1626,27 @@ pub(crate) fn input_general(
                 ui.end_row();
             }
             let file = match &inp.kind {
-                Kind::VideoFile { path }
-                | Kind::AudioFile { path }
-                | Kind::ImageFile { path }
-                | Kind::GtTitle { path, .. }
-                | Kind::Replay { path, .. }
-                | Kind::Presentation { path } => Some(path.clone()),
+                Kind::Replay { path, .. } => Some(path.clone()),
                 Kind::Photos { folder } | Kind::ImageSequence { folder } => Some(folder.clone()),
                 _ => None,
             };
             if let Some(f) = file {
                 ui.label(tr(ui, "File"));
-                ui.label(RichText::new(f).size(11.0).color(TEXT_DIM));
+                ui.add(
+                    egui::Label::new(RichText::new(&f).size(11.0).color(TEXT_DIM)).truncate(),
+                )
+                .on_hover_text(&f);
+                ui.end_row();
+            }
+            if matches!(inp.kind, Kind::Replay { .. }) {
+                ui.label(tr(ui, "Replay"));
+                if ui
+                    .button(tr(ui, "Replay Setup…"))
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .clicked()
+                {
+                    *open_replay_setup = true;
+                }
                 ui.end_row();
             }
             // Reselect source for Desktop / Window capture without deleting the input.
@@ -1755,11 +1862,21 @@ pub(crate) fn input_general(
                 ui.label(tr(ui, "File"));
                 ui.vertical(|ui| {
                     ui.horizontal(|ui| {
+                        let avail = ui.available_width();
+                        let text_w = (avail - 140.0).clamp(160.0, 340.0);
                         ui.add(
                             egui::TextEdit::singleline(&mut draft)
-                                .desired_width(220.0)
+                                .desired_width(text_w)
                                 .hint_text("Path to media file"),
-                        );
+                        )
+                        .on_hover_text(&cur_path);
+                        if ui
+                            .button(tr(ui, "Browse…"))
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .clicked()
+                        {
+                            *browse_relink = true;
+                        }
                         let trimmed = draft.trim();
                         let new_exists =
                             !trimmed.is_empty() && std::path::Path::new(trimmed).exists();
@@ -2042,30 +2159,82 @@ pub(crate) fn input_general(
         let mut edits: Vec<(String, String)> = Vec::new();
         let mut begin_page = None;
         if let Kind::GtTitle {
+            path: title_path,
             document: Some(document),
             texts,
-            ..
         } = &inp.kind
         {
             let mut fields = |ui: &mut egui::Ui| {
-                for (field, default) in &document.fields {
-                    ui.label(format!("{field}.Text"));
-                    let mut value = texts.get(field).unwrap_or(default).clone();
-                    if ui
-                        .add(egui::TextEdit::multiline(&mut value).desired_rows(1))
-                        .changed()
-                    {
-                        edits.push((field.clone(), value));
-                    }
-                }
+                egui::Grid::new(("gt-fields", inp.id))
+                    .num_columns(2)
+                    .spacing([14.0, 6.0])
+                    .show(ui, |ui| {
+                        let field_w = (ui.available_width() - 120.0).max(180.0);
+                        for (field, default) in &document.fields {
+                            ui.label(RichText::new(field).size(11.5).color(TEXT_DIM));
+                            let mut value = texts.get(field).unwrap_or(default).clone();
+                            if ui
+                                .add_sized(
+                                    [field_w, 24.0],
+                                    egui::TextEdit::multiline(&mut value).desired_rows(1),
+                                )
+                                .changed()
+                            {
+                                edits.push((field.clone(), value));
+                            }
+                            ui.end_row();
+                        }
+                    });
             };
-            // A timing tower fills its fields from data, so its editor starts folded away.
-            if inp.timing.as_ref().is_some_and(|source| source.enabled) {
-                ui.collapsing("Title Editor", fields);
-            } else {
-                ui.heading("Title Editor");
-                fields(ui);
-            }
+            ui.add_space(6.0);
+            egui::Frame::new()
+                .fill(Color32::from_rgb(0x14, 0x18, 0x20))
+                .stroke(Stroke::new(1.0_f32, Color32::from_rgb(0x28, 0x30, 0x3d)))
+                .corner_radius(6.0)
+                .inner_margin(egui::Margin::symmetric(12, 10))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    // A timing tower fills its fields from data, so its editor starts folded away.
+                    if inp.timing.as_ref().is_some_and(|source| source.enabled) {
+                        ui.collapsing(tr(ui, "Title Editor"), fields);
+                    } else {
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new(tr(ui, "Title Editor"))
+                                    .strong()
+                                    .size(13.0)
+                                    .color(Color32::WHITE),
+                            );
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if crate::ui_kit::secondary_btn(ui, tr(ui, "Edit Design…"))
+                                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                        .clicked()
+                                    {
+                                        crate::gt::editor::open_from_source(
+                                            ui.ctx(),
+                                            title_path,
+                                            Some(inp.id),
+                                        );
+                                    }
+                                },
+                            );
+                        });
+                        ui.add_space(4.0);
+                        ui.label(
+                            RichText::new(tr(
+                                ui,
+                                "Nama field di sebelah kiri dipakai untuk Live Data (Timer / Scoreboard / JSON / CSV).",
+                            ))
+                            .size(10.5)
+                            .color(TEXT_DIM),
+                        );
+                        ui.separator();
+                        ui.add_space(6.0);
+                        fields(ui);
+                    }
+                });
             let pages = document.pages();
             if !pages.is_empty() {
                 ui.horizontal(|ui| {
@@ -2208,14 +2377,17 @@ pub(crate) fn input_general(
         ui.label("Category");
         let cur = inp
             .category
-            .map(|c| CATEGORIES[c as usize].0)
+            .and_then(|c| categories.get(c as usize))
+            .map(|c| c.name.as_str())
             .unwrap_or("None");
         egui::ComboBox::from_id_salt("in-cat")
             .selected_text(cur)
             .show_ui(ui, |ui| {
                 ui.selectable_value(&mut inp.category, None, tr(ui, "None"));
-                for (k, (name, _)) in CATEGORIES.iter().enumerate() {
-                    ui.selectable_value(&mut inp.category, Some(k as u8), *name);
+                for (k, cat) in categories.iter().enumerate() {
+                    if !cat.is_all {
+                        ui.selectable_value(&mut inp.category, Some(k as u8), &cat.name);
+                    }
                 }
             });
     });
@@ -3803,7 +3975,12 @@ pub(crate) fn input_audio(
                                 .id_salt(("audio-page-scroll", input.id, page))
                                 .auto_shrink([false, false])
                                 .max_height((page_height - 24.0).max(160.0))
-                                .show(ui, |ui| match page {
+                                .show(ui, |ui| {
+                                    // Restore comfortable spacing inside the right content pane
+                                    // (the outer shell zeros item_spacing for seamless dividers).
+                                    ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
+                                    ui.spacing_mut().button_padding = Vec2::new(10.0, 5.0);
+                                    match page {
                                 0 => input_audio_page_general(ui, input),
                                 1 => input_audio_page_eq(ui, input),
                                 2 => input_audio_page_compressor(ui, input),
@@ -3947,7 +4124,8 @@ pub(crate) fn input_audio(
                                     }
                                 }
                                 _ => input_audio_page_general(ui, input),
-                            });
+                                    }
+                                });
                         });
                 },
             );

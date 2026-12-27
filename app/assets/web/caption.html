@@ -1,0 +1,369 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LiveMix · Web Speech Live Caption</title>
+<style>
+  :root {
+    --bg:#0d1117; --card:#161b22; --border:#2a323e;
+    --text:#e6edf3; --dim:#8b949e; --blue:#2563eb; --green:#10b981; --red:#ef4444;
+  }
+  * { box-sizing:border-box; }
+  body {
+    margin:0; font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+    background:var(--bg); color:var(--text); min-height:100vh;
+    display:flex; flex-direction:column; align-items:center; padding:24px 16px;
+  }
+  .wrap { width:100%; max-width:720px; display:flex; flex-direction:column; gap:14px; }
+  header { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+  h1 { margin:0; font-size:20px; font-weight:600; }
+  .badge {
+    display:inline-flex; align-items:center; gap:7px; padding:5px 12px;
+    border-radius:999px; font-size:12px; font-weight:600;
+    background:rgba(139,148,158,.15); color:var(--dim); border:1px solid var(--border);
+  }
+  .badge.live { background:rgba(16,185,129,.15); color:var(--green); border-color:rgba(16,185,129,.45); }
+  .badge.err { background:rgba(239,68,68,.15); color:var(--red); border-color:rgba(239,68,68,.45); }
+  .dot { width:8px; height:8px; border-radius:50%; background:currentColor; }
+  .card {
+    background:var(--card); border:1px solid var(--border); border-radius:10px; padding:16px;
+  }
+  .controls { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+  button, select {
+    font:inherit; font-size:13px; border-radius:7px; padding:9px 14px;
+    border:1px solid var(--border); background:#212834; color:var(--text); cursor:pointer;
+  }
+  button.primary { background:var(--blue); border-color:var(--blue); font-weight:600; }
+  button.stop { background:var(--red); border-color:var(--red); font-weight:600; }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  .preview {
+    min-height:110px; display:flex; flex-direction:column; justify-content:center;
+    font-size:22px; line-height:1.4; text-align:center; padding:22px;
+    background:#0b0f14; border:1px solid var(--border); border-radius:8px;
+  }
+  .interim { color:#93c5fd; opacity:.85; }
+  .final { color:#fff; font-weight:600; }
+  .hint { font-size:12px; color:var(--dim); line-height:1.5; }
+  .log { max-height:220px; overflow:auto; display:flex; flex-direction:column; gap:6px; font-size:13px; }
+  .log-item { padding:6px 10px; background:#0f141b; border-radius:6px; border:1px solid #1f2630; }
+  .ts { color:#60a5fa; font-size:11px; margin-right:8px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>LiveMix · Web Speech Caption</h1>
+      <div class="hint">100% gratis · real-time word-by-word · tanpa API key (Chrome / Edge)</div>
+    </div>
+    <span id="statusBadge" class="badge"><span class="dot"></span><span id="statusText">Idle</span></span>
+  </header>
+
+  <div class="card">
+    <div class="controls">
+      <button id="toggleBtn" class="primary" onclick="toggleSpeech()">Mulai Live Caption</button>
+      <select id="langSel">
+        <option value="id-ID" selected>Bahasa Indonesia (id-ID)</option>
+        <option value="en-US">English (en-US)</option>
+        <option value="jv-ID">Bahasa Jawa (jv-ID)</option>
+        <option value="su-ID">Bahasa Sunda (su-ID)</option>
+      </select>
+      <button onclick="clearCaption()">Clear Active</button>
+      <label class="hint" style="display:flex;align-items:center;gap:6px;margin-left:auto">
+        <input id="autoRestart" type="checkbox" checked> Auto-restart
+      </label>
+    </div>
+    <div class="controls" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border)">
+      <label for="micSel" class="hint" style="color:var(--text);font-weight:600">Input Mic</label>
+      <select id="micSel" style="flex:1;min-width:220px" onchange="selectMic()">
+        <option value="">Default Browser Microphone</option>
+      </select>
+      <button onclick="refreshMics()" title="Muat ulang daftar mikrofon">Refresh</button>
+      <div style="width:90px;height:8px;border-radius:99px;background:#0b0f14;border:1px solid var(--border);overflow:hidden" title="Level mikrofon">
+        <div id="micMeter" style="width:0%;height:100%;background:var(--green);transition:width 60ms linear"></div>
+      </div>
+    </div>
+    <div class="hint" style="margin-top:6px">
+      Catatan: Untuk menyalurkan bus audio LiveMix (VB-Cable) ke Speech Recognition, pastikan perangkat <b>CABLE Output</b> juga dipilih sebagai mic default di <i>Chrome/Edge → Site Settings → Microphone</i>.
+    </div>
+  </div>
+
+  <div class="card">
+    <div id="liveBox" class="preview">
+      <span class="hint">Klik <b>Mulai Live Caption</b> lalu mulai berbicara…</span>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="hint" style="margin-bottom:8px;font-weight:600;color:var(--text)">Riwayat Kalimat Final</div>
+    <div id="logList" class="log"><div class="hint">Belum ada teks final.</div></div>
+  </div>
+</div>
+
+<script>
+const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null;
+let running = false;
+let lastInterimSent = '';
+let lastInterimAt = 0;
+let retryTimer = null;
+let retryDelayMs = 250;
+let fatalError = false;
+let micStream = null;
+let audioCtx = null;
+let meterRaf = null;
+
+async function refreshMics() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+  try {
+    // Request brief permission if labels are empty so device names show properly.
+    const tmp = await navigator.mediaDevices.getUserMedia({ audio: true });
+    tmp.getTracks().forEach(t => t.stop());
+  } catch (_) {}
+  const devices = await navigator.mediaDevices.enumerateDevices();
+  const sel = document.getElementById('micSel');
+  const prev = sel.value;
+  sel.innerHTML = '<option value="">Default Browser Microphone</option>';
+  devices.filter(d => d.kind === 'audioinput').forEach((d, idx) => {
+    const opt = document.createElement('option');
+    opt.value = d.deviceId;
+    opt.textContent = d.label || ('Microphone ' + (idx + 1));
+    sel.appendChild(opt);
+  });
+  if (prev && Array.from(sel.options).some(o => o.value === prev)) {
+    sel.value = prev;
+  }
+}
+
+function stopPreviewMic() {
+  if (micStream) {
+    micStream.getTracks().forEach(t => t.stop());
+    micStream = null;
+  }
+  if (meterRaf) { cancelAnimationFrame(meterRaf); meterRaf = null; }
+  const bar = document.getElementById('micMeter');
+  if (bar) bar.style.width = '0%';
+}
+
+async function selectMic() {
+  stopPreviewMic();
+  if (running) return;
+  const id = document.getElementById('micSel').value;
+  try {
+    micStream = await navigator.mediaDevices.getUserMedia({
+      audio: id ? { deviceId: { exact: id } } : true
+    });
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const src = audioCtx.createMediaStreamSource(micStream);
+    const analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 256;
+    src.connect(analyser);
+    const data = new Uint8Array(analyser.frequencyBinCount);
+    const bar = document.getElementById('micMeter');
+    const tick = () => {
+      if (!micStream) { bar.style.width = '0%'; return; }
+      analyser.getByteTimeDomainData(data);
+      let peak = 0;
+      for (let i = 0; i < data.length; i++) {
+        const v = Math.abs(data[i] - 128) / 128;
+        if (v > peak) peak = v;
+      }
+      const pct = Math.min(100, Math.round(peak * 160));
+      bar.style.width = pct + '%';
+      bar.style.background = pct > 85 ? 'var(--red)' : (pct > 65 ? '#f59e0b' : 'var(--green)');
+      meterRaf = requestAnimationFrame(tick);
+    };
+    tick();
+  } catch (e) {
+    setStatus('Mic error: ' + e.message, 'err');
+  }
+}
+
+if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
+  navigator.mediaDevices.addEventListener('devicechange', refreshMics);
+}
+window.addEventListener('load', () => {
+  const qp = new URLSearchParams(location.search);
+  const reqLang = qp.get('lang');
+  if (reqLang) {
+    const sel = document.getElementById('langSel');
+    if (!Array.from(sel.options).some(o => o.value === reqLang)) {
+      const opt = document.createElement('option');
+      opt.value = reqLang;
+      opt.textContent = reqLang;
+      sel.appendChild(opt);
+    }
+    sel.value = reqLang;
+  }
+  if (qp.get('autostart') === '1') {
+    // Hidden background mode controlled directly from LiveMix: skip preview mic stream
+    // so SpeechRecognition starts cleanly with zero driver conflict.
+    running = true;
+    updateBtn();
+    startRec();
+  } else {
+    refreshMics().then(() => selectMic());
+  }
+});
+
+function setStatus(text, cls) {
+  const b = document.getElementById('statusBadge');
+  b.className = 'badge' + (cls ? ' ' + cls : '');
+  document.getElementById('statusText').textContent = text;
+}
+
+async function sendEvent(kind, text, confidence) {
+  try {
+    await fetch('/caption/event', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kind, text, confidence: confidence || 0.95 })
+    });
+  } catch (e) {
+    setStatus('Disconnected from LiveMix', 'err');
+  }
+}
+
+async function clearCaption() {
+  document.getElementById('liveBox').innerHTML = '<span class="hint">—</span>';
+  await fetch('/api/?Function=CaptionClear').catch(() => {});
+}
+
+function appendLog(text) {
+  const list = document.getElementById('logList');
+  if (list.children.length === 1 && list.children[0].classList.contains('hint')) {
+    list.innerHTML = '';
+  }
+  const now = new Date();
+  const ts = now.toTimeString().slice(0, 8);
+  const div = document.createElement('div');
+  div.className = 'log-item';
+  div.innerHTML = '<span class="ts">' + ts + '</span>' + text.replace(/</g, '&lt;');
+  list.prepend(div);
+  while (list.children.length > 60) list.removeChild(list.lastChild);
+}
+
+function startRec() {
+  if (!SpeechRec) {
+    setStatus('Browser tidak mendukung Web Speech', 'err');
+    document.getElementById('liveBox').innerHTML =
+      '<span class="hint">Buka halaman ini di <b>Google Chrome</b> atau <b>Microsoft Edge</b>.</span>';
+    return;
+  }
+  rec = new SpeechRec();
+  rec.lang = document.getElementById('langSel').value;
+  rec.continuous = true;
+  rec.interimResults = true;
+
+  rec.onstart = () => {
+    retryDelayMs = 250;
+    fatalError = false;
+    setStatus('Listening (' + rec.lang + ')', 'live');
+    sendEvent('status', 'Listening (' + rec.lang + ')', 1.0);
+    fetch('/api/?Function=CaptionOn').catch(() => {});
+  };
+
+  rec.onresult = (event) => {
+    let interim = '';
+    for (let i = event.resultIndex; i < event.results.length; i++) {
+      const res = event.results[i];
+      const txt = (res[0] && res[0].transcript) ? res[0].transcript.trim() : '';
+      if (!txt) continue;
+      if (res.isFinal) {
+        document.getElementById('liveBox').innerHTML = '<span class="final">' + txt.replace(/</g, '&lt;') + '</span>';
+        appendLog(txt);
+        sendEvent('final', txt, res[0].confidence || 0.95);
+        lastInterimSent = '';
+      } else {
+        interim += (interim ? ' ' : '') + txt;
+      }
+    }
+    if (interim) {
+      document.getElementById('liveBox').innerHTML = '<span class="interim">' + interim.replace(/</g, '&lt;') + '</span>';
+      const now = Date.now();
+      if (interim !== lastInterimSent && now - lastInterimAt >= 120) {
+        lastInterimSent = interim;
+        lastInterimAt = now;
+        sendEvent('interim', interim, 0.75);
+      }
+    }
+  };
+
+  rec.onerror = (ev) => {
+    if (ev.error === 'no-speech' || ev.error === 'aborted') return;
+    if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed' || ev.error === 'audio-capture') {
+      fatalError = true;
+      const msg = 'Mic/Permission error: ' + ev.error;
+      setStatus(msg, 'err');
+      sendEvent('status', msg, 0.0);
+      return;
+    }
+    const msg = 'Error: ' + ev.error + ' (reconnecting…)';
+    setStatus(msg, 'err');
+    sendEvent('status', msg, 0.0);
+  };
+
+  rec.onend = () => {
+    if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
+    if (running && !fatalError && document.getElementById('autoRestart').checked) {
+      const wait = retryDelayMs;
+      retryDelayMs = Math.min(5000, Math.round(retryDelayMs * 1.8));
+      retryTimer = setTimeout(() => {
+        retryTimer = null;
+        if (running && !fatalError) startRec();
+      }, wait);
+    } else {
+      running = false;
+      updateBtn();
+      if (!fatalError) setStatus('Stopped', '');
+    }
+  };
+
+  try { rec.start(); } catch (_) {
+    if (running && !fatalError) {
+      if (retryTimer) clearTimeout(retryTimer);
+      retryTimer = setTimeout(() => {
+        retryTimer = null;
+        if (running && !fatalError) startRec();
+      }, Math.min(5000, retryDelayMs));
+    }
+  }
+}
+
+function updateBtn() {
+  const btn = document.getElementById('toggleBtn');
+  if (running) {
+    btn.textContent = 'Stop Live Caption';
+    btn.className = 'stop';
+  } else {
+    btn.textContent = 'Mulai Live Caption';
+    btn.className = 'primary';
+  }
+}
+
+function toggleSpeech() {
+  running = !running;
+  if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
+  fatalError = false;
+  retryDelayMs = 250;
+  updateBtn();
+  if (running) {
+    // Release preview getUserMedia stream so Intel SST / Windows audio drivers
+    // do not block or starve SpeechRecognition while listening.
+    stopPreviewMic();
+    startRec();
+  } else {
+    if (rec) {
+      try { rec.stop(); } catch (_) {}
+    }
+    selectMic();
+  }
+}
+
+document.getElementById('langSel').onchange = () => {
+  if (running && rec) { try { rec.stop(); } catch (_) {} }
+};
+</script>
+</body>
+</html>

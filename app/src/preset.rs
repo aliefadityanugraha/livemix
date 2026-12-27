@@ -111,6 +111,38 @@ pub fn encode(s: &Switcher) -> Result<String, String> {
         )
         .unwrap();
     }
+    let streams_json = serde_json::Value::Array(
+        s.cfg
+            .streams
+            .iter()
+            .map(|d| {
+                serde_json::json!({
+                    "provider": d.provider,
+                    "url": d.url,
+                    "key": d.key,
+                    "quality": d.quality,
+                    "source": d.source,
+                    "hardware": d.hardware,
+                    "hevc": d.hevc,
+                    "direct": d.direct,
+                    "bitrate": d.bitrate,
+                    "source_audio": d.source_audio,
+                    "vertical": d.vertical,
+                    "vertical_fit": d.vertical_fit,
+                    "crop_x": d.crop_x,
+                    "custom_vertical": d.custom_vertical,
+                    "enabled": d.enabled,
+                })
+            })
+            .collect(),
+    )
+    .to_string();
+    writeln!(
+        out,
+        "  <LiveMixStreams>{}</LiveMixStreams>",
+        xml(&streams_json)
+    )
+    .unwrap();
     for i in &s.inputs {
         let (kind, filename, colour, bars) = match &i.kind {
             Kind::VideoFile { path } => (0, path.as_str(), None, false),
@@ -1122,6 +1154,39 @@ pub fn decode(s: &mut Switcher, path: &Path, text: &str) -> Result<Vec<String>, 
     {
         imported.replay_setup.folder = folder.to_owned();
         imported.replay_load = Some(false);
+    }
+    if let Some(streams_text) = child(root, "LiveMixStreams").and_then(|node| node.text()) {
+        if let Ok(streams) = serde_json::from_str::<Vec<serde_json::Value>>(streams_text) {
+            for (destination, stream) in imported.cfg.streams.iter_mut().zip(streams) {
+                destination.provider = stream["provider"].as_u64().unwrap_or(0).min(4) as u8;
+                destination.url = stream["url"].as_str().unwrap_or("").into();
+                destination.key = stream["key"].as_str().unwrap_or("").into();
+                destination.quality = stream["quality"]
+                    .as_u64()
+                    .unwrap_or(1)
+                    .min(crate::stream::QUALITIES.len() as u64 - 1)
+                    as u8;
+                destination.source = stream["source"]
+                    .as_u64()
+                    .unwrap_or(0)
+                    .min((OUTPUT_COUNT - 1) as u64) as usize;
+                destination.hardware = stream["hardware"].as_bool().unwrap_or(false);
+                destination.source_audio = stream["source_audio"].as_bool().unwrap_or(false);
+                destination.hevc = stream["hevc"].as_bool().unwrap_or(false);
+                destination.direct = stream["direct"]
+                    .as_u64()
+                    .and_then(|value| u32::try_from(value).ok());
+                destination.bitrate = stream["bitrate"]
+                    .as_u64()
+                    .map(|value| value.clamp(1, 100) as u32);
+                destination.vertical = stream["vertical"].as_bool().unwrap_or(false);
+                destination.enabled = stream["enabled"].as_bool().unwrap_or(true);
+                destination.vertical_fit =
+                    stream["vertical_fit"].as_u64().unwrap_or(0).min(1) as u8;
+                destination.crop_x = stream["crop_x"].as_i64().unwrap_or(0).clamp(-100, 100) as i8;
+                destination.custom_vertical = stream["custom_vertical"].as_bool().unwrap_or(false);
+            }
+        }
     }
     imported.remote = s.remote.take();
     *s = imported;

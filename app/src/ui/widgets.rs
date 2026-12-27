@@ -167,28 +167,149 @@ pub(crate) fn gear_icon(p: &egui::Painter, c: egui::Pos2, radius: f32, col: Colo
     p.circle_filled(c, radius * 0.36, bg);
 }
 
-pub(crate) fn big_btn(
-    ui: &mut egui::Ui,
-    text: &str,
-    active: bool,
-    active_col: Option<Color32>,
-) -> egui::Response {
-    let text = tr(ui, text);
-    let fill = if active {
-        active_col.unwrap_or(HOVER)
+/// Elevated container frame styled from `ThemeTokens`.
+#[allow(dead_code)]
+pub(crate) fn panel_frame(tokens: &super::theme::ThemeTokens) -> egui::Frame {
+    egui::Frame::new()
+        .fill(tokens.panel_bg)
+        .stroke(Stroke::new(1.0_f32, tokens.border_subtle))
+        .corner_radius(tokens.corner_panel)
+        .shadow(tokens.shadow_panel)
+        .inner_margin(egui::Margin::symmetric(10, 8))
+}
+
+/// Card frame with animated `PVW` / `PGM` semantic tally border (no layout-reflow jitter).
+#[allow(dead_code)]
+pub(crate) fn tally_card_frame(
+    ui: &egui::Ui,
+    id: egui::Id,
+    tokens: &super::theme::ThemeTokens,
+    is_pvw: bool,
+    is_pgm: bool,
+    hovered: bool,
+) -> egui::Frame {
+    let pgm_t = ui.ctx().animate_bool(id.with("pgm"), is_pgm);
+    let pvw_t = ui.ctx().animate_bool(id.with("pvw"), is_pvw);
+    let border = if pgm_t > 0.01 {
+        lerp_color(tokens.border_subtle, tokens.tally_pgm, pgm_t)
+    } else if pvw_t > 0.01 {
+        lerp_color(tokens.border_subtle, tokens.tally_pvw, pvw_t)
+    } else if hovered {
+        tokens.border_focus
     } else {
-        BTN_DARK
+        tokens.border_subtle
     };
-    let cr = ui.style().visuals.widgets.inactive.corner_radius;
-    let b = egui::Button::new(
-        RichText::new(text)
-            .strong()
-            .size(13.0)
-            .color(Color32::WHITE),
+    let fill = if hovered {
+        tokens.card_hover
+    } else {
+        tokens.card_bg
+    };
+    egui::Frame::new()
+        .fill(fill)
+        .stroke(Stroke::new(
+            if is_pgm || is_pvw { 1.6_f32 } else { 1.0_f32 },
+            border,
+        ))
+        .corner_radius(tokens.corner_card)
+        .inner_margin(egui::Margin::same(6))
+}
+
+/// Compact pill button with subtle active/hover colors from `ThemeTokens`.
+pub(crate) fn pill_button(
+    ui: &mut egui::Ui,
+    tokens: &super::theme::ThemeTokens,
+    label: &str,
+    active: bool,
+) -> egui::Response {
+    let fill = if active {
+        tokens.accent
+    } else {
+        tokens.card_bg
+    };
+    let fg = if active {
+        Color32::from_rgb(0x0b, 0x11, 0x17)
+    } else {
+        tokens.text
+    };
+    ui.add(
+        egui::Button::new(RichText::new(tr(ui, label)).strong().size(11.5).color(fg))
+            .fill(fill)
+            .stroke(Stroke::new(
+                1.0_f32,
+                if active {
+                    tokens.accent
+                } else {
+                    tokens.border_subtle
+                },
+            ))
+            .corner_radius(tokens.corner_pill)
+            .min_size(Vec2::new(64.0, 24.0)),
     )
-    .fill(fill)
-    .stroke(Stroke::NONE)
-    .corner_radius(cr)
-    .min_size(Vec2::new(116.0, 30.0));
-    ui.add(b).on_hover_cursor(egui::CursorIcon::PointingHand)
+    .on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// Live status dot that softly pulses only when `pulsing == true` and `motion != LowPower`.
+#[allow(dead_code)]
+pub(crate) fn status_dot(
+    ui: &mut egui::Ui,
+    color: Color32,
+    pulsing: bool,
+    motion: super::theme::MotionLevel,
+) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(10.0), egui::Sense::hover());
+    let alpha = if pulsing && motion.allows_pulse() {
+        ui.ctx().request_repaint_after_secs(0.08);
+        let phase = ui.input(|i| i.time) as f32 * 4.5;
+        0.55 + 0.45 * (phase.sin() * 0.5 + 0.5)
+    } else {
+        1.0
+    };
+    let c = Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), (alpha * 255.0) as u8);
+    if pulsing && motion.allows_pulse() {
+        ui.painter().circle_filled(
+            rect.center(),
+            5.0,
+            Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), (alpha * 70.0) as u8),
+        );
+    }
+    ui.painter().circle_filled(rect.center(), 3.6, c);
+}
+
+/// Crisp segmented peak/clip bar helper for Audio Mixer views.
+#[allow(dead_code)]
+pub(crate) fn audio_meter_bar(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    level: f32,
+    tokens: &super::theme::ThemeTokens,
+) {
+    painter.rect_filled(rect, 2.0, tokens.extreme_bg);
+    let clamped = level.clamp(0.0, 1.0);
+    if clamped <= 0.002 {
+        return;
+    }
+    let fill_w = rect.width() * clamped;
+    let color = if clamped >= 0.92 {
+        tokens.meter_clip
+    } else if clamped >= 0.72 {
+        tokens.meter_warn
+    } else {
+        tokens.meter_ok
+    };
+    painter.rect_filled(
+        egui::Rect::from_min_size(rect.min, Vec2::new(fill_w, rect.height())),
+        2.0,
+        color,
+    );
+}
+
+#[allow(dead_code)]
+fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
+    let t = t.clamp(0.0, 1.0);
+    Color32::from_rgba_unmultiplied(
+        (a.r() as f32 + (b.r() as f32 - a.r() as f32) * t) as u8,
+        (a.g() as f32 + (b.g() as f32 - a.g() as f32) * t) as u8,
+        (a.b() as f32 + (b.b() as f32 - a.b() as f32) * t) as u8,
+        (a.a() as f32 + (b.a() as f32 - a.a() as f32) * t) as u8,
+    )
 }

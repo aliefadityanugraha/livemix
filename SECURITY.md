@@ -9,8 +9,6 @@ control interfaces, so please report vulnerabilities privately.
   or private media in any report.
 - Include the LiveMix version, OS, and the steps to reproduce.
 
-Areas that deserve particular care: stream and SRT credentials stored in presets, the local web and
-Telestrator controller (loopback only), the timing-feed reader, and the import of presets, GT titles
-and settings from other applications.
+Areas that deserve particular care: stream and SRT credentials stored in presets, Live Caption cloud API keys (`cloud_api_key`), the Web Controller and Telestrator HTTP/TCP APIs (which support optional LAN access, Username/Password authentication and per-page exemptions), the timing-feed and Live Data readers, portable `.zip` project bundle imports, and the import of presets, GT titles and settings from other applications.
 
 Only the latest alpha is supported.

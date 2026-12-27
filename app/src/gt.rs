@@ -11,6 +11,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use zip::ZipArchive;
 
+pub(crate) mod editor;
 mod json;
 pub(crate) use json::{builtin_name, list_user_titles, user_titles_dir, BUILTIN_TITLES};
 

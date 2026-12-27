@@ -535,8 +535,27 @@ pub(super) fn vertical_layout_window(ctx: &egui::Context, s: &mut Switcher, chan
                                         [bot_r.left_top(), bot_r.right_top()],
                                         red_line,
                                     );
-                                }
 
+                                    // Live Caption 9:16 safe-zone guide line
+                                    let cap_bot_f =
+                                        (s.caption.cfg.safe_9x16.bottom_pct / 100.0).clamp(0.05, 0.45);
+                                    let cap_y = stage.bottom() - stage.height() * cap_bot_f;
+                                    let cap_col = Color32::from_rgba_unmultiplied(0x10, 0xb9, 0x81, 180);
+                                    p.line_segment(
+                                        [
+                                            egui::pos2(stage.left() + 8.0, cap_y),
+                                            egui::pos2(stage.right() - 8.0, cap_y),
+                                        ],
+                                        Stroke::new(1.2_f32, cap_col),
+                                    );
+                                    p.text(
+                                        egui::pos2(stage.left() + 10.0, cap_y - 12.0),
+                                        egui::Align2::LEFT_TOP,
+                                        "Caption Safe Zone",
+                                        egui::FontId::proportional(9.0),
+                                        cap_col,
+                                    );
+                                }
                                 // Horizontal crop pan in Fill mode
                                 if st.selected == 0
                                     && s.cfg.vertical_layout.fit_mode == 0
@@ -1130,6 +1149,41 @@ pub(super) fn vertical_layout_window(ctx: &egui::Context, s: &mut Switcher, chan
                                     }
                                     ui.checkbox(&mut st.lock_aspect, tr(ui, "Lock aspect ratio"))
                                         .on_hover_cursor(egui::CursorIcon::PointingHand);
+
+                                    ui.add_space(6.0);
+                                    ui.label(
+                                        RichText::new(tr(ui, "Rotate"))
+                                            .size(11.0)
+                                            .color(text_dim),
+                                    );
+                                    let rw = ((ui.available_width() - 12.0) / 4.0).max(40.0);
+                                    ui.horizontal(|ui| {
+                                        ui.spacing_mut().item_spacing.x = 4.0;
+                                        for (step, lbl) in
+                                            [(0u8, "0°"), (1u8, "90°"), (2u8, "180°"), (3u8, "270°")]
+                                        {
+                                            let on = (ov.rotate % 4) == step;
+                                            let btn = egui::Button::new(
+                                                RichText::new(lbl)
+                                                    .size(11.0)
+                                                    .color(if on { Color32::WHITE } else { text_fg }),
+                                            )
+                                            .fill(if on {
+                                                accent
+                                            } else {
+                                                ui.visuals().widgets.inactive.weak_bg_fill
+                                            })
+                                            .corner_radius(3.0);
+                                            if ui
+                                                .add_sized([rw, 24.0], btn)
+                                                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                                .clicked()
+                                            {
+                                                ov.rotate = step;
+                                                *changed = true;
+                                            }
+                                        }
+                                    });
 
                                     ui.add_space(6.0);
                                     ui.label(

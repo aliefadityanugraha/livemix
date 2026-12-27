@@ -22,11 +22,18 @@ pub(crate) fn replay_controller(ctx: &egui::Context, s: &mut Switcher, t: f64) {
             .with_min_inner_size([960.0, 540.0]);
         ctx.show_viewport_immediate(viewport, builder, |ctx, class| {
             if class == egui::ViewportClass::Embedded {
+                let screen = ctx.screen_rect();
                 egui::Window::new(title)
                     .id(egui::Id::new("Instant Replay"))
                     .open(&mut open)
                     .collapsible(false)
+                    .constrain(true)
+                    .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
                     .default_width(1100.0)
+                    .max_size([
+                        (screen.width() - 32.0).max(520.0),
+                        (screen.height() - 48.0).max(320.0),
+                    ])
                     .show(ctx, |ui| controller(ui, s, t, false));
             } else {
                 egui::CentralPanel::default()
@@ -43,11 +50,18 @@ pub(crate) fn replay_controller(ctx: &egui::Context, s: &mut Switcher, t: f64) {
             }
         });
     } else {
+        let screen = ctx.screen_rect();
         egui::Window::new(title)
             .id(egui::Id::new("Instant Replay"))
             .open(&mut open)
             .collapsible(false)
+            .constrain(true)
+            .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
             .default_width(1100.0)
+            .max_size([
+                (screen.width() - 32.0).max(520.0),
+                (screen.height() - 48.0).max(320.0),
+            ])
             .show(ctx, |ui| controller(ui, s, t, false));
     }
     s.replay_open = open;

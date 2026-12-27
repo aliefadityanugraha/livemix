@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://mrbocao.github.io/livemix/sitemap.xml
+Sitemap: https://aliefadityanugraha.github.io/livemix/sitemap.xml

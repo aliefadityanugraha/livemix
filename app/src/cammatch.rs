@@ -1221,139 +1221,475 @@ pub fn window(ctx: &egui::Context, s: &mut Switcher) {
     let mut start = false;
     let mut stop = false;
     let mut undo = false;
+    let screen = ctx.screen_rect();
+    let win_w = (screen.width() - 48.0).clamp(560.0, 740.0);
+    let max_sz = [win_w, (screen.height() - 48.0).max(320.0)];
     egui::Window::new(locale::text(ctx, "Camera Match"))
-        .id(egui::Id::new("Camera Match"))
+        .id(egui::Id::new("Camera Match-v2"))
         .open(&mut open)
         .collapsible(false)
-        .default_width(700.0)
+        .resizable(false)
+        .constrain(true)
+        .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+        .default_width(win_w)
+        .max_size(max_sz)
         .show(ctx, |ui| {
-        egui::ScrollArea::vertical().show(ui, |ui| {
-            if choices.len() < 2 {
-                ui.label(tr(ui, "Add at least two camera inputs to compare them."));
-                return;
-            }
-            ui.label(RichText::new(tr(ui, "1. Pick two cameras   2. Aim both at the same scene   3. Follow the tips or press Match automatically")).weak());
-            ui.add_space(4.0);
-            let mut changed = false;
-            ui.horizontal(|ui| {
-                ui.colored_label(REF_COLOUR, tr(ui, "Reference"));
-                changed |= input_combo(ui, "cam-match-ref", &choices, &mut state.reference);
-                if ui.button("⇄").on_hover_text(tr(ui, "Swap reference and target")).clicked() {
-                    std::mem::swap(&mut state.reference, &mut state.target);
-                    std::mem::swap(&mut state.ref_cam, &mut state.tgt_cam);
-                    changed = true;
-                }
-                ui.colored_label(TARGET_COLOUR, tr(ui, "Target"));
-                changed |= input_combo(ui, "cam-match-target", &choices, &mut state.target);
-            });
-            if changed { state.reset_measurements(); state.auto = false; state.undo = None; state.status.clear(); }
-            if state.reference.is_some() && state.reference == state.target {
-                ui.label(tr(ui, "Choose two different inputs."));
-                return;
-            }
-            ui.add_space(4.0);
-            let stats = state.ref_raw.stats.zip(state.tgt_raw.stats);
-            let ready = state.ref_raw.fresh >= SETTLE_PICTURES && state.tgt_raw.fresh >= SETTLE_PICTURES;
-            ui.horizontal_top(|ui| {
-                ui.vertical(|ui| {
-                    if preview(ui, tr(ui, "Reference"), REF_COLOUR, textures[0], &mut state.ref_area) {
-                        state.ref_raw.reset();
-                        state.ref_final.reset();
+            ui.set_width((win_w - 24.0).max(480.0));
+            egui::ScrollArea::vertical()
+                .auto_shrink([false, true])
+                .max_height((screen.height() - 100.0).max(260.0))
+                .show(ui, |ui| {
+                    if choices.len() < 2 {
+                        egui::Frame::new()
+                            .fill(Color32::from_rgb(0x16, 0x1a, 0x22))
+                            .stroke(Stroke::new(1.0_f32, Color32::from_rgb(0x2d, 0x35, 0x42)))
+                            .corner_radius(4.0)
+                            .inner_margin(egui::Margin::same(14))
+                            .show(ui, |ui| {
+                                ui.label(
+                                    RichText::new(tr(
+                                        ui,
+                                        "Add at least two camera inputs to compare them.",
+                                    ))
+                                    .strong(),
+                                );
+                                ui.label(
+                                    RichText::new(tr(
+                                        ui,
+                                        "Open Add Input → Camera to add a Reference and a Target source.",
+                                    ))
+                                    .size(11.5)
+                                    .color(TEXT_DIM),
+                                );
+                            });
+                        return;
                     }
+
+                    // Step guide pills
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = Vec2::new(10.0, 4.0);
+                        for (num, text) in [
+                            ("1", "Pick two cameras"),
+                            ("2", "Aim at the same scene"),
+                            ("3", "Follow tips or Auto Match"),
+                        ] {
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 5.0;
+                                let (br, _) =
+                                    ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
+                                ui.painter().circle_filled(
+                                    br.center(),
+                                    8.5,
+                                    crate::ui_kit::ACCENT_BLUE,
+                                );
+                                ui.painter().text(
+                                    br.center(),
+                                    egui::Align2::CENTER_CENTER,
+                                    num,
+                                    egui::FontId::proportional(10.5),
+                                    Color32::WHITE,
+                                );
+                                ui.label(
+                                    RichText::new(tr(ui, text))
+                                        .size(11.5)
+                                        .color(Color32::from_gray(205)),
+                                );
+                            });
+                        }
+                    });
+                    ui.add_space(6.0);
+                    crate::ui_kit::divider(ui);
+                    ui.add_space(8.0);
+
+                    // Symmetric Reference <-> Target selector bar
+                    let mut changed = false;
+                    let half_w = ((ui.available_width() - 56.0) / 2.0).max(160.0);
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        ui.vertical(|ui| {
+                            ui.set_width(half_w);
+                            ui.label(
+                                RichText::new(tr(ui, "Reference"))
+                                    .strong()
+                                    .size(11.5)
+                                    .color(REF_COLOUR),
+                            );
+                            changed |=
+                                input_combo(ui, "cam-match-ref", &choices, &mut state.reference);
+                        });
+                        // Swap button with painted vector arrows (avoids missing glyph box)
+                        ui.vertical(|ui| {
+                            ui.add_space(16.0);
+                            let (sr, sresp) =
+                                ui.allocate_exact_size(Vec2::new(36.0, 24.0), Sense::click());
+                            let sresp = sresp
+                                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                .on_hover_text(tr(ui, "Swap reference and target"));
+                            ui.painter().rect_filled(
+                                sr,
+                                3.0,
+                                if sresp.hovered() {
+                                    Color32::from_rgb(0x36, 0x3e, 0x4b)
+                                } else {
+                                    Color32::from_rgb(0x23, 0x28, 0x31)
+                                },
+                            );
+                            let st = Stroke::new(1.3_f32, Color32::WHITE);
+                            let c = sr.center();
+                            ui.painter().line_segment(
+                                [egui::pos2(c.x - 8.0, c.y - 3.5), egui::pos2(c.x + 8.0, c.y - 3.5)],
+                                st,
+                            );
+                            ui.painter().line_segment(
+                                [egui::pos2(c.x + 4.5, c.y - 6.5), egui::pos2(c.x + 8.0, c.y - 3.5)],
+                                st,
+                            );
+                            ui.painter().line_segment(
+                                [egui::pos2(c.x - 8.0, c.y + 3.5), egui::pos2(c.x + 8.0, c.y + 3.5)],
+                                st,
+                            );
+                            ui.painter().line_segment(
+                                [egui::pos2(c.x - 4.5, c.y + 6.5), egui::pos2(c.x - 8.0, c.y + 3.5)],
+                                st,
+                            );
+                            if sresp.clicked() {
+                                std::mem::swap(&mut state.reference, &mut state.target);
+                                std::mem::swap(&mut state.ref_cam, &mut state.tgt_cam);
+                                changed = true;
+                            }
+                        });
+                        ui.vertical(|ui| {
+                            ui.set_width(half_w);
+                            ui.label(
+                                RichText::new(tr(ui, "Target"))
+                                    .strong()
+                                    .size(11.5)
+                                    .color(TARGET_COLOUR),
+                            );
+                            changed |=
+                                input_combo(ui, "cam-match-target", &choices, &mut state.target);
+                        });
+                    });
+                    if changed {
+                        state.reset_measurements();
+                        state.auto = false;
+                        state.undo = None;
+                        state.status.clear();
+                    }
+                    if state.reference.is_some() && state.reference == state.target {
+                        ui.add_space(6.0);
+                        ui.label(
+                            RichText::new(tr(ui, "Choose two different inputs.")).color(WARN),
+                        );
+                        return;
+                    }
+                    ui.add_space(8.0);
+
+                    // Side-by-side 16:9 previews
+                    let stats = state.ref_raw.stats.zip(state.tgt_raw.stats);
+                    let ready = state.ref_raw.fresh >= SETTLE_PICTURES
+                        && state.tgt_raw.fresh >= SETTLE_PICTURES;
+                    ui.horizontal_top(|ui| {
+                        ui.spacing_mut().item_spacing.x = 12.0;
+                        ui.vertical(|ui| {
+                            if preview(
+                                ui,
+                                tr(ui, "Reference"),
+                                REF_COLOUR,
+                                textures[0],
+                                &mut state.ref_area,
+                            ) {
+                                state.ref_raw.reset();
+                                state.ref_final.reset();
+                            }
+                        });
+                        ui.vertical(|ui| {
+                            if preview(
+                                ui,
+                                tr(ui, "Target"),
+                                TARGET_COLOUR,
+                                textures[1],
+                                &mut state.tgt_area,
+                            ) {
+                                state.tgt_raw.reset();
+                                state.tgt_final.reset();
+                            }
+                        });
+                    });
                     ui.add_space(4.0);
-                    if preview(ui, tr(ui, "Target"), TARGET_COLOUR, textures[1], &mut state.tgt_area) {
-                        state.tgt_raw.reset();
-                        state.tgt_final.reset();
-                    }
-                });
-                ui.add_space(6.0);
-                ui.vertical(|ui| {
+                    ui.label(
+                        RichText::new(tr(
+                            ui,
+                            "Drag inside either frame to choose the area to compare.",
+                        ))
+                        .size(10.5)
+                        .color(TEXT_DIM),
+                    );
+                    ui.add_space(8.0);
+
                     let Some((r, t)) = stats else {
-                        ui.label(tr(ui, "Waiting for pictures from both inputs…"));
+                        egui::Frame::new()
+                            .fill(Color32::from_rgb(0x16, 0x1a, 0x22))
+                            .stroke(Stroke::new(1.0_f32, Color32::from_rgb(0x2d, 0x35, 0x42)))
+                            .corner_radius(4.0)
+                            .inner_margin(egui::Margin::symmetric(14, 10))
+                            .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                ui.label(
+                                    RichText::new(tr(ui, "Waiting for live frames from both inputs…"))
+                                        .strong()
+                                        .size(12.5),
+                                );
+                                ui.add_space(4.0);
+                                let ref_ok = state.ref_raw.stats.is_some();
+                                let tgt_ok = state.tgt_raw.stats.is_some();
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 18.0;
+                                    ui.label(
+                                        RichText::new(if ref_ok {
+                                            "● Reference: receiving frames"
+                                        } else {
+                                            "● Reference: no frame yet"
+                                        })
+                                        .size(11.5)
+                                        .color(if ref_ok { GOOD } else { WARN }),
+                                    );
+                                    ui.label(
+                                        RichText::new(if tgt_ok {
+                                            "● Target: receiving frames"
+                                        } else {
+                                            "● Target: no frame yet"
+                                        })
+                                        .size(11.5)
+                                        .color(if tgt_ok { GOOD } else { WARN }),
+                                    );
+                                });
+                                ui.add_space(2.0);
+                                ui.label(
+                                    RichText::new(tr(
+                                        ui,
+                                        "Make sure both selected sources are active and playing (not blank or disconnected).",
+                                    ))
+                                    .size(11.0)
+                                    .color(TEXT_DIM),
+                                );
+                            });
                         return;
                     };
+
+                    // Score + Verdict bar
                     let score = similarity(delta_e(&r, &t));
                     let (words, colour) = verdict(score);
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new(format!("{score:.0}%")).size(30.0).strong().color(colour));
-                        ui.vertical(|ui| {
-                            ui.label(RichText::new(if ready { tr(ui, words) } else { tr(ui, "Measuring…") }).size(15.0).color(colour));
-                            ui.add(egui::ProgressBar::new(score / 100.0).desired_width(200.0).fill(colour));
+                    egui::Frame::new()
+                        .fill(Color32::from_rgb(0x16, 0x1a, 0x22))
+                        .stroke(Stroke::new(1.0_f32, Color32::from_rgb(0x2d, 0x35, 0x42)))
+                        .corner_radius(4.0)
+                        .inner_margin(egui::Margin::symmetric(12, 8))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    RichText::new(format!("{score:.0}%"))
+                                        .size(28.0)
+                                        .strong()
+                                        .color(colour),
+                                );
+                                ui.add_space(6.0);
+                                ui.vertical(|ui| {
+                                    ui.label(
+                                        RichText::new(if ready {
+                                            tr(ui, words)
+                                        } else {
+                                            tr(ui, "Measuring…")
+                                        })
+                                        .size(13.5)
+                                        .strong()
+                                        .color(colour),
+                                    );
+                                    ui.add(
+                                        egui::ProgressBar::new(score / 100.0)
+                                            .desired_width(220.0)
+                                            .fill(colour),
+                                    );
+                                });
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        legend(ui);
+                                    },
+                                );
+                            });
                         });
-                        ui.add_space(10.0);
-                        legend(ui);
-                    });
+                    ui.add_space(8.0);
+
+                    // 2x2 Charts Grid
                     ui.horizontal_top(|ui| {
-                        ui.vertical(|ui| { brightness_chart(ui, &r, &t); ui.add_space(2.0); temperature_chart(ui, &r, &t); });
-                        ui.vertical(|ui| { colour_chart(ui, &r, &t); ui.add_space(2.0); contrast_chart(ui, &r, &t); });
-                    });
-                });
-            });
-            let Some((r, t)) = stats else { return };
-            ui.separator();
-            ui.columns(2, |cols| {
-                let ui = &mut cols[0];
-                ui.label(RichText::new(tr(ui, "What to change on the target camera")).strong());
-                for item in suggest(&r, &t, &state.ref_cam, &state.tgt_cam, fps) {
-                    let colour = if item.matched { GOOD } else { WARN };
-                    ui.horizontal_top(|ui| {
-                        ui.label(RichText::new(if item.matched { "✔" } else { "⚠" }).color(colour));
+                        ui.spacing_mut().item_spacing.x = 12.0;
                         ui.vertical(|ui| {
-                            if !item.summary.is_empty() { ui.label(RichText::new(tr(ui, item.summary)).color(colour).strong()); }
-                            if !item.matched || item.setting != "Exposure" {
-                                ui.label(format!("{}: {}", tr(ui, item.setting), item.value));
-                            }
-                            if !item.note.is_empty() { ui.label(RichText::new(tr(ui, item.note)).weak().small()); }
+                            brightness_chart(ui, &r, &t);
+                            ui.add_space(4.0);
+                            temperature_chart(ui, &r, &t);
+                        });
+                        ui.vertical(|ui| {
+                            colour_chart(ui, &r, &t);
+                            ui.add_space(4.0);
+                            contrast_chart(ui, &r, &t);
                         });
                     });
-                }
-                let ui = &mut cols[1];
-                ui.label(RichText::new(tr(ui, "Match automatically")).strong());
-                ui.label(RichText::new(tr(ui, "Corrects the target picture inside LiveMix. The camera itself is not changed, so you can undo it at any time.")).weak().small());
-                ui.horizontal(|ui| {
-                    if state.auto {
-                        if ui.button(tr(ui, "Stop")).clicked() { stop = true; }
-                        ui.add(egui::ProgressBar::new(state.steps as f32 / MAX_STEPS as f32).desired_width(110.0));
-                    } else if ui.add_sized([150.0, 28.0], egui::Button::new(tr(ui, "Match automatically"))).clicked() {
-                        start = true;
-                    }
-                    if ui.add_enabled(state.undo.is_some(), egui::Button::new(tr(ui, "Undo"))).clicked() { undo = true; }
-                });
-                if let Some(camera) = state.target.and_then(|id| s.input(id))
-                    .and_then(|input| input.sony_camera.as_deref()).filter(|camera| !camera.is_empty()) {
-                    crate::sony_remote::match_controls(ui, camera, delta_ev(&r, &t), wb_mired(&r, &t), fps, !state.auto);
-                }
-                #[cfg(windows)]
-                if let Some(target) = state.target.filter(|id| s.input(*id).is_some_and(|input| {
-                    matches!(&input.kind, crate::Kind::Device { link, .. } if link.starts_with(r"\\?\usb#"))
-                })) {
-                    if ui.add_enabled(!state.auto, egui::Button::new("Apply exposure and white balance to USB camera")).clicked() {
-                        state.hardware_request = Some((target, delta_ev(&r, &t).clamp(-3.0, 3.0), wb_mired(&r, &t).clamp(-100.0, 100.0)));
-                        state.status = "Sending exposure and white balance to the capture driver…".into();
-                    }
-                }
-                if let Some(status) = state.target.and_then(|id| s.input(id)).map(|input| &input.status)
-                    .filter(|status| status.starts_with("USB camera:")) {
-                    ui.label(status);
-                } else if !state.status.is_empty() {
-                    ui.label(&state.status);
-                }
-                ui.add_space(4.0);
-                egui::CollapsingHeader::new(tr(ui, "Camera settings and measuring (optional)")).show(ui, |ui| {
-                    ui.label(RichText::new(tr(ui, "Enter the settings you know to get exact values instead of general advice.")).weak().small());
-                    camera_fields_row(ui, &mut state);
-                    ui.horizontal(|ui| {
-                        if ui.button(tr(ui, "Reset areas")).clicked() {
-                            state.ref_area = DEFAULT_AREA;
-                            state.tgt_area = DEFAULT_AREA;
-                            state.reset_measurements();
+
+                    ui.add_space(8.0);
+                    crate::ui_kit::divider(ui);
+                    ui.add_space(8.0);
+
+                    // Bottom 2-column recommendations & auto-match panel
+                    ui.columns(2, |cols| {
+                        let ui = &mut cols[0];
+                        ui.label(
+                            RichText::new(tr(ui, "What to change on the target camera")).strong(),
+                        );
+                        ui.add_space(4.0);
+                        for item in suggest(&r, &t, &state.ref_cam, &state.tgt_cam, fps) {
+                            let colour = if item.matched { GOOD } else { WARN };
+                            ui.horizontal_top(|ui| {
+                                ui.label(RichText::new("●").color(colour));
+                                ui.vertical(|ui| {
+                                    if !item.summary.is_empty() {
+                                        ui.label(
+                                            RichText::new(tr(ui, item.summary))
+                                                .color(colour)
+                                                .strong(),
+                                        );
+                                    }
+                                    if !item.matched || item.setting != "Exposure" {
+                                        ui.label(format!(
+                                            "{}: {}",
+                                            tr(ui, item.setting),
+                                            item.value
+                                        ));
+                                    }
+                                    if !item.note.is_empty() {
+                                        ui.label(RichText::new(tr(ui, item.note)).weak().small());
+                                    }
+                                });
+                            });
                         }
-                        if ui.button(tr(ui, "Restart measuring")).clicked() { state.reset_measurements(); }
+                        let ui = &mut cols[1];
+                        ui.label(RichText::new(tr(ui, "Match automatically")).strong());
+                        ui.label(
+                            RichText::new(tr(
+                                ui,
+                                "Corrects the target picture inside LiveMix. The camera itself is not changed, so you can undo it at any time.",
+                            ))
+                            .weak()
+                            .small(),
+                        );
+                        ui.add_space(6.0);
+                        ui.horizontal(|ui| {
+                            if state.auto {
+                                if crate::ui_kit::secondary_btn(ui, "Stop").clicked() {
+                                    stop = true;
+                                }
+                                ui.add(
+                                    egui::ProgressBar::new(state.steps as f32 / MAX_STEPS as f32)
+                                        .desired_width(120.0),
+                                );
+                            } else if crate::ui_kit::primary_btn(ui, "Match automatically")
+                                .clicked()
+                            {
+                                start = true;
+                            }
+                            if ui
+                                .add_enabled(
+                                    state.undo.is_some(),
+                                    egui::Button::new(tr(ui, "Undo"))
+                                        .min_size(Vec2::new(68.0, 26.0))
+                                        .corner_radius(3.0),
+                                )
+                                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                .clicked()
+                            {
+                                undo = true;
+                            }
+                        });
+                        if let Some(camera) = state
+                            .target
+                            .and_then(|id| s.input(id))
+                            .and_then(|input| input.sony_camera.as_deref())
+                            .filter(|camera| !camera.is_empty())
+                        {
+                            crate::sony_remote::match_controls(
+                                ui,
+                                camera,
+                                delta_ev(&r, &t),
+                                wb_mired(&r, &t),
+                                fps,
+                                !state.auto,
+                            );
+                        }
+                        #[cfg(windows)]
+                        if let Some(target) = state.target.filter(|id| {
+                            s.input(*id).is_some_and(|input| {
+                                matches!(&input.kind, crate::Kind::Device { link, .. } if link.starts_with(r"\\?\usb#"))
+                            })
+                        }) {
+                            if ui
+                                .add_enabled(
+                                    !state.auto,
+                                    egui::Button::new(
+                                        "Apply exposure and white balance to USB camera",
+                                    ),
+                                )
+                                .clicked()
+                            {
+                                state.hardware_request = Some((
+                                    target,
+                                    delta_ev(&r, &t).clamp(-3.0, 3.0),
+                                    wb_mired(&r, &t).clamp(-100.0, 100.0),
+                                ));
+                                state.status =
+                                    "Sending exposure and white balance to the capture driver…"
+                                        .into();
+                            }
+                        }
+                        if let Some(status) = state
+                            .target
+                            .and_then(|id| s.input(id))
+                            .map(|input| &input.status)
+                            .filter(|status| status.starts_with("USB camera:"))
+                        {
+                            ui.label(status);
+                        } else if !state.status.is_empty() {
+                            ui.label(&state.status);
+                        }
+                        ui.add_space(6.0);
+                        egui::CollapsingHeader::new(tr(
+                            ui,
+                            "Camera settings and measuring (optional)",
+                        ))
+                        .show(ui, |ui| {
+                            ui.label(
+                                RichText::new(tr(
+                                    ui,
+                                    "Enter the settings you know to get exact values instead of general advice.",
+                                ))
+                                .weak()
+                                .small(),
+                            );
+                            camera_fields_row(ui, &mut state);
+                            ui.horizontal(|ui| {
+                                if ui.button(tr(ui, "Reset areas")).clicked() {
+                                    state.ref_area = DEFAULT_AREA;
+                                    state.tgt_area = DEFAULT_AREA;
+                                    state.reset_measurements();
+                                }
+                                if ui.button(tr(ui, "Restart measuring")).clicked() {
+                                    state.reset_measurements();
+                                }
+                            });
+                        });
                     });
                 });
-            });
         });
-    });
     if start {
         if let Some(input) = state.target.and_then(|id| s.input_mut(id)) {
             state.undo = Some(input.colour_adjust);

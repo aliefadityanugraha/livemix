@@ -1435,6 +1435,8 @@ pub enum PickKind {
     Folder,
     /// A text file for a Teleprompter script: the input it replaces, or None for the Add Input dialog.
     Script(Option<u32>),
+    /// Relink a missing or moved media/title file for an existing input.
+    Relink(u32),
 }
 
 fn picture_files(folder: &str) -> Vec<std::path::PathBuf> {

@@ -401,6 +401,7 @@ impl App {
         let (scope_jobs, scope_images) = scopes::worker();
         Self {
             applied_theme: s.cfg.theme,
+            applied_theme_cfg: s.cfg.theme_cfg,
             last_autosave: LastAutosave::new(&s, screenshot.is_none()),
             s,
             frame: 0,
@@ -433,6 +434,7 @@ impl App {
             vcam_sender: None,
             exit_confirm_open: false,
             allow_exit: false,
+            was_minimized: false,
             srt_outputs: Default::default(),
             stream_outputs: Default::default(),
             stream_retry: Default::default(),
@@ -1210,7 +1212,7 @@ impl App {
                             }
                             feed.gpu_size = Some(picture.size);
                             if let Some(texture) = &feed.tex {
-                                pending_gpu.push(GpuUpload {
+                                let mut upload = GpuUpload {
                                     picture,
                                     texture: texture.clone(),
                                     resize,
@@ -1220,7 +1222,18 @@ impl App {
                                         colour: inp.colour_adjust,
                                         extra: inp.colour_fx.clone(),
                                     },
-                                });
+                                };
+                                // Keep only the latest pending upload per texture so minimized
+                                // windows cannot accumulate hundreds of queued D3D11 imports.
+                                if let Some(existing) = pending_gpu
+                                    .iter_mut()
+                                    .find(|u| u.texture.id() == upload.texture.id())
+                                {
+                                    upload.resize |= existing.resize;
+                                    *existing = upload;
+                                } else {
+                                    pending_gpu.push(upload);
+                                }
                             }
                         }
                         let fr = sh.frame.lock().ok().and_then(|mut f| f.take());
@@ -2042,18 +2055,24 @@ impl App {
         } else {
             Vec::new()
         };
-        let record_due = self
-            .composed_recordings()
-            .any(|r| self.can_capture_from_window(r))
+        let minimized = ctx.input(|i| i.viewport().minimized.unwrap_or(false))
+            || ctx.screen_rect().width() < 16.0
+            || ctx.screen_rect().height() < 16.0;
+        let record_due = !minimized
+            && self
+                .composed_recordings()
+                .any(|r| self.can_capture_from_window(r))
             && now >= self.next_record_frame
             && self.program.lock().unwrap().error.is_some();
-        let web_video_due = self
-            .s
-            .remote
-            .as_ref()
-            .is_some_and(|r| r.wants_video_due(Instant::now()));
-        let want =
-            record_due || web_video_due || (got.is_none() && (check_due || self.s.snapshot_req));
+        let web_video_due = !minimized
+            && self
+                .s
+                .remote
+                .as_ref()
+                .is_some_and(|r| r.wants_video_due(Instant::now()));
+        let want = record_due
+            || web_video_due
+            || (!minimized && got.is_none() && (check_due || self.s.snapshot_req));
         if want && !self.shot_pending {
             self.shot_pending = true;
             self.shot_recording = record_due.then_some(now);
@@ -2232,6 +2251,37 @@ impl App {
                                         result.err().unwrap_or_default(),
                                     );
                                 });
+                            }
+                        }
+                        (media::PickKind::Relink(id), _) => {
+                            if let Some(input) = self.s.input_mut(id) {
+                                let path_buf = std::path::Path::new(&p);
+                                match &mut input.kind {
+                                    Kind::VideoFile { path }
+                                    | Kind::AudioFile { path }
+                                    | Kind::ImageFile { path }
+                                    | Kind::Presentation { path } => {
+                                        *path = p.clone();
+                                        input.restart_req = true;
+                                        input.status.clear();
+                                        input.pos = 0.0;
+                                    }
+                                    Kind::GtTitle {
+                                        path,
+                                        document,
+                                        texts,
+                                    } => {
+                                        if let Ok(doc) = crate::gt::Document::load(path_buf) {
+                                            *texts = doc.fields.clone();
+                                            *document = Some(std::sync::Arc::new(doc));
+                                            *path = p.clone();
+                                            input.status.clear();
+                                        }
+                                    }
+                                    _ => {}
+                                }
+                                let draft_id = egui::Id::new(("relink-path", id));
+                                ctx.data_mut(|data| data.insert_temp(draft_id, p));
                             }
                         }
                         (media::PickKind::Script(target), _) => {

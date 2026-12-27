@@ -171,6 +171,7 @@ pub(crate) fn replay_windows(ctx: &egui::Context, s: &mut Switcher, t: f64) {
             .id(egui::Id::new("Instant Replay Setup"))
             .open(&mut s.replay_setup_open)
             .collapsible(false)
+            .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
             .fixed_size([win_w, (scroll_h + 100.0).min(screen.height() - 60.0)])
             .constrain(true)
             .show(ctx, |ui| {

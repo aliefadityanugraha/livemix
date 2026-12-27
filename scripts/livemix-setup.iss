@@ -3,7 +3,7 @@
 ; Then compile setup:   iscc .\scripts\livemix-setup.iss
 
 #ifndef AppVersion
-  #define AppVersion "0.0.1-alpha.4"
+  #define AppVersion "0.0.1-alpha.8"
 #endif
 
 #define AppName "LiveMix"

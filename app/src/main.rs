@@ -6,12 +6,17 @@
 
 mod audio;
 mod automation;
+mod bundle;
+mod caption;
 mod clap;
 mod colour_fx;
 mod controls;
 mod countdown;
 #[cfg(target_os = "macos")]
 #[path = "decklink_macos.rs"]
+mod decklink;
+#[cfg(target_os = "linux")]
+#[path = "decklink_linux.rs"]
 mod decklink;
 #[cfg(windows)]
 mod decklink;
@@ -25,12 +30,17 @@ mod dsp;
 mod dx_interop;
 mod ffmpeg_media;
 mod gt;
+mod history;
 #[cfg(test)]
 mod livecheck;
+mod livedata;
 mod locale;
 mod master_audio;
 #[cfg(target_os = "macos")]
 #[path = "media_macos.rs"]
+mod media;
+#[cfg(target_os = "linux")]
+#[path = "media_linux.rs"]
 mod media;
 #[cfg(windows)]
 mod media;
@@ -221,13 +231,14 @@ fn main() -> eframe::Result<()> {
             .with_inner_size([1600.0, 900.0])
             .with_min_inner_size([1000.0, 640.0])
             .with_icon(Arc::clone(&icon))
-            .with_title("LiveMix by aliefadityanugraha"),
+            .with_title(concat!("LiveMix v", env!("CARGO_PKG_VERSION"))),
         ..Default::default()
     };
     eframe::run_native(
         "LiveMix",
         options,
         Box::new(move |cc| {
+            apply_fonts(&cc.egui_ctx);
             if screenshot.is_some() {
                 return Ok(Box::new(startup::initialize(
                     &cc.egui_ctx,
@@ -240,8 +251,60 @@ fn main() -> eframe::Result<()> {
     )
 }
 
+/// Installs the bundled Poppins font (SIL OFL 1.1) as the primary UI font for both
+/// proportional and monospace text, keeping egui's built-in fallback chain for icons/emojis.
+pub(crate) fn apply_fonts(ctx: &egui::Context) {
+    let flag = egui::Id::new("poppins-fonts-installed");
+    if ctx.data(|d| d.get_temp::<bool>(flag).unwrap_or(false)) {
+        return;
+    }
+    let mut fonts = egui::FontDefinitions::default();
+    fonts.font_data.insert(
+        "poppins".to_owned(),
+        Arc::new(egui::FontData::from_static(include_bytes!(
+            "../assets/fonts/Poppins-Regular.ttf"
+        ))),
+    );
+    fonts.font_data.insert(
+        "poppins-semibold".to_owned(),
+        Arc::new(egui::FontData::from_static(include_bytes!(
+            "../assets/fonts/Poppins-SemiBold.ttf"
+        ))),
+    );
+    fonts
+        .families
+        .entry(egui::FontFamily::Proportional)
+        .or_default()
+        .insert(0, "poppins".to_owned());
+    fonts
+        .families
+        .entry(egui::FontFamily::Monospace)
+        .or_default()
+        .insert(0, "poppins".to_owned());
+    let mut semibold_family = vec!["poppins-semibold".to_owned(), "poppins".to_owned()];
+    if let Some(fallback) = fonts.families.get(&egui::FontFamily::Proportional) {
+        for name in fallback {
+            if !semibold_family.contains(name) {
+                semibold_family.push(name.clone());
+            }
+        }
+    }
+    fonts.families.insert(
+        egui::FontFamily::Name("poppins-semibold".into()),
+        semibold_family,
+    );
+    ctx.set_fonts(fonts);
+    ctx.all_styles_mut(|style| {
+        if let Some(font_id) = style.text_styles.get_mut(&egui::TextStyle::Heading) {
+            font_id.family = egui::FontFamily::Name("poppins-semibold".into());
+        }
+    });
+    ctx.data_mut(|d| d.insert_temp(flag, true));
+}
+
 // ozzzzzs::a (0x060039c0) selects the palette independently of the layout.
 fn apply_style(ctx: &egui::Context, theme: InterfaceTheme) {
+    apply_fonts(ctx);
     let mut v = egui::Visuals::dark();
     v.panel_fill = BG;
     v.window_fill = WINDOW;
@@ -262,86 +325,8 @@ fn apply_style(ctx: &egui::Context, theme: InterfaceTheme) {
     style.spacing.item_spacing = Vec2::new(4.0, 4.0);
     style.spacing.button_padding = Vec2::new(6.0, 3.0);
     if theme != InterfaceTheme::Classic {
-        let palette = match theme {
-            InterfaceTheme::Graphite => [
-                [25, 25, 27],
-                [35, 35, 38],
-                [18, 18, 20],
-                [48, 48, 53],
-                [65, 65, 72],
-                [140, 189, 174],
-            ],
-            InterfaceTheme::Slate => [
-                [21, 31, 33],
-                [29, 44, 46],
-                [14, 23, 25],
-                [39, 56, 58],
-                [53, 76, 79],
-                [109, 199, 191],
-            ],
-            InterfaceTheme::Midnight => [
-                [20, 17, 32],
-                [31, 25, 49],
-                [14, 11, 24],
-                [45, 36, 65],
-                [65, 51, 93],
-                [182, 147, 255],
-            ],
-            _ => [
-                [17, 23, 33],
-                [24, 32, 45],
-                [13, 19, 28],
-                [35, 45, 60],
-                [49, 65, 86],
-                [111, 167, 246],
-            ],
-        }
-        .map(|[r, g, b]| Color32::from_rgb(r, g, b));
-        let [panel, window, extreme, button, hovered, accent] = palette;
-        let edge = hovered.gamma_multiply(0.8);
-        v.panel_fill = panel;
-        v.window_fill = window;
-        v.extreme_bg_color = extreme;
-        v.faint_bg_color = Color32::from_white_alpha(9);
-        v.window_corner_radius = egui::CornerRadius::same(10);
-        v.menu_corner_radius = egui::CornerRadius::same(8);
-        v.window_stroke = Stroke::new(1.25_f32, hovered.gamma_multiply(1.15));
-        v.window_shadow = egui::epaint::Shadow {
-            offset: [0, 8],
-            blur: 24,
-            spread: 2,
-            color: Color32::from_black_alpha(185),
-        };
-        v.popup_shadow = egui::epaint::Shadow {
-            offset: [0, 4],
-            blur: 14,
-            spread: 1,
-            color: Color32::from_black_alpha(165),
-        };
-        v.selection.bg_fill = accent.gamma_multiply(0.43);
-        v.selection.stroke = Stroke::new(1.0_f32, accent);
-        for widget in [
-            &mut v.widgets.inactive,
-            &mut v.widgets.hovered,
-            &mut v.widgets.active,
-            &mut v.widgets.open,
-        ] {
-            widget.corner_radius = egui::CornerRadius::same(6);
-            widget.expansion = 0.0;
-        }
-        v.widgets.inactive.bg_fill = button;
-        v.widgets.inactive.weak_bg_fill = v.widgets.inactive.bg_fill;
-        v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, edge);
-        v.widgets.hovered.bg_fill = hovered;
-        v.widgets.hovered.weak_bg_fill = v.widgets.hovered.bg_fill;
-        v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, accent);
-        v.widgets.active.bg_fill = v.selection.bg_fill;
-        v.widgets.active.weak_bg_fill = v.selection.bg_fill;
-        v.widgets.active.bg_stroke = v.selection.stroke;
-        style.spacing.window_margin = egui::Margin::same(14);
-        style.spacing.menu_margin = egui::Margin::same(8);
-        style.spacing.item_spacing = Vec2::new(8.0, 6.0);
-        style.spacing.button_padding = Vec2::new(10.0, 5.0);
+        ui::theme::apply_theme(ctx, &ui::theme::ThemeConfig::default());
+        return;
     }
     style.visuals = v;
     ctx.set_style(style);
@@ -453,12 +438,19 @@ impl DelayFeed {
 
 /// Applies a Telestrator stroke received from the web page to the first Telestrator input.
 fn apply_telestroke(s: &mut Switcher, message: automation::StrokeMessage) {
-    let Some(id) = s
-        .inputs
-        .iter()
-        .find(|input| matches!(input.kind, Kind::Telestrator { .. }))
+    let target_id = message
+        .input
+        .and_then(|num| num.checked_sub(1))
+        .and_then(|idx| s.inputs.get(idx))
+        .filter(|input| matches!(input.kind, Kind::Telestrator { .. }))
         .map(|input| input.id)
-    else {
+        .or_else(|| {
+            s.inputs
+                .iter()
+                .find(|input| matches!(input.kind, Kind::Telestrator { .. }))
+                .map(|input| input.id)
+        });
+    let Some(id) = target_id else {
         return;
     };
     let Some(input) = s.input_mut(id) else { return };
@@ -573,6 +565,7 @@ struct App {
     s: Switcher,
     last_autosave: LastAutosave,
     applied_theme: InterfaceTheme,
+    applied_theme_cfg: ui::theme::ThemeConfig,
     frame: u64,
     screenshot: Option<String>,
     shot_pending: bool,
@@ -606,6 +599,7 @@ struct App {
     vcam_sender: Option<vcam::Sender>,
     exit_confirm_open: bool,
     allow_exit: bool,
+    was_minimized: bool,
     srt_outputs: [Option<(([u32; 2], f64), stream::Output)>; OUTPUT_COUNT],
     stream_outputs: [Option<StreamGroup>; stream::COUNT],
     /// When a stream or SRT output that lost its connection may be started again.
@@ -1123,11 +1117,21 @@ fn safe_name(s: &str) -> String {
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         let screen = ctx.screen_rect().size();
+        let minimized = ctx.input(|i| i.viewport().minimized.unwrap_or(false))
+            || screen.x < 16.0
+            || screen.y < 16.0;
         self.probe.begin([screen.x, screen.y]);
         locale::set(ctx, self.s.cfg.language);
-        if self.applied_theme != self.s.cfg.theme {
+        if self.applied_theme != self.s.cfg.theme || self.applied_theme_cfg != self.s.cfg.theme_cfg
+        {
             self.applied_theme = self.s.cfg.theme;
-            apply_style(ctx, self.applied_theme);
+            self.applied_theme_cfg = self.s.cfg.theme_cfg;
+            if self.applied_theme == InterfaceTheme::Classic {
+                apply_style(ctx, self.applied_theme);
+            } else {
+                apply_fonts(ctx);
+                ui::theme::apply_theme(ctx, &self.applied_theme_cfg);
+            }
         }
         let now = Instant::now();
         self.performance.update(now, || {
@@ -1158,7 +1162,7 @@ impl eframe::App for App {
             let dt = if self.frame == 0 {
                 1.0 / rate
             } else {
-                (t - previous_picture).max(0.0) as f32
+                (t - previous_picture).clamp(0.0, 0.1) as f32
             };
             self.s.tick(t, dt);
             self.s.ui_frame += 1;
@@ -1186,7 +1190,24 @@ impl eframe::App for App {
             apply_telestroke(&mut self.s, stroke);
         }
         automation::State::tick(&mut self.s, now);
+        self.s.tick_livedata(now);
+        self.s.caption.tick(now);
         self.tally_sender.tick(&self.s, now);
+        if !minimized && !ctx.wants_keyboard_input() {
+            let (undo_key, redo_key) = ctx.input(|i| {
+                let ctrl = i.modifiers.ctrl || i.modifiers.mac_cmd;
+                let shift = i.modifiers.shift;
+                let undo = ctrl && !shift && i.key_pressed(egui::Key::Z);
+                let redo = (ctrl && i.key_pressed(egui::Key::Y))
+                    || (ctrl && shift && i.key_pressed(egui::Key::Z));
+                (undo, redo)
+            });
+            if undo_key {
+                self.s.undo_last();
+            } else if redo_key {
+                self.s.redo_last();
+            }
+        }
         if self.s.remote.is_some() {
             let mut outputs: Vec<(&'static str, u64)> = Vec::new();
             outputs.extend(
@@ -1233,6 +1254,29 @@ impl eframe::App for App {
         self.update_media(ctx, video_due);
         self.probe.mark("media");
         self.update_levels();
+        self.update_recording(t);
+        self.probe.mark("recording");
+        if minimized {
+            // Keep media, audio, recording lifecycle, tally and automation alive while minimized,
+            // but skip UI layout, 0x0 GPU draws and screenshots to prevent Windows driver hangs/crashes.
+            self.was_minimized = true;
+            self.last_autosave.tick(&mut self.s);
+            self.controls.feedback(&self.s);
+            self.shot_pending = false;
+            self.shot_recording = None;
+            // Poll at 10 Hz while minimized to reduce wglSwapBuffers churn on Windows;
+            // restoring the window wakes eframe immediately via OS events.
+            ctx.request_repaint_after_secs(0.1);
+            self.probe.end();
+            return;
+        }
+        let restored = self.was_minimized;
+        if restored {
+            self.was_minimized = false;
+            if self.next_record_frame < t {
+                self.next_record_frame = t;
+            }
+        }
         // Always running: the integrated loudness must hear the whole show, not only the time
         // the mixer is on screen.
         {
@@ -1242,14 +1286,26 @@ impl eframe::App for App {
             let (end, count) = self.loudness_cursor.window(now, 800);
             if count > 0 {
                 let packet = self.mix_audio_site(SRC_OUTPUT, mixer::SITE_METER, end, count);
+                if self.s.caption.cfg.enabled
+                    && !self.s.caption.paused
+                    && self.s.caption.cfg.profile != crate::caption::CaptionProfile::MockTest
+                    && self.s.caption.cfg.direct_mic_id.trim().is_empty()
+                {
+                    let bus = self.s.caption.cfg.audio_bus;
+                    if bus == 0 || bus >= 8 {
+                        self.s.caption.bus.push_stereo_48k(&packet);
+                    } else {
+                        let bus_pkt =
+                            self.mix_audio_site(AUDIO_BUS_ROUTE | (1u32 << bus), 2, end, count);
+                        self.s.caption.bus.push_stereo_48k(&bus_pkt);
+                    }
+                }
                 self.s.program_audio_level = audio::stereo_peaks(&packet);
                 self.loudness.process(&packet);
                 self.loudness_reading = self.loudness.reading();
             }
         }
         self.probe.mark("levels");
-        self.update_recording(t);
-        self.probe.mark("recording");
         if ctx.input(|input| input.viewport().close_requested()) && !self.allow_exit {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.exit_confirm_open = true;
@@ -1289,6 +1345,7 @@ impl eframe::App for App {
                 .constrain(true)
                 .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
                 .default_width(400.0)
+                .max_size([480.0, (ctx.screen_rect().height() - 48.0).max(200.0)])
                 .show(ctx, |ui| {
                     ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
                     if busy {
@@ -1533,19 +1590,21 @@ impl eframe::App for App {
         input_preview_window(ctx, &mut self.s, picture_time, browser);
         self.probe.mark("windows");
 
-        self.handle_screenshots(ctx, t);
+        if !restored {
+            self.handle_screenshots(ctx, t);
+        }
         self.finish_frame(ctx, t, render_started);
         self.probe.mark("finish");
         self.probe.end();
         if self.s.cfg.lock_refresh {
             // Pace at ~60 Hz without blocking SwapBuffers on multiple monitors' VSyncs.
-            let wait = (1.0 / 60.0 - render_started.elapsed().as_secs_f32()).max(0.001);
+            let wait = (1.0 / 60.0 - render_started.elapsed().as_secs_f32()).clamp(0.004, 0.05);
             ctx.request_repaint_after_secs(wait);
         } else {
-            // Repaint at the next project deadline. UI events can still wake egui earlier.
+            // Repaint at the next project deadline (floor at 4 ms to prevent 100% CPU busy-loops).
             let remaining =
                 (self.video_clock.next_deadline() - t - render_started.elapsed().as_secs_f64())
-                    .max(0.0) as f32;
+                    .clamp(0.004, 0.25) as f32;
             ctx.request_repaint_after_secs(remaining);
         }
     }
@@ -1658,6 +1717,7 @@ mod position_tests {
             width,
             clear: false,
             undo: false,
+            input: None,
         };
         apply_telestroke(&mut s, message(vec![[0.25, 0.5], [1.5, -1.0]], Some(0.01)));
         let strokes = match &s.input(id).unwrap().kind {

@@ -6,19 +6,19 @@ The repository root contains documentation and CI. The Rust crate is in `app/`. 
 
 | Area | Files under `app/src/` |
 | --- | --- |
-| Entry point, shared application types, update loop, feature lifecycle | `main.rs`, `app.rs`, `model.rs` |
+| Entry point, core state, startup, history, locale, diagnostics | `main.rs`, `app.rs`, `model.rs`, `startup.rs`, `history.rs`, `locale.rs`, `slowframe.rs`, `selftest.rs` |
 | Switching desk, monitors, MultiView and output windows | `desk.rs` |
-| Input tiles and input settings | `sources.rs` |
-| Settings window, dialogs and shared widgets | `settings.rs`, `ui.rs` |
+| Input tiles, input settings and camera matching | `sources.rs`, `cammatch.rs` |
+| Settings window, pages and XML settings import/export | `settings.rs`, `settings/about.rs`, `settings/display.rs`, `settings/external.rs`, `settings/recording.rs`, `settings/tally.rs`, `settings/web.rs`, `settings_xml.rs` |
+| Dialogs, theming, vector icons and studio tools | `ui.rs`, `ui_kit.rs`, `ui/theme.rs`, `ui/gradients.rs`, `ui/icons.rs`, `ui/widgets.rs`, `ui/setup.rs`, `ui/vertical_editor.rs`, `ui/caption.rs`, `ui/livedata.rs`, `ui/audio_check.rs`, `ui/categories.rs`, `ui/video_call.rs` |
+| Live Caption pipeline (audio tap, browser, Whisper, Deepgram, export) | `caption/mod.rs`, `caption/bus.rs`, `caption/browser.rs`, `caption/local.rs`, `caption/stt.rs`, `caption/failover.rs`, `caption/export.rs` |
+| Titles, Live Data, timers and clocks | `gt.rs`, `gt/json.rs`, `gt/editor.rs`, `livedata.rs`, `timing.rs`, `countdown.rs`, `production_clock.rs` |
 | Replay session, engine, setup and controller | `replay.rs`, `replay/engine.rs`, `replay/ui.rs`, `replay/controller.rs` |
-| Recording, scopes and output scheduling | `outputs.rs` |
-| Project presets and legacy import/export | `preset.rs` |
-| Media backends and shared frame types | `media.rs` (Windows), `media_macos.rs`, `media_common.rs` |
-| Program composition, scopes and GPU transfers | `program.rs`, `render.rs`, `scopes.rs`, `performance.rs`, `dx_interop.rs` |
-| Mixing, capture, monitoring and per-input processing | `audio.rs`, `dsp.rs`, `mixer.rs` |
-| Physical and network I/O | `decklink.rs`, `decklink_macos.rs`, `ndi.rs`, `omt.rs`, `srt.rs`, `stream.rs` |
-| Presentation conversion and output integration tests | `slides.rs`, `livecheck.rs` |
-| Titles and operator controls | `gt.rs`, `timing.rs`, `automation.rs`, `midi.rs`, `ptz.rs` |
+| Outputs, recording, presets, bundles and virtual camera | `outputs.rs`, `preset.rs`, `bundle.rs`, `disk_speed.rs`, `reconnect.rs`, `vcam.rs` |
+| Media backends and shared frame types | `media.rs` (Windows), `media_macos.rs`, `media_linux.rs`, `media_common.rs`, `ffmpeg_media.rs`, `directshow.rs`, `web_input.rs`, `video_call.rs`, `slides.rs` |
+| Program composition, scopes, colour FX and GPU transfers | `program.rs`, `render.rs`, `scopes.rs`, `colour_fx.rs`, `performance.rs`, `dx_interop.rs` |
+| Mixing, capture, monitoring, DSP and CLAP plugins | `audio.rs`, `dsp.rs`, `mixer.rs`, `master_audio.rs`, `clap.rs` |
+| Physical/network I/O, automation and operator controls | `decklink.rs`, `decklink_macos.rs`, `decklink_linux.rs`, `decklink_keyer_macos.rs`, `decklink_pixels.rs`, `ndi.rs`, `omt.rs`, `omt_record.rs`, `srt.rs`, `stream.rs`, `hyperdeck.rs`, `sony_remote.rs`, `automation.rs`, `rhai_script.rs`, `controls.rs`, `shortcut_ops.rs`, `midi.rs`, `ptz.rs`, `tally.rs`, `livecheck.rs` |
 
 ## Implementation checks
 

@@ -1,7 +1,7 @@
 //! JSON title template loader (`formatVersion: 1`) plus built-in templates and user template discovery.
 
 use super::*;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// Built-in original JSON title templates embedded directly in the binary.
 pub(crate) const BUILTIN_TITLES: [(&str, &str, &str); 4] = [
@@ -124,7 +124,7 @@ pub(super) fn load_builtin(id: &str) -> Result<Document> {
 }
 
 /// Parses a `#RRGGBBAA` or `#RRGGBB` hex color string into `Color32`.
-fn parse_hex_rgba(s: &str) -> Color32 {
+pub(crate) fn parse_hex_rgba(s: &str) -> Color32 {
     let h = s.trim().trim_start_matches('#');
     let byte = |i: usize| -> Option<u8> { u8::from_str_radix(h.get(i..i + 2)?, 16).ok() };
     match h.len() {
@@ -143,18 +143,27 @@ fn parse_hex_rgba(s: &str) -> Color32 {
     }
 }
 
-#[derive(Deserialize)]
-struct JsonTitle {
+pub(crate) fn format_hex_rgba(c: Color32) -> String {
+    let [r, g, b, a] = c.to_srgba_unmultiplied();
+    if a == 255 {
+        format!("#{r:02X}{g:02X}{b:02X}")
+    } else {
+        format!("#{r:02X}{g:02X}{b:02X}{a:02X}")
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(crate) struct JsonTitle {
     #[serde(rename = "formatVersion", default = "default_one_u32")]
-    format_version: u32,
+    pub(crate) format_version: u32,
     #[serde(default = "default_width")]
-    width: f32,
+    pub(crate) width: f32,
     #[serde(default = "default_height")]
-    height: f32,
+    pub(crate) height: f32,
     #[serde(default)]
-    nodes: Vec<JsonNode>,
+    pub(crate) nodes: Vec<JsonNode>,
     #[serde(default)]
-    storyboards: Vec<JsonStoryboard>,
+    pub(crate) storyboards: Vec<JsonStoryboard>,
 }
 
 fn default_one_u32() -> u32 {
@@ -173,68 +182,82 @@ fn default_true() -> bool {
     true
 }
 
-#[derive(Deserialize)]
-struct JsonPoint {
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(crate) struct JsonPoint {
     #[serde(default)]
-    x: f32,
+    pub(crate) x: f32,
     #[serde(default)]
-    y: f32,
+    pub(crate) y: f32,
 }
 
-#[derive(Deserialize)]
-struct JsonStop {
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(crate) struct JsonStop {
     #[serde(default)]
-    position: f32,
+    pub(crate) position: f32,
     #[serde(default)]
-    color: String,
+    pub(crate) color: String,
 }
 
-#[derive(Deserialize)]
-struct JsonBrush {
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(crate) struct JsonBrush {
     #[serde(default)]
-    kind: String,
+    pub(crate) kind: String,
     #[serde(default)]
-    color: String,
-    start: Option<JsonPoint>,
-    end: Option<JsonPoint>,
-    #[serde(default)]
-    stops: Vec<JsonStop>,
+    pub(crate) color: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) start: Option<JsonPoint>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) end: Option<JsonPoint>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) stops: Vec<JsonStop>,
 }
 
-#[derive(Deserialize)]
-struct JsonField {
-    #[serde(default)]
-    label: String,
+impl JsonBrush {
+    pub(crate) fn solid(color: Color32) -> Self {
+        Self {
+            kind: "solid".into(),
+            color: format_hex_rgba(color),
+            start: None,
+            end: None,
+            stops: Vec::new(),
+        }
+    }
 }
 
-#[derive(Deserialize)]
-struct JsonText {
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(crate) struct JsonField {
     #[serde(default)]
-    string: String,
+    pub(crate) label: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(crate) struct JsonText {
+    #[serde(default)]
+    pub(crate) string: String,
     #[serde(rename = "fontFamily", default = "default_font")]
-    font_family: String,
+    pub(crate) font_family: String,
     #[serde(rename = "fontSize", default = "default_font_size")]
-    font_size: f32,
+    pub(crate) font_size: f32,
     #[serde(default = "default_weight")]
-    weight: u16,
+    pub(crate) weight: u16,
     #[serde(default)]
-    italic: bool,
+    pub(crate) italic: bool,
     #[serde(default)]
-    uppercase: bool,
+    pub(crate) uppercase: bool,
     #[serde(default)]
-    wrap: bool,
+    pub(crate) wrap: bool,
     #[serde(rename = "lineSpacing", default)]
-    line_spacing: f32,
+    pub(crate) line_spacing: f32,
     #[serde(default)]
-    alignment: String,
+    pub(crate) alignment: String,
     #[serde(rename = "verticalAlignment", default)]
-    vertical_alignment: String,
+    pub(crate) vertical_alignment: String,
     #[serde(default)]
-    fit: String,
+    pub(crate) fit: String,
 }
 
 fn default_font() -> String {
-    "Segoe UI".into()
+    "Inter".into()
 }
 fn default_font_size() -> f32 {
     32.0
@@ -243,62 +266,242 @@ fn default_weight() -> u16 {
     400
 }
 
-#[derive(Deserialize)]
-struct JsonNode {
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(crate) struct JsonNode {
     #[serde(default)]
-    name: String,
+    pub(crate) name: String,
     #[serde(default)]
-    kind: String,
+    pub(crate) kind: String,
     #[serde(default)]
-    x: f32,
+    pub(crate) x: f32,
     #[serde(default)]
-    y: f32,
+    pub(crate) y: f32,
     #[serde(default)]
-    width: f32,
+    pub(crate) width: f32,
     #[serde(default)]
-    height: f32,
+    pub(crate) height: f32,
     #[serde(rename = "cornerRadius", default)]
-    corner_radius: f32,
+    pub(crate) corner_radius: f32,
     #[serde(default)]
-    rotation: f32,
+    pub(crate) rotation: f32,
     #[serde(default = "default_one_f32")]
-    opacity: f32,
+    pub(crate) opacity: f32,
     #[serde(default = "default_true")]
-    visible: bool,
-    fill: Option<JsonBrush>,
-    stroke: Option<JsonBrush>,
+    pub(crate) visible: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) fill: Option<JsonBrush>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) stroke: Option<JsonBrush>,
     #[serde(rename = "strokeWidth", default)]
-    stroke_width: f32,
-    field: Option<JsonField>,
-    text: Option<JsonText>,
+    pub(crate) stroke_width: f32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) field: Option<JsonField>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) text: Option<JsonText>,
 }
 
-#[derive(Deserialize)]
-struct JsonAnim {
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(crate) struct JsonAnim {
     #[serde(default)]
-    target: String,
+    pub(crate) target: String,
     #[serde(default)]
-    effect: String,
+    pub(crate) effect: String,
     #[serde(default)]
-    direction: String,
+    pub(crate) direction: String,
     #[serde(default)]
-    delay: f32,
+    pub(crate) delay: f32,
     #[serde(default)]
-    duration: f32,
+    pub(crate) duration: f32,
     #[serde(default)]
-    easing: String,
+    pub(crate) easing: String,
     #[serde(rename = "fromCenter", default)]
-    from_center: bool,
+    pub(crate) from_center: bool,
     #[serde(default)]
-    reverse: bool,
+    pub(crate) reverse: bool,
 }
 
-#[derive(Deserialize)]
-struct JsonStoryboard {
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(crate) struct JsonStoryboard {
     #[serde(default)]
-    kind: String,
+    pub(crate) kind: String,
     #[serde(default)]
-    animations: Vec<JsonAnim>,
+    pub(crate) animations: Vec<JsonAnim>,
+}
+
+pub(crate) fn load_json_title_raw(path: &Path) -> Result<JsonTitle> {
+    let raw = std::fs::read_to_string(path).map_err(|e| format!("Could not read title: {e}"))?;
+    serde_json::from_str(&raw).map_err(|e| format!("Invalid JSON title: {e}"))
+}
+
+pub(crate) fn load_builtin_raw(id: &str) -> Result<JsonTitle> {
+    let Some((_, _, raw)) = BUILTIN_TITLES.iter().find(|(k, _, _)| *k == id) else {
+        return Err(format!("Unknown built-in title: {id}"));
+    };
+    serde_json::from_str(raw).map_err(|e| format!("Invalid built-in JSON title: {e}"))
+}
+
+pub(crate) fn save_json_title(title: &JsonTitle, path: &Path) -> Result<()> {
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| format!("Could not create titles directory: {e}"))?;
+        }
+    }
+    let json = serde_json::to_string_pretty(title)
+        .map_err(|e| format!("Could not serialize title: {e}"))?;
+    std::fs::write(path, json).map_err(|e| format!("Could not write title: {e}"))
+}
+
+pub(crate) fn compile_json_title(parsed: &JsonTitle) -> Result<Document> {
+    let raw =
+        serde_json::to_string(parsed).map_err(|e| format!("Could not serialize title: {e}"))?;
+    parse_json_title(&raw)
+}
+
+pub(crate) fn default_lower_third() -> JsonTitle {
+    JsonTitle {
+        format_version: 1,
+        width: 1920.0,
+        height: 1080.0,
+        nodes: vec![
+            JsonNode {
+                name: "Background".into(),
+                kind: "rectangle".into(),
+                x: 96.0,
+                y: 860.0,
+                width: 660.0,
+                height: 120.0,
+                corner_radius: 10.0,
+                rotation: 0.0,
+                opacity: 0.94,
+                visible: true,
+                fill: Some(JsonBrush::solid(Color32::from_rgb(0x14, 0x19, 0x24))),
+                stroke: None,
+                stroke_width: 0.0,
+                field: None,
+                text: None,
+            },
+            JsonNode {
+                name: "AccentBar".into(),
+                kind: "rectangle".into(),
+                x: 96.0,
+                y: 860.0,
+                width: 12.0,
+                height: 120.0,
+                corner_radius: 4.0,
+                rotation: 0.0,
+                opacity: 1.0,
+                visible: true,
+                fill: Some(JsonBrush::solid(Color32::from_rgb(0x2d, 0x6c, 0xdf))),
+                stroke: None,
+                stroke_width: 0.0,
+                field: None,
+                text: None,
+            },
+            JsonNode {
+                name: "Title".into(),
+                kind: "text".into(),
+                x: 130.0,
+                y: 876.0,
+                width: 600.0,
+                height: 52.0,
+                corner_radius: 0.0,
+                rotation: 0.0,
+                opacity: 1.0,
+                visible: true,
+                fill: Some(JsonBrush::solid(Color32::WHITE)),
+                stroke: None,
+                stroke_width: 0.0,
+                field: Some(JsonField {
+                    label: "Title".into(),
+                }),
+                text: Some(JsonText {
+                    string: "Speaker Name".into(),
+                    font_family: "Inter".into(),
+                    font_size: 40.0,
+                    weight: 600,
+                    italic: false,
+                    uppercase: false,
+                    wrap: false,
+                    line_spacing: 0.0,
+                    alignment: "left".into(),
+                    vertical_alignment: "center".into(),
+                    fit: "shrink".into(),
+                }),
+            },
+            JsonNode {
+                name: "Subtitle".into(),
+                kind: "text".into(),
+                x: 130.0,
+                y: 928.0,
+                width: 600.0,
+                height: 36.0,
+                corner_radius: 0.0,
+                rotation: 0.0,
+                opacity: 0.85,
+                visible: true,
+                fill: Some(JsonBrush::solid(Color32::from_rgb(0xbd, 0xc7, 0xd8))),
+                stroke: None,
+                stroke_width: 0.0,
+                field: Some(JsonField {
+                    label: "Subtitle".into(),
+                }),
+                text: Some(JsonText {
+                    string: "Role or Description".into(),
+                    font_family: "Inter".into(),
+                    font_size: 24.0,
+                    weight: 400,
+                    italic: false,
+                    uppercase: false,
+                    wrap: false,
+                    line_spacing: 0.0,
+                    alignment: "left".into(),
+                    vertical_alignment: "center".into(),
+                    fit: "shrink".into(),
+                }),
+            },
+        ],
+        storyboards: vec![
+            JsonStoryboard {
+                kind: "intro".into(),
+                animations: vec![
+                    JsonAnim {
+                        target: "Background".into(),
+                        effect: "slide".into(),
+                        direction: "left".into(),
+                        delay: 0.0,
+                        duration: 0.4,
+                        easing: "easeOut".into(),
+                        from_center: false,
+                        reverse: false,
+                    },
+                    JsonAnim {
+                        target: "Title".into(),
+                        effect: "fade".into(),
+                        direction: "none".into(),
+                        delay: 0.15,
+                        duration: 0.35,
+                        easing: "easeOut".into(),
+                        from_center: false,
+                        reverse: false,
+                    },
+                ],
+            },
+            JsonStoryboard {
+                kind: "outro".into(),
+                animations: vec![JsonAnim {
+                    target: "Background".into(),
+                    effect: "fade".into(),
+                    direction: "none".into(),
+                    delay: 0.0,
+                    duration: 0.3,
+                    easing: "easeIn".into(),
+                    from_center: false,
+                    reverse: false,
+                }],
+            },
+        ],
+    }
 }
 
 fn to_brush(brush: Option<JsonBrush>) -> Brush {

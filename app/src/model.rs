@@ -104,6 +104,168 @@ pub const CATEGORIES: [(&str, Color32); 6] = [
     ("Aqua", Color32::from_rgb(0x30, 0xd0, 0xd0)),
 ];
 
+pub const CATEGORY_KIND_FILTERS: &[&str] = &[
+    "Any kind (All Inputs)",
+    "Cameras & Capture Cards",
+    "Video Files & Playlists",
+    "Audio & Microphones",
+    "Titles & Lower Thirds",
+    "NDI / OMT / SRT Streams",
+    "Images, Photos & Sequences",
+    "Presentations (PPT / PDF)",
+    "Web Browser & Calls",
+    "Desktop & Window Capture",
+    "Instant Replay",
+    "Virtual Sets & Mix",
+];
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct InputCategory {
+    pub name: String,
+    pub color: [u8; 3],
+    #[serde(default)]
+    pub kind_filter: u8,
+    #[serde(default)]
+    pub name_contains: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub is_all: bool,
+}
+
+impl InputCategory {
+    pub fn color32(&self) -> Color32 {
+        Color32::from_rgb(self.color[0], self.color[1], self.color[2])
+    }
+
+    pub fn hex(&self) -> String {
+        format!(
+            "#{:02x}{:02x}{:02x}",
+            self.color[0], self.color[1], self.color[2]
+        )
+    }
+}
+
+pub fn category_kind_matches(filter: u8, kind: &Kind) -> bool {
+    match filter {
+        0 => true,
+        1 => {
+            matches!(kind, Kind::Device { link, .. } if !link.starts_with("ndi:") && !link.starts_with("omt:") && !link.starts_with("srt:") && !link.starts_with("audio:"))
+                || matches!(kind, Kind::Camera(_))
+        }
+        2 => matches!(
+            kind,
+            Kind::VideoFile { .. }
+                | Kind::VideoList { .. }
+                | Kind::Video { .. }
+                | Kind::VideoDelay { .. }
+        ),
+        3 => {
+            matches!(kind, Kind::AudioFile { .. })
+                || matches!(kind, Kind::Device { link, .. } if link.starts_with("audio:"))
+        }
+        4 => matches!(
+            kind,
+            Kind::Title { .. } | Kind::GtTitle { .. } | Kind::Clock
+        ),
+        5 => {
+            matches!(kind, Kind::Device { link, .. } if link.starts_with("ndi:") || link.starts_with("omt:") || link.starts_with("srt:"))
+        }
+        6 => matches!(
+            kind,
+            Kind::ImageFile { .. }
+                | Kind::Photos { .. }
+                | Kind::ImageSequence { .. }
+                | Kind::Image(_)
+                | Kind::Colour(_)
+                | Kind::Bars
+        ),
+        7 => matches!(kind, Kind::Presentation { .. }),
+        8 => matches!(kind, Kind::Web { .. }),
+        9 => matches!(kind, Kind::Desktop),
+        10 => matches!(kind, Kind::Replay { .. }),
+        11 => matches!(kind, Kind::VirtualSet { .. } | Kind::Mix { .. }),
+        _ => true,
+    }
+}
+
+pub fn default_categories() -> Vec<InputCategory> {
+    vec![
+        InputCategory {
+            name: "ALL".into(),
+            color: [0x3c, 0x48, 0x58],
+            kind_filter: 0,
+            name_contains: String::new(),
+            description: "Show all inputs without filtering".into(),
+            is_all: true,
+        },
+        InputCategory {
+            name: "CAMERAS".into(),
+            color: [0xc0, 0x39, 0x2b],
+            kind_filter: 1,
+            name_contains: String::new(),
+            description: "Live cameras & capture cards".into(),
+            is_all: false,
+        },
+        InputCategory {
+            name: "MIC".into(),
+            color: [0x4e, 0x9a, 0x45],
+            kind_filter: 3,
+            name_contains: String::new(),
+            description: "Audio files & microphones".into(),
+            is_all: false,
+        },
+        InputCategory {
+            name: "CONTENT".into(),
+            color: [0xd4, 0x6a, 0x2c],
+            kind_filter: 2,
+            name_contains: String::new(),
+            description: "Video clips & playlists".into(),
+            is_all: false,
+        },
+        InputCategory {
+            name: "LOWERTHIRDS".into(),
+            color: [0x8e, 0x44, 0xad],
+            kind_filter: 4,
+            name_contains: String::new(),
+            description: "Titles & lower thirds".into(),
+            is_all: false,
+        },
+        InputCategory {
+            name: "NDI / SRT".into(),
+            color: [0x29, 0x80, 0xb9],
+            kind_filter: 5,
+            name_contains: String::new(),
+            description: "Network video streams (NDI/OMT/SRT)".into(),
+            is_all: false,
+        },
+        InputCategory {
+            name: "IMAGES".into(),
+            color: [0x16, 0xa0, 0x85],
+            kind_filter: 6,
+            name_contains: String::new(),
+            description: "Images, photos & sequences".into(),
+            is_all: false,
+        },
+        InputCategory {
+            name: "SLIDES".into(),
+            color: [0x4f, 0x5b, 0xd5],
+            kind_filter: 7,
+            name_contains: String::new(),
+            description: "PowerPoint & PDF presentations".into(),
+            is_all: false,
+        },
+        InputCategory {
+            name: "ASSETS".into(),
+            color: [0xc7, 0x3e, 0x7b],
+            kind_filter: 0,
+            name_contains: String::new(),
+            description: "Custom inputs & assets".into(),
+            is_all: false,
+        },
+    ]
+}
+
 #[derive(Clone, Debug)]
 pub enum Kind {
     Colour(Color32),
@@ -1044,6 +1206,7 @@ pub struct OverlaySource {
 }
 
 /// An overlay layer; `level` is 0–255 like the original's `rs::b` (rs::t @0x1b0890).
+#[derive(Clone, Debug)]
 pub struct Overlay {
     /// Source selected for the next activation.
     pub assigned: Option<OverlaySource>,
@@ -1466,7 +1629,7 @@ impl AddKind {
             AddKind::TestVideo => "A drawn stand-in clip with a play position.",
             AddKind::TestImage => "A drawn stand-in still picture.",
             AddKind::Dvd => "Play a DVD disc — not available in this version.",
-            AddKind::StreamSrt => "Receive H.264 or HEVC video from an SRT source.",
+            AddKind::StreamSrt => "Receive live video from an RTSP, RTMP, HLS (.m3u8), or SRT stream source.",
             AddKind::Replay => "Create Replay A and Replay B and open the Instant Replay session setup.",
             AddKind::VideoDelay => "A delayed copy of another input. Pick the source, the buffer length and the resolution the picture is stored at.",
             AddKind::PowerPoint => "Convert a PowerPoint, LibreOffice or PDF presentation into static slides and advance them manually.",
@@ -1523,6 +1686,7 @@ pub struct AddDialog {
     /// Colour type options of the original (frmInput rColour / rTransparent / rColourBars):
     /// 0 = Colour, 1 = Transparent, 2 = Colour Bars.
     pub colour_mode: u8,
+    pub virtual_set_preset: usize,
     /// Files of a List input.
     pub list: Vec<String>,
     /// Folder of an Image Sequence or Photos input.
@@ -1600,6 +1764,11 @@ pub struct Switcher {
     pub show_mixer: bool,
     pub settings_open: bool,
     pub overlay_dialog: bool,
+    pub categories: Vec<InputCategory>,
+    pub categories_dialog: bool,
+    pub livedata: crate::livedata::LiveDataState,
+    pub caption: crate::caption::CaptionState,
+    pub history: crate::history::UndoStack,
     pub add_dialog: AddDialog,
     pub filter: Option<u8>,
     pub confirm_close: Option<u32>,
@@ -2035,6 +2204,7 @@ impl InterfaceTheme {
 #[derive(Clone, Debug)]
 pub struct Settings {
     pub theme: InterfaceTheme,
+    pub theme_cfg: crate::ui::theme::ThemeConfig,
     pub language: crate::locale::Language,
     pub preview_colour: eframe::egui::Color32,
     pub output_colour: eframe::egui::Color32,
@@ -2219,6 +2389,8 @@ pub struct VerticalOverlay {
     pub w: f32,
     pub h: f32,
     pub opacity: f32,
+    /// 0 = 0°, 1 = 90°, 2 = 180°, 3 = 270° clockwise.
+    pub rotate: u8,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -2259,6 +2431,7 @@ impl Default for VerticalLayout {
                     w: 1.0,
                     h: 1.0,
                     opacity: 1.0,
+                    rotate: 0,
                 },
                 VerticalOverlay {
                     input: None,
@@ -2267,6 +2440,7 @@ impl Default for VerticalLayout {
                     w: 1.0,
                     h: 1.0,
                     opacity: 1.0,
+                    rotate: 0,
                 },
             ],
         }
@@ -2277,6 +2451,7 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             theme: InterfaceTheme::Modern,
+            theme_cfg: crate::ui::theme::ThemeConfig::default(),
             language: Default::default(),
             preview_colour: crate::render::PREVIEW,
             output_colour: crate::render::OUTPUT,
@@ -2607,6 +2782,8 @@ impl Switcher {
         let b = |v: bool| if v { "1" } else { "0" };
         let lines = [
             format!("theme={}", c.theme.label().to_ascii_lowercase()),
+            format!("theme_preset={}", c.theme_cfg.preset.code()),
+            format!("theme_motion={}", c.theme_cfg.motion.code()),
             format!("language={}", c.language.code()),
             format!("preview_colour={:02x}{:02x}{:02x}", c.preview_colour.r(), c.preview_colour.g(), c.preview_colour.b()),
             format!("output_colour={:02x}{:02x}{:02x}", c.output_colour.r(), c.output_colour.g(), c.output_colour.b()),
@@ -2728,7 +2905,7 @@ impl Switcher {
             format!("mc_ndi_mkv={}", b(c.mc_ndi_mkv)),
             format!("mc_omt_direct={}", b(c.mc_omt_direct)),
             format!("streams={}", serde_json::Value::Array(c.streams.iter().map(|d|
-                serde_json::json!({"provider": d.provider, "url": d.url, "key": d.key,
+                serde_json::json!({"provider": d.provider, "url": "", "key": "",
                     "quality": d.quality, "source": d.source, "hardware": d.hardware, "hevc": d.hevc,
                     "direct": d.direct, "bitrate": d.bitrate, "source_audio": d.source_audio,
                     "vertical": d.vertical, "vertical_fit": d.vertical_fit, "crop_x": d.crop_x,
@@ -2742,7 +2919,7 @@ impl Switcher {
                 "include_program_overlays": c.vertical_layout.include_program_overlays,
                 "res_preset": c.vertical_layout.res_preset,
                 "overlays": c.vertical_layout.overlays.iter().map(|o| serde_json::json!({
-                    "input": o.input, "x": o.x, "y": o.y, "w": o.w, "h": o.h, "opacity": o.opacity
+                    "input": o.input, "x": o.x, "y": o.y, "w": o.w, "h": o.h, "opacity": o.opacity, "rotate": o.rotate
                 })).collect::<Vec<_>>(),
             })),
             format!("playlist_loop={}", b(c.playlist_loop)),
@@ -2769,6 +2946,8 @@ impl Switcher {
             format!("midi_enabled={}", b(c.midi_enabled)),
             format!("midi_devices={}", serde_json::to_string(&c.midi_devices).unwrap_or_default()),
             format!("midi_feedback={}", serde_json::to_string(&c.midi_feedback).unwrap_or_default()),
+            format!("categories={}", serde_json::to_string(&self.categories).unwrap_or_default()),
+            format!("caption_cfg={}", serde_json::to_string(&self.caption.cfg).unwrap_or_default()),
         ];
         lines.join("\n")
     }
@@ -2800,6 +2979,16 @@ impl Switcher {
                         .into_iter()
                         .find(|theme| theme.label().eq_ignore_ascii_case(v))
                         .unwrap_or_default()
+                }
+                "theme_preset" => {
+                    if let Some(p) = crate::ui::theme::ThemePreset::from_code(v) {
+                        c.theme_cfg.preset = p;
+                    }
+                }
+                "theme_motion" => {
+                    if let Some(m) = crate::ui::theme::MotionLevel::from_code(v) {
+                        c.theme_cfg.motion = m;
+                    }
                 }
                 "preview_colour" | "output_colour" => {
                     if let Ok(rgb) = u32::from_str_radix(v, 16) {
@@ -3031,6 +3220,24 @@ impl Switcher {
                     }
                 }
                 "rec_folder" => c.rec_folder = v.to_string(),
+                "categories" => {
+                    if let Ok(cats) = serde_json::from_str::<Vec<InputCategory>>(v) {
+                        if !cats.is_empty() {
+                            self.categories = cats;
+                        }
+                    }
+                }
+                "caption_cfg" => {
+                    if let Ok(cfg) = serde_json::from_str::<crate::caption::CaptionConfig>(v) {
+                        self.caption.cfg = cfg;
+                        self.caption.rescan_local();
+                        self.caption.status = if self.caption.cfg.enabled {
+                            format!("Active · {}", self.caption.cfg.profile.label())
+                        } else {
+                            "Idle (Off)".into()
+                        };
+                    }
+                }
                 "rec_name" => {
                     c.rec_name = if v.trim().is_empty() {
                         "capture".into()
@@ -3083,16 +3290,17 @@ impl Switcher {
                     }
                 }
                 "stream_dest" => c.streams[0].provider = v.parse().unwrap_or(0),
-                "stream_url" => c.streams[0].url = v.to_string(),
-                "stream_key" => c.streams[0].key = v.to_string(),
+                // Stream URLs and keys are stored per project preset (.livemix), never globally.
+                "stream_url" => {}
+                "stream_key" => {}
                 "stream_quality" => c.streams[0].quality = v.parse().unwrap_or(1),
                 "streams" => {
                     if let Ok(streams) = serde_json::from_str::<Vec<serde_json::Value>>(v) {
                         for (destination, stream) in c.streams.iter_mut().zip(streams) {
                             destination.provider =
                                 stream["provider"].as_u64().unwrap_or(0).min(4) as u8;
-                            destination.url = stream["url"].as_str().unwrap_or("").into();
-                            destination.key = stream["key"].as_str().unwrap_or("").into();
+                            destination.url.clear();
+                            destination.key.clear();
                             destination.quality = stream["quality"]
                                 .as_u64()
                                 .unwrap_or(1)
@@ -3165,6 +3373,9 @@ impl Switcher {
                                     .unwrap_or(dst.opacity as f64)
                                     .clamp(0.0, 1.0)
                                     as f32;
+                                dst.rotate =
+                                    src["rotate"].as_u64().unwrap_or(dst.rotate as u64).min(3)
+                                        as u8;
                             }
                         }
                     }
@@ -3329,6 +3540,11 @@ impl Switcher {
             show_mixer: true,
             settings_open: false,
             overlay_dialog: false,
+            categories: default_categories(),
+            categories_dialog: false,
+            livedata: Default::default(),
+            caption: Default::default(),
+            history: Default::default(),
             add_dialog: AddDialog {
                 decklink_port: 0,
                 decklink_mode: 0,
@@ -3360,6 +3576,7 @@ impl Switcher {
                 path: String::new(),
                 call: crate::video_call::Call::new(),
                 colour_mode: 0,
+                virtual_set_preset: 0,
                 list: Vec::new(),
                 folder: String::new(),
                 delay_source: None,
@@ -3635,6 +3852,191 @@ impl Switcher {
             .position(|i| i.id == id)
             .map(|p| p + 1)
             .unwrap_or(0)
+    }
+
+    pub fn input_matches_category(&self, cat_idx: usize, inp: &Input) -> bool {
+        let Some(cat) = self.categories.get(cat_idx) else {
+            return true;
+        };
+        if cat.is_all {
+            return true;
+        }
+        if inp.category == Some(cat_idx as u8) {
+            return true;
+        }
+        let needle = cat.name_contains.trim().to_ascii_lowercase();
+        let has_rule = cat.kind_filter != 0 || !needle.is_empty();
+        if !has_rule {
+            return false;
+        }
+        if cat.kind_filter != 0 && !category_kind_matches(cat.kind_filter, &inp.kind) {
+            return false;
+        }
+        if !needle.is_empty() && !inp.title.to_ascii_lowercase().contains(&needle) {
+            return false;
+        }
+        true
+    }
+
+    pub fn category_match_count(&self, cat: &InputCategory, idx: Option<usize>) -> usize {
+        if cat.is_all {
+            return self.inputs.len();
+        }
+        let needle = cat.name_contains.trim().to_ascii_lowercase();
+        let has_rule = cat.kind_filter != 0 || !needle.is_empty();
+        self.inputs
+            .iter()
+            .filter(|inp| {
+                if let Some(i) = idx {
+                    if inp.category == Some(i as u8) {
+                        return true;
+                    }
+                }
+                if !has_rule {
+                    return false;
+                }
+                if cat.kind_filter != 0 && !category_kind_matches(cat.kind_filter, &inp.kind) {
+                    return false;
+                }
+                if !needle.is_empty() && !inp.title.to_ascii_lowercase().contains(&needle) {
+                    return false;
+                }
+                true
+            })
+            .count()
+    }
+
+    pub fn snapshot_for_undo(&self, label: impl Into<String>) -> crate::history::SwitcherSnapshot {
+        crate::history::SwitcherSnapshot {
+            label: label.into(),
+            categories: self.categories.clone(),
+            inputs: self
+                .inputs
+                .iter()
+                .map(|i| crate::history::InputSnapshot {
+                    id: i.id,
+                    title: i.title.clone(),
+                    category: i.category,
+                    place: i.place.clone(),
+                    collapsed: i.collapsed,
+                    loop_on: i.loop_on,
+                    audio_on: i.audio_on,
+                })
+                .collect(),
+            overlays: self.overlays.to_vec(),
+        }
+    }
+
+    pub fn apply_undo_snapshot(&mut self, snap: crate::history::SwitcherSnapshot) {
+        self.categories = snap.categories;
+        for saved in snap.inputs {
+            if let Some(inp) = self.input_mut(saved.id) {
+                inp.title = saved.title;
+                inp.category = saved.category;
+                inp.place = saved.place;
+                inp.collapsed = saved.collapsed;
+                inp.loop_on = saved.loop_on;
+                inp.audio_on = saved.audio_on;
+            }
+        }
+        for (dst, src) in self.overlays.iter_mut().zip(snap.overlays.into_iter()) {
+            *dst = src;
+        }
+    }
+
+    pub fn push_undo(&mut self, label: impl Into<String>) {
+        let snap = self.snapshot_for_undo(label);
+        self.history.push(snap);
+    }
+
+    pub fn undo_last(&mut self) {
+        let current = self.snapshot_for_undo("current");
+        if let Some(prev) = self.history.undo(current) {
+            let label = prev.label.clone();
+            self.apply_undo_snapshot(prev);
+            self.notice(&format!("Undo: {label}"));
+        }
+    }
+
+    pub fn redo_last(&mut self) {
+        let current = self.snapshot_for_undo("current");
+        if let Some(next) = self.history.redo(current) {
+            let label = next.label.clone();
+            self.apply_undo_snapshot(next);
+            self.notice(&format!("Redo: {label}"));
+        }
+    }
+
+    pub(crate) fn apply_title_fields(&mut self, input_id: u32, fields: &[(String, String)]) {
+        let Some(inp) = self.input_mut(input_id) else {
+            return;
+        };
+        match &mut inp.kind {
+            Kind::Title { text, sub } => {
+                for (k, v) in fields {
+                    if k.eq_ignore_ascii_case("title") || k.eq_ignore_ascii_case("score") {
+                        *text = v.clone();
+                    } else if k.eq_ignore_ascii_case("subtitle") || k.eq_ignore_ascii_case("period")
+                    {
+                        *sub = v.clone();
+                    }
+                }
+            }
+            Kind::GtTitle {
+                document, texts, ..
+            } => {
+                for (k, v) in fields {
+                    let canonical = document
+                        .as_ref()
+                        .and_then(|doc| {
+                            doc.fields
+                                .iter()
+                                .find(|(f, _)| f.eq_ignore_ascii_case(k))
+                                .map(|(f, _)| f.clone())
+                        })
+                        .unwrap_or_else(|| k.clone());
+                    texts.insert(canonical, v.clone());
+                }
+            }
+            _ => {}
+        }
+    }
+
+    pub fn tick_livedata(&mut self, now: std::time::Instant) {
+        let (timer_changed, fetched) = self.livedata.tick(now);
+        if timer_changed {
+            if let Some(id) = self.livedata.timer.target_input_id {
+                let field = self.livedata.timer.target_field.trim().to_owned();
+                let val = self.livedata.timer.formatted();
+                if !field.is_empty() {
+                    self.apply_title_fields(id, &[(field, val)]);
+                }
+            }
+        }
+        if let Some(id) = self.livedata.scoreboard.target_input_id {
+            let sb = &self.livedata.scoreboard;
+            let fields = vec![
+                ("Title".to_owned(), sb.summary()),
+                ("score".to_owned(), sb.summary()),
+                ("home_name".to_owned(), sb.home_name.clone()),
+                ("away_name".to_owned(), sb.away_name.clone()),
+                ("home_score".to_owned(), sb.home_score.to_string()),
+                ("away_score".to_owned(), sb.away_score.to_string()),
+                ("period".to_owned(), sb.period.clone()),
+            ];
+            self.apply_title_fields(id, &fields);
+        }
+        if let Some((idx, map)) = fetched {
+            if let Some(id) = self
+                .livedata
+                .sources
+                .get(idx)
+                .and_then(|d| d.target_input_id)
+            {
+                let fields: Vec<(String, String)> = map.into_iter().collect();
+                self.apply_title_fields(id, &fields);
+            }
+        }
     }
 
     fn notify(&mut self, text: &str) {
@@ -4960,6 +5362,39 @@ impl Switcher {
             }
             AddKind::StreamSrt | AddKind::SonySrt => {
                 let sony = d.kind == AddKind::SonySrt;
+                if !sony {
+                    let pull = d.path.trim();
+                    if !pull.is_empty() {
+                        let lower = pull.to_ascii_lowercase();
+                        let allowed = lower.starts_with("rtsp://")
+                            || lower.starts_with("rtsps://")
+                            || lower.starts_with("rtmp://")
+                            || lower.starts_with("rtmps://")
+                            || lower.starts_with("http://")
+                            || lower.starts_with("https://");
+                        if !allowed {
+                            return Err(
+                                "Stream URL must start with rtsp://, rtsps://, rtmp://, rtmps://, http://, or https://"
+                                    .into(),
+                            );
+                        }
+                        let name = if pull.len() > 48 {
+                            format!("{}…", &pull[..47])
+                        } else {
+                            pull.to_owned()
+                        };
+                        let mut input = Input::new(
+                            0,
+                            &name,
+                            Kind::VideoFile {
+                                path: pull.to_owned(),
+                            },
+                        );
+                        input.playing = true;
+                        self.add(input);
+                        return Ok(());
+                    }
+                }
                 let connection = if sony { &d.sony_srt } else { &d.srt };
                 connection.url()?;
                 if d.kind == AddKind::SonySrt
@@ -5163,18 +5598,100 @@ impl Switcher {
             };
         }
         if matches!(i.kind, Kind::VirtualSet { .. }) {
-            i.layers[1].place = Position {
-                zoom: 0.48,
-                pan_x: -0.45,
-                pan_y: -0.12,
-                ..Default::default()
+            let (p1, p2) = match d.virtual_set_preset {
+                // 0: Dual Talk Show (side-by-side)
+                0 => (
+                    Position {
+                        zoom: 0.48,
+                        pan_x: -0.45,
+                        pan_y: -0.10,
+                        ..Default::default()
+                    },
+                    Position {
+                        zoom: 0.48,
+                        pan_x: 0.45,
+                        pan_y: -0.10,
+                        ..Default::default()
+                    },
+                ),
+                // 1: News Anchor Desk (center hero)
+                1 => (
+                    Position {
+                        zoom: 0.62,
+                        pan_x: 0.0,
+                        pan_y: -0.06,
+                        ..Default::default()
+                    },
+                    Position {
+                        zoom: 0.32,
+                        pan_x: 0.58,
+                        pan_y: 0.14,
+                        ..Default::default()
+                    },
+                ),
+                // 2: Interview Split (host left, guest right)
+                2 => (
+                    Position {
+                        zoom: 0.54,
+                        pan_x: -0.40,
+                        pan_y: -0.05,
+                        ..Default::default()
+                    },
+                    Position {
+                        zoom: 0.44,
+                        pan_x: 0.46,
+                        pan_y: -0.05,
+                        ..Default::default()
+                    },
+                ),
+                // 3: Podcast Studio (balanced tight pair)
+                3 => (
+                    Position {
+                        zoom: 0.46,
+                        pan_x: -0.36,
+                        pan_y: 0.0,
+                        ..Default::default()
+                    },
+                    Position {
+                        zoom: 0.46,
+                        pan_x: 0.36,
+                        pan_y: 0.0,
+                        ..Default::default()
+                    },
+                ),
+                // 4: Solo Presenter + Wall Screen
+                4 => (
+                    Position {
+                        zoom: 0.56,
+                        pan_x: -0.40,
+                        pan_y: -0.08,
+                        ..Default::default()
+                    },
+                    Position {
+                        zoom: 0.50,
+                        pan_x: 0.44,
+                        pan_y: 0.10,
+                        ..Default::default()
+                    },
+                ),
+                // 5: Stage Panel (wide dual + center accent)
+                _ => (
+                    Position {
+                        zoom: 0.42,
+                        pan_x: -0.52,
+                        pan_y: -0.08,
+                        ..Default::default()
+                    },
+                    Position {
+                        zoom: 0.42,
+                        pan_x: 0.52,
+                        pan_y: -0.08,
+                        ..Default::default()
+                    },
+                ),
             };
-            i.layers[2].place = Position {
-                zoom: 0.48,
-                pan_x: 0.45,
-                pan_y: -0.12,
-                ..Default::default()
-            };
+            i.layers[1].place = p1;
+            i.layers[2].place = p2;
         }
         if i.kind.has_audio() {
             i.bus_m = self.cfg.default_audio_bus == 0;
@@ -7077,6 +7594,7 @@ mod portable_settings_tests {
             w: 1.0,
             h: 1.0,
             opacity: 0.85,
+            rotate: 2,
         };
 
         let encoded = s.portable_settings().unwrap();
@@ -7094,6 +7612,8 @@ mod portable_settings_tests {
         assert!(restored.cfg.vertical_layout.include_program_overlays);
         assert_eq!(restored.cfg.vertical_layout.overlays[0].input, Some(3));
         assert!((restored.cfg.vertical_layout.overlays[0].opacity - 0.85).abs() < 1e-4);
+        assert_eq!(restored.cfg.vertical_layout.overlays[0].rotate, 2);
+        assert_eq!(restored.cfg.vertical_layout.overlays[1].rotate, 0);
         assert_eq!(restored.cfg.vertical_layout.overlays[1].w, 1.0);
         assert_eq!(restored.cfg.vertical_layout.overlays[1].h, 1.0);
     }

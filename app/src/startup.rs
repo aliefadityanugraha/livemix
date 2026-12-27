@@ -20,7 +20,12 @@ pub(crate) fn initialize(
 ) -> App {
     let mut app = App::new(screenshot);
     App::refresh_external_devices(ctx.clone());
-    apply_style(ctx, app.s.cfg.theme);
+    if app.s.cfg.theme == InterfaceTheme::Classic {
+        apply_style(ctx, app.s.cfg.theme);
+    } else {
+        apply_fonts(ctx);
+        ui::theme::apply_theme(ctx, &app.s.cfg.theme_cfg);
+    }
     if let Some(gl) = gl {
         app.graphics_adapter = unsafe { gl.get_parameter_string(eframe::glow::RENDERER) };
         app.performance.set_adapter(&app.graphics_adapter);
@@ -49,7 +54,7 @@ pub(crate) fn initialize(
 pub(crate) struct Startup {
     logo: Option<egui::TextureHandle>,
     app: Option<App>,
-    shown: bool,
+    frames: u8,
 }
 
 impl Startup {
@@ -62,14 +67,14 @@ impl Startup {
         Self {
             logo: Some(logo),
             app: None,
-            shown: false,
+            frames: 0,
         }
     }
 }
 
 impl eframe::App for Startup {
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
-        if self.shown {
+        if self.frames >= 2 {
             let app = self
                 .app
                 .get_or_insert_with(|| initialize(ctx, frame.gl().map(Arc::as_ref), None));
@@ -77,7 +82,7 @@ impl eframe::App for Startup {
             app.update(ctx, frame);
             return;
         }
-        self.shown = true;
+        self.frames = self.frames.saturating_add(1);
         let bg_top = Color32::from_rgb(7, 13, 24);
         let bg_bot = Color32::from_rgb(4, 8, 15);
         egui::CentralPanel::default()

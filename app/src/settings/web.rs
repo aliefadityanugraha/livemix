@@ -82,7 +82,7 @@ pub(crate) fn show(ui: &mut egui::Ui, s: &mut Switcher) {
                 if ui
                     .checkbox(
                         &mut s.cfg.web_lan,
-                        tr(ui, "Izinkan akses dari perangkat lain di jaringan"),
+                        tr(ui, "Allow access from other devices on the network"),
                     )
                     .on_hover_cursor(egui::CursorIcon::PointingHand)
                     .changed()
@@ -128,7 +128,7 @@ pub(crate) fn show(ui: &mut egui::Ui, s: &mut Switcher) {
                 ui.label(
                     RichText::new(tr(
                         ui,
-                        "Untuk mengendalikan LiveMix, pindai kodenya atau ketik alamat ini di browser HP, tablet, atau komputer lain di jaringan yang sama.",
+                        "To control LiveMix, scan the QR code or open this address in a browser on any phone, tablet, or computer on the same network.",
                     ))
                     .size(11.0)
                     .color(TEXT_DIM),
@@ -230,7 +230,7 @@ pub(crate) fn show(ui: &mut egui::Ui, s: &mut Switcher) {
                     ui.label(
                         RichText::new(tr(
                             ui,
-                            "Tanpa password, siapa pun di jaringan ini bisa mengendalikan LiveMix.",
+                            "Without a password, anyone on this network can control LiveMix.",
                         ))
                         .size(11.0)
                         .color(if s.cfg.web_lan {
@@ -362,7 +362,7 @@ pub(crate) fn show(ui: &mut egui::Ui, s: &mut Switcher) {
                 ui.label(
                     RichText::new(tr(
                         ui,
-                        "Bisa dipakai Bitfocus Companion (Stream Deck) dan aplikasi tally yang memakai TCP API ini.",
+                        "Compatible with Bitfocus Companion (Stream Deck) and tally apps that speak this TCP API.",
                     ))
                     .size(11.0)
                     .color(TEXT_DIM),
@@ -392,7 +392,7 @@ pub(crate) fn show(ui: &mut egui::Ui, s: &mut Switcher) {
                 ui.label(
                     RichText::new(tr(
                         ui,
-                        "Fungsi dengan parameter Function, Input, dan Value untuk modul Generic HTTP Bitfocus Companion, Stream Deck, dan script.",
+                        "Accepts Function, Input, and Value parameters for Bitfocus Companion Generic HTTP, Stream Deck, and scripts.",
                     ))
                     .size(11.0)
                     .color(TEXT_DIM),
@@ -450,7 +450,7 @@ pub(crate) fn show(ui: &mut egui::Ui, s: &mut Switcher) {
                 ui.add(egui::Image::new(&texture).fit_to_exact_size(Vec2::splat(160.0)));
                 ui.add_space(10.0);
                 ui.label(
-                    RichText::new(tr(ui, "Pindai untuk membuka di HP Anda"))
+                    RichText::new(tr(ui, "Scan to open on your phone"))
                         .strong()
                         .size(12.5),
                 );
@@ -458,7 +458,7 @@ pub(crate) fn show(ui: &mut egui::Ui, s: &mut Switcher) {
                 ui.label(
                     RichText::new(tr(
                         ui,
-                        "HP harus berada di jaringan yang sama dengan komputer ini.",
+                        "Your phone must be on the same network as this computer.",
                     ))
                     .size(11.0)
                     .color(TEXT_DIM),

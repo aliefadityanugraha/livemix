@@ -197,6 +197,7 @@ const WEB_PAGE: &str = include_str!("../assets/web/controller.html");
 
 /// Telestrator page of the original (\telestrator\), drawing over the program picture.
 const TELESTRATOR_PAGE: &str = include_str!("../assets/web/telestrator.html");
+const CAPTION_PAGE: &str = include_str!("../assets/web/caption.html");
 
 /// One stroke received from the Telestrator web page.
 #[derive(Clone, Debug, Default, serde::Deserialize)]
@@ -211,6 +212,9 @@ pub struct StrokeMessage {
     pub clear: bool,
     #[serde(default)]
     pub undo: bool,
+    /// Optional 1-based input number targeting a specific Telestrator input (None = first).
+    #[serde(default)]
+    pub input: Option<usize>,
 }
 
 /// Load figures a script or control surface can read to tell when the machine is overloaded.
@@ -617,6 +621,7 @@ impl Remote {
             "master_volume": switcher.master_volume,
             "video_source": self.cfg.video_source,
             "video_fps": self.cfg.video_fps(),
+            "caption": switcher.caption.to_status_json(),
             "stats": stats.to_json(),
         })
         .to_string();
@@ -1182,6 +1187,55 @@ fn request_with_peer(
         ("200 OK", "text/html", WEB_PAGE)
     } else if method == "GET" && (path == "/telestrator/" || path == "/telestrator") {
         ("200 OK", "text/html", TELESTRATOR_PAGE)
+    } else if method == "GET" && (path == "/caption/" || path == "/caption") {
+        ("200 OK", "text/html", CAPTION_PAGE)
+    } else if method == "POST" && path == "/caption/event" {
+        if !authed(PageKind::Controller) {
+            return response_auth(&mut socket);
+        }
+        let Some(size) = size.filter(|size| (2..=4096).contains(size)) else {
+            return response(
+                &mut socket,
+                "400 Bad Request",
+                "text/plain",
+                "Invalid caption length",
+            );
+        };
+        let mut bytes = vec![0; size];
+        input.read_exact(&mut bytes)?;
+        let parsed = serde_json::from_slice::<serde_json::Value>(&bytes).ok();
+        let kind = parsed
+            .as_ref()
+            .and_then(|v| v.get("kind"))
+            .and_then(|k| k.as_str())
+            .unwrap_or("interim");
+        let text = parsed
+            .as_ref()
+            .and_then(|v| v.get("text"))
+            .and_then(|t| t.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_owned();
+        if text.is_empty() {
+            ("200 OK", "text/plain", "Ignored empty")
+        } else {
+            let cmd = if kind.eq_ignore_ascii_case("final") {
+                format!("CaptionFinal {text}")
+            } else if kind.eq_ignore_ascii_case("status") {
+                format!("CaptionStatus {text}")
+            } else {
+                format!("CaptionInterim {text}")
+            };
+            if tx.try_send(cmd).is_ok() {
+                ("202 Accepted", "text/plain", "Caption queued")
+            } else {
+                (
+                    "503 Service Unavailable",
+                    "text/plain",
+                    "Command queue is full",
+                )
+            }
+        }
     } else if method == "POST" && authorized && path == "/command" {
         if !authed(PageKind::Controller) {
             return response_auth(&mut socket);
@@ -1267,7 +1321,14 @@ fn response_auth(socket: &mut TcpStream) -> std::io::Result<()> {
 }
 
 pub fn is_web_action(command: &str) -> bool {
-    let parts: Vec<&str> = command.split_whitespace().collect();
+    let trimmed = command.trim();
+    if (trimmed.len() >= 10 && trimmed[..10].eq_ignore_ascii_case("captionpin"))
+        || (trimmed.len() >= 12 && trimmed[..12].eq_ignore_ascii_case("captionfinal"))
+        || (trimmed.len() >= 14 && trimmed[..14].eq_ignore_ascii_case("captioninterim"))
+    {
+        return true;
+    }
+    let parts: Vec<&str> = trimmed.split_whitespace().collect();
     match parts.as_slice() {
         [op] => matches!(
             op.to_ascii_lowercase().as_str(),
@@ -1281,10 +1342,24 @@ pub fn is_web_action(command: &str) -> bool {
                 | "startexternal"
                 | "stopexternal"
                 | "snapshot"
+                | "timerstart"
+                | "timerpause"
+                | "timerreset"
+                | "scorehome"
+                | "scoreaway"
+                | "scorereset"
+                | "captionon"
+                | "captionoff"
+                | "captionpause"
+                | "captionresume"
+                | "captionclear"
+                | "captionexportsrt"
+                | "captionexportvtt"
         ),
         [op, n] => match op.to_ascii_lowercase().as_str() {
             "activeinput" | "audioon" | "audiooff" => n.parse::<usize>().is_ok_and(|v| v > 0),
             "setmastervolume" => n.parse::<f32>().is_ok_and(|v| (0.0..=100.0).contains(&v)),
+            "captionprofile" => crate::caption::CaptionProfile::parse(n).is_some(),
             _ => false,
         },
         [op, n, v] => {
@@ -1297,7 +1372,40 @@ pub fn is_web_action(command: &str) -> bool {
 }
 
 pub fn execute_web_action(s: &mut Switcher, command: &str, now_secs: f64) {
-    let parts: Vec<&str> = command.split_whitespace().collect();
+    let trimmed = command.trim();
+    if trimmed.len() >= 10 && trimmed[..10].eq_ignore_ascii_case("captionpin") {
+        let rest = trimmed[10..].trim();
+        s.caption.pin_manual_text(rest);
+        return;
+    }
+    if trimmed.len() >= 13 && trimmed[..13].eq_ignore_ascii_case("captionstatus") {
+        let rest = trimmed[13..].trim();
+        if !rest.is_empty() {
+            s.caption.status = format!("Browser · {rest}");
+        }
+        return;
+    }
+    if trimmed.len() >= 12 && trimmed[..12].eq_ignore_ascii_case("captionfinal") {
+        let rest = trimmed[12..].trim();
+        if !rest.is_empty() {
+            s.caption.cfg.enabled = true;
+            s.caption
+                .push_event(crate::caption::CaptionKind::Final, rest, 0.95);
+            s.caption.status = "Web Speech (Live)".into();
+        }
+        return;
+    }
+    if trimmed.len() >= 14 && trimmed[..14].eq_ignore_ascii_case("captioninterim") {
+        let rest = trimmed[14..].trim();
+        if !rest.is_empty() {
+            s.caption.cfg.enabled = true;
+            s.caption
+                .push_event(crate::caption::CaptionKind::Interim, rest, 0.78);
+            s.caption.status = "Web Speech (Live)".into();
+        }
+        return;
+    }
+    let parts: Vec<&str> = trimmed.split_whitespace().collect();
     match parts.as_slice() {
         [op] => match op.to_ascii_lowercase().as_str() {
             "ftb" => s.ftb_on = !s.ftb_on,
@@ -1326,9 +1434,35 @@ pub fn execute_web_action(s: &mut Switcher, command: &str, now_secs: f64) {
                 }
             }
             "snapshot" => s.snapshot_req = true,
+            "timerstart" => s.livedata.timer.start(std::time::Instant::now()),
+            "timerpause" => s.livedata.timer.pause(),
+            "timerreset" => s.livedata.timer.reset(),
+            "scorehome" => s.livedata.scoreboard.home_score += 1,
+            "scoreaway" => s.livedata.scoreboard.away_score += 1,
+            "scorereset" => s.livedata.scoreboard.reset_scores(),
+            "captionon" => s.caption.set_enabled(true),
+            "captionoff" => s.caption.set_enabled(false),
+            "captionpause" => s.caption.set_paused(true),
+            "captionresume" => s.caption.set_paused(false),
+            "captionclear" => s.caption.clear_active(),
+            "captionexportsrt" => {
+                if let Ok(p) = s.caption.export_srt() {
+                    s.notice(&format!("Caption SRT saved: {}", p.display()));
+                }
+            }
+            "captionexportvtt" => {
+                if let Ok(p) = s.caption.export_vtt() {
+                    s.notice(&format!("Caption VTT saved: {}", p.display()));
+                }
+            }
             _ => {}
         },
         [op, n] => match op.to_ascii_lowercase().as_str() {
+            "captionprofile" => {
+                if let Some(p) = crate::caption::CaptionProfile::parse(n) {
+                    s.caption.set_profile(p);
+                }
+            }
             "activeinput" => {
                 if let Ok(num) = n.parse::<usize>() {
                     let _ = s.perform_action(&format!("ActiveInput {num}"), now_secs);

@@ -48,10 +48,8 @@ pub(crate) fn recording_groups() -> &'static [(&'static str, &'static [media::Re
         ("AVI", &[Mjpeg, MagicYuv]),
         ("MPEG-2", &[Mpeg2Ts, Mpeg2Ps]),
         ("WMV", WMV),
-        ("WMV Streaming", &[]),
         ("MP4", &[H264, Hevc]),
         ("FFmpeg", &[ProRes, DnxHr, DnxHrMxf]),
-        ("VMX AVI", &[]),
         ("MKV", &[H264Mkv, HevcMkv]),
     ]
 }

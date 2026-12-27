@@ -365,9 +365,18 @@ pub(crate) fn srt_output_dialog(ctx: &egui::Context, s: &mut Switcher) {
     let Some(channel) = s.srt_setup else { return };
     let mut open = true;
     let mut close = false;
+    let screen = ctx.screen_rect();
     egui::Window::new(format!("SRT Settings · Output {}", channel + 1))
+        .id(egui::Id::new(("srt-settings-output", channel)))
         .open(&mut open)
         .collapsible(false)
+        .constrain(true)
+        .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+        .default_width(460.0)
+        .max_size([
+            (screen.width() - 32.0).max(360.0).min(560.0),
+            (screen.height() - 48.0).max(240.0),
+        ])
         .show(ctx, |ui| {
             let cfg = &mut s.cfg.srt_outputs[channel];
             let active = &mut s.srt_active[channel];

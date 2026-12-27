@@ -580,11 +580,18 @@ impl Default for MixerControls {
 impl App {
     pub(crate) fn audio_mixer_windows(&mut self, ctx: &egui::Context) {
         if self.mixer.statistics {
+            let screen = ctx.screen_rect();
             egui::Window::new(locale::text(ctx, "Audio Engine"))
                 .id(egui::Id::new("Audio Engine"))
                 .open(&mut self.mixer.statistics)
                 .collapsible(false)
+                .constrain(true)
+                .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
                 .default_width(500.0)
+                .max_size([
+                    (screen.width() - 32.0).max(360.0).min(640.0),
+                    (screen.height() - 48.0).max(240.0),
+                ])
                 .show(ctx, |ui| {
                     ui.label(format!(
                         "Status: {}",
@@ -666,48 +673,341 @@ impl App {
         let mut open = true;
         match target {
             MixerSettings::Master => {
-                egui::Window::new("Audio Settings — Master")
+                use crate::ui::icons::{self, Icon};
+                let screen = ctx.screen_rect();
+                let win_w = (screen.width() - 32.0).clamp(520.0, 640.0);
+                let body_h = (screen.height() - 160.0).clamp(260.0, 320.0);
+                let tab_id = egui::Id::new("audio-master-tab");
+                let mut tab = ctx.data(|d| d.get_temp::<u8>(tab_id)).unwrap_or(0);
+                let mut close_clicked = false;
+                egui::Window::new(locale::text(ctx, "Audio Settings — Master"))
+                    .id(egui::Id::new("audio-settings-master-v2"))
                     .open(&mut open)
                     .collapsible(false)
-                    .default_width(460.0)
+                    .resizable(false)
+                    .constrain(true)
+                    .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+                    .fixed_size([win_w, body_h + 72.0])
+                    .max_size([win_w, (screen.height() - 48.0).max(280.0)])
                     .show(ctx, |ui| {
-                    ui.checkbox(&mut self.s.master_on, "Master audio");
-                    ui.add(egui::Slider::new(&mut self.s.master_volume, 0.0..=100.0).text("Master volume").suffix("%"));
-                    ui.add(egui::Slider::new(&mut self.mixer.headphones, 0.0..=100.0).text("Headphone volume").suffix("%"));
-                    if setting_toggle(ui, &mut self.s.cfg.headphones_post_master, "Headphones Post Master Fader").changed() {
-                        self.s.save_settings();
-                    }
-                    ui.separator();
-                    ui.strong("Limiter");
-                    let mut changed = setting_toggle(ui, &mut self.s.cfg.master_limiter, "Master limiter").changed();
-                    ui.add_enabled_ui(self.s.cfg.master_limiter, |ui| {
-                        changed |= ui.add(egui::Slider::new(&mut self.s.cfg.master_limiter_ceiling_db, -24.0..=0.0)
-                            .text("Ceiling").suffix(" dBFS")).changed();
-                        changed |= ui.add(egui::Slider::new(&mut self.s.cfg.master_limiter_release_ms, 5.0..=2000.0)
-                            .logarithmic(true).text("Release").suffix(" ms")).changed();
+                        let nav_w = 152.0_f32;
+                        let pane_w = (ui.available_width() - nav_w - 14.0).max(280.0);
+                        ui.horizontal_top(|ui| {
+                            ui.spacing_mut().item_spacing.x = 12.0;
+                            // Left sidebar matching Input Settings
+                            egui::Frame::new()
+                                .fill(crate::ui_kit::SIDEBAR_BG)
+                                .corner_radius(6.0)
+                                .inner_margin(egui::Margin::same(6))
+                                .show(ui, |ui| {
+                                    ui.vertical(|ui| {
+                                    ui.set_min_size(Vec2::new(nav_w - 12.0, body_h - 12.0));
+                                    ui.set_max_width(nav_w - 12.0);
+                                    ui.spacing_mut().item_spacing.y = 4.0;
+                                    for (idx, icon, lbl) in [
+                                        (0u8, Icon::Sliders, "Output"),
+                                        (1u8, Icon::Gear, "Limiter"),
+                                        (2u8, Icon::Clock, "Loudness"),
+                                    ] {
+                                        let active = tab == idx;
+                                        let fg = if active { Color32::WHITE } else { TEXT_DIM };
+                                        let fill = if active {
+                                            crate::ui_kit::NAV_ACTIVE_BG
+                                        } else {
+                                            Color32::TRANSPARENT
+                                        };
+                                        let (r, resp) = ui.allocate_exact_size(
+                                            Vec2::new(nav_w - 12.0, 28.0),
+                                            Sense::click(),
+                                        );
+                                        let resp =
+                                            resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+                                        if active || resp.hovered() {
+                                            ui.painter().rect_filled(
+                                                r,
+                                                4.0,
+                                                if active {
+                                                    fill
+                                                } else {
+                                                    Color32::from_white_alpha(12)
+                                                },
+                                            );
+                                        }
+                                        let icon_r = egui::Rect::from_center_size(
+                                            egui::pos2(r.left() + 14.0, r.center().y),
+                                            Vec2::splat(12.5),
+                                        );
+                                        icons::paint(ui.painter(), icon_r, icon, fg);
+                                        ui.painter().text(
+                                            egui::pos2(icon_r.right() + 8.0, r.center().y),
+                                            egui::Align2::LEFT_CENTER,
+                                            tr(ui, lbl),
+                                            egui::FontId::proportional(12.0),
+                                            fg,
+                                        );
+                                        if resp.clicked() {
+                                            tab = idx;
+                                        }
+                                    }
+                                    });
+                                });
+
+                            // Right content pane
+                            ui.allocate_ui_with_layout(
+                                Vec2::new(pane_w, body_h),
+                                egui::Layout::top_down(egui::Align::Min),
+                                |ui| {
+                                    ui.set_min_width(pane_w);
+                                    ui.set_max_width(pane_w);
+                                    ui.spacing_mut().item_spacing = Vec2::new(8.0, 10.0);
+                                    let card = egui::Frame::new()
+                                        .fill(Color32::from_rgb(0x13, 0x18, 0x1f))
+                                        .stroke(Stroke::new(
+                                            1.0_f32,
+                                            Color32::from_rgb(0x25, 0x2e, 0x3a),
+                                        ))
+                                        .corner_radius(8.0)
+                                        .inner_margin(egui::Margin::symmetric(14, 12));
+                                    let inner_w = (pane_w - 30.0).max(200.0);
+                                    match tab {
+                                        0 => {
+                                            icons::icon_label(
+                                                ui,
+                                                Icon::Sliders,
+                                                tr(ui, "Master Output"),
+                                                Color32::WHITE,
+                                            );
+                                            card.show(ui, |ui| {
+                                                ui.set_min_width(inner_w);
+                                                ui.set_max_width(inner_w);
+                                                ui.spacing_mut().item_spacing = Vec2::new(8.0, 10.0);
+                                                setting_toggle(
+                                                    ui,
+                                                    &mut self.s.master_on,
+                                                    "Master audio",
+                                                );
+                                                egui::Grid::new("master-out-grid")
+                                                    .num_columns(2)
+                                                    .spacing([14.0, 10.0])
+                                                    .show(ui, |ui| {
+                                                        ui.label(tr(ui, "Master volume"));
+                                                        ui.spacing_mut().slider_width =
+                                                            (inner_w - 190.0).max(120.0);
+                                                        ui.add(
+                                                            egui::Slider::new(
+                                                                &mut self.s.master_volume,
+                                                                0.0..=100.0,
+                                                            )
+                                                            .suffix("%"),
+                                                        );
+                                                        ui.end_row();
+                                                        ui.label(tr(ui, "Headphone volume"));
+                                                        ui.spacing_mut().slider_width =
+                                                            (inner_w - 190.0).max(120.0);
+                                                        ui.add(
+                                                            egui::Slider::new(
+                                                                &mut self.mixer.headphones,
+                                                                0.0..=100.0,
+                                                            )
+                                                            .suffix("%"),
+                                                        );
+                                                        ui.end_row();
+                                                    });
+                                                if setting_toggle(
+                                                    ui,
+                                                    &mut self.s.cfg.headphones_post_master,
+                                                    "Headphones Post Master Fader",
+                                                )
+                                                .changed()
+                                                {
+                                                    self.s.save_settings();
+                                                }
+                                            });
+                                        }
+                                        1 => {
+                                            icons::icon_label(
+                                                ui,
+                                                Icon::Gear,
+                                                tr(ui, "Master Limiter"),
+                                                Color32::WHITE,
+                                            );
+                                            card.show(ui, |ui| {
+                                                ui.set_min_width(inner_w);
+                                                ui.set_max_width(inner_w);
+                                                ui.spacing_mut().item_spacing = Vec2::new(8.0, 10.0);
+                                                let mut changed = setting_toggle(
+                                                    ui,
+                                                    &mut self.s.cfg.master_limiter,
+                                                    "Master limiter",
+                                                )
+                                                .changed();
+                                                ui.add_enabled_ui(
+                                                    self.s.cfg.master_limiter,
+                                                    |ui| {
+                                                        egui::Grid::new("master-lim-grid")
+                                                            .num_columns(2)
+                                                            .spacing([14.0, 10.0])
+                                                            .show(ui, |ui| {
+                                                                ui.label(tr(ui, "Ceiling"));
+                                                                ui.spacing_mut().slider_width =
+                                                                    (inner_w - 190.0).max(120.0);
+                                                                changed |= ui
+                                                                    .add(
+                                                                        egui::Slider::new(
+                                                                            &mut self
+                                                                                .s
+                                                                                .cfg
+                                                                                .master_limiter_ceiling_db,
+                                                                            -24.0..=0.0,
+                                                                        )
+                                                                        .suffix(" dBFS"),
+                                                                    )
+                                                                    .changed();
+                                                                ui.end_row();
+                                                                ui.label(tr(ui, "Release"));
+                                                                ui.spacing_mut().slider_width =
+                                                                    (inner_w - 190.0).max(120.0);
+                                                                changed |= ui
+                                                                    .add(
+                                                                        egui::Slider::new(
+                                                                            &mut self
+                                                                                .s
+                                                                                .cfg
+                                                                                .master_limiter_release_ms,
+                                                                            5.0..=2000.0,
+                                                                        )
+                                                                        .logarithmic(true)
+                                                                        .suffix(" ms"),
+                                                                    )
+                                                                    .changed();
+                                                                ui.end_row();
+                                                            });
+                                                    },
+                                                );
+                                                if self.s.cfg.master_limiter {
+                                                    let reduction = f32::from_bits(
+                                                        self.limiter_reduction.load(
+                                                            std::sync::atomic::Ordering::Relaxed,
+                                                        ),
+                                                    );
+                                                    ui.label(
+                                                        RichText::new(format!(
+                                                            "Gain reduction: {reduction:.1} dB"
+                                                        ))
+                                                        .size(11.5)
+                                                        .color(TEXT_DIM),
+                                                    );
+                                                }
+                                                if changed {
+                                                    self.s.save_settings();
+                                                }
+                                            });
+                                        }
+                                        _ => {
+                                            icons::icon_label(
+                                                ui,
+                                                Icon::Clock,
+                                                tr(ui, "Loudness (ITU-R BS.1770)"),
+                                                Color32::WHITE,
+                                            );
+                                            let reading = self.loudness_reading;
+                                            let show = |value: Option<f64>, unit: &str| {
+                                                value.map_or("—".to_owned(), |v| {
+                                                    format!("{v:.1} {unit}")
+                                                })
+                                            };
+                                            card.show(ui, |ui| {
+                                                ui.set_min_width(inner_w);
+                                                ui.set_max_width(inner_w);
+                                                egui::Grid::new("master-loudness")
+                                                    .num_columns(2)
+                                                    .spacing([20.0, 8.0])
+                                                    .show(ui, |ui| {
+                                                        ui.label(
+                                                            RichText::new("Momentary (400 ms)")
+                                                                .color(TEXT_DIM),
+                                                        );
+                                                        ui.label(
+                                                            RichText::new(show(
+                                                                reading.momentary,
+                                                                "LUFS",
+                                                            ))
+                                                            .strong(),
+                                                        );
+                                                        ui.end_row();
+                                                        ui.label(
+                                                            RichText::new("Short-term (3 s)")
+                                                                .color(TEXT_DIM),
+                                                        );
+                                                        ui.label(
+                                                            RichText::new(show(
+                                                                reading.short_term,
+                                                                "LUFS",
+                                                            ))
+                                                            .strong(),
+                                                        );
+                                                        ui.end_row();
+                                                        ui.label(
+                                                            RichText::new("Integrated")
+                                                                .color(TEXT_DIM),
+                                                        );
+                                                        ui.label(
+                                                            RichText::new(show(
+                                                                reading.integrated,
+                                                                "LUFS",
+                                                            ))
+                                                            .strong(),
+                                                        );
+                                                        ui.end_row();
+                                                        ui.label(
+                                                            RichText::new("True peak")
+                                                                .color(TEXT_DIM),
+                                                        );
+                                                        ui.label(
+                                                            RichText::new(show(
+                                                                reading.true_peak,
+                                                                "dBTP",
+                                                            ))
+                                                            .strong(),
+                                                        );
+                                                        ui.end_row();
+                                                    });
+                                                ui.add_space(6.0);
+                                                if crate::ui_kit::secondary_btn(
+                                                    ui,
+                                                    "Reset loudness",
+                                                )
+                                                .clicked()
+                                                {
+                                                    self.loudness.reset();
+                                                    self.loudness_reading = Default::default();
+                                                }
+                                            });
+                                            ui.add(
+                                                egui::Label::new(
+                                                    RichText::new(
+                                                        "Measured on the Master mix after the limiter. Streaming services normalise to about −14 LUFS; broadcast uses −23 LUFS.",
+                                                    )
+                                                    .size(10.5)
+                                                    .color(TEXT_DIM),
+                                                )
+                                                .wrap(),
+                                            );
+                                        }
+                                    }
+                                },
+                            );
+                        });
+                        ctx.data_mut(|d| d.insert_temp(tab_id, tab));
+                        crate::ui_kit::footer_bar(ui, 0.0, |ui| {
+                            if crate::ui_kit::primary_btn(ui, "Done").clicked() {
+                                close_clicked = true;
+                            }
+                        });
                     });
-                    if self.s.cfg.master_limiter {
-                        let reduction = f32::from_bits(self.limiter_reduction.load(std::sync::atomic::Ordering::Relaxed));
-                        ui.label(RichText::new(format!("Gain reduction: {reduction:.1} dB")).size(11.0).color(TEXT_DIM));
-                    }
-                    if changed { self.s.save_settings(); }
-                    ui.separator();
-                    ui.strong("Loudness (ITU-R BS.1770)");
-                    let reading = self.loudness_reading;
-                    let show = |value: Option<f64>, unit: &str| value.map_or("—".to_owned(), |v| format!("{v:.1} {unit}"));
-                    egui::Grid::new("master-loudness").num_columns(2).show(ui, |ui| {
-                        ui.label("Momentary (400 ms)"); ui.label(show(reading.momentary, "LUFS")); ui.end_row();
-                        ui.label("Short-term (3 s)"); ui.label(show(reading.short_term, "LUFS")); ui.end_row();
-                        ui.label("Integrated"); ui.label(show(reading.integrated, "LUFS")); ui.end_row();
-                        ui.label("True peak"); ui.label(show(reading.true_peak, "dBTP")); ui.end_row();
-                    });
-                    if ui.button("Reset loudness").clicked() {
-                        self.loudness.reset();
-                        self.loudness_reading = Default::default();
-                    }
-                    ui.label(RichText::new("Measured on the Master mix after the limiter. Streaming services normalise to about −14 LUFS; broadcast uses −23 LUFS.")
-                        .size(10.0).color(TEXT_DIM));
-                });
+                if close_clicked {
+                    open = false;
+                }
             }
             MixerSettings::Input(id) => {
                 let others: Vec<(u32, String)> = self
@@ -730,8 +1030,12 @@ impl App {
                     .open(&mut open)
                     .collapsible(false)
                     .resizable(false)
-                    .pivot(egui::Align2::CENTER_CENTER)
-                    .default_pos(screen.center())
+                    .constrain(true)
+                    .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+                    .max_size([
+                        (screen.width() - 32.0).max(480.0).min(820.0),
+                        (screen.height() - 48.0).max(300.0),
+                    ])
                     .show(ctx, |ui| {
                         close_clicked = input_audio(ui, input, body_h, &others, &mut self.clap);
                     });

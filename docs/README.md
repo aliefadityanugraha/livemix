@@ -9,6 +9,9 @@ Pick the guide that matches what you want to do.
 | Install LiveMix, FFmpeg, NDI, OMT or DeckLink support, or build from source | [Setup and dependencies](SETUP.md) |
 | Build, register and use the Windows Virtual Camera | [Windows Virtual Camera](../vcam-win/README.md) |
 | Switch, mix audio, record, stream, run Replay, a Telestrator or a Teleprompter | [Operator guide](OPERATOR.md) |
+| Set up Live Caption (Browser Web Speech, local Whisper AI, Deepgram) and SRT/VTT export | [Live Caption & Subtitles](OPERATOR.md#live-caption-and-subtitles) |
+| Design GT Titles and bind Event Timer, Scoreboard or JSON/CSV Live Data | [Visual Title Editor & Live Data](OPERATOR.md#visual-title-editor-and-live-data) |
+| Switch broadcast themes, manage categories, check mics and export `.zip` bundles | [Themes, Categories & Portable Bundles](OPERATOR.md#themes-categories-and-portable-bundles) |
 | Add a camera or capture card and choose its resolution, frame rate and audio | [Cameras and capture cards](OPERATOR.md#cameras-and-capture-cards) |
 | Read a script on screen and control the scroll from the keyboard or MIDI | [Teleprompter](OPERATOR.md#teleprompter) |
 | Control a show from keys, MIDI, scripts or a browser | [Control and automation](OPERATOR.md#control-and-automation) |

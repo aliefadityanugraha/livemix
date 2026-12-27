@@ -11,6 +11,22 @@ cargo run --locked --release
 
 The executable is `app/target/release/livemix.exe`. Windows uses Media Foundation for supported camera, video decode and recording paths, CPAL for system audio, and WinMM for MIDI input and feedback. Install current drivers for your hardware. Windows editions with optional media components may require those components for Media Foundation codecs.
 
+## Linux
+
+On Ubuntu 24.04 or compatible Debian-based distributions, install the build and runtime dependencies matching `.github/workflows/release.yml`:
+
+```sh
+sudo apt-get update
+sudo apt-get install -y --no-install-recommends \
+  build-essential pkg-config libasound2-dev libx11-dev libxcb-render0-dev \
+  libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libgl1-mesa-dev \
+  libgtk-3-dev ffmpeg zenity curl
+cd app
+cargo run --locked --release
+```
+
+Linux builds use FFmpeg/V4L2 via `media_linux.rs` and DeckLink bindings in `decklink_linux.rs`.
+
 ## macOS
 
 Use Apple Silicon and macOS 12 or newer. Install stable Rust, Xcode Command Line Tools, and FFmpeg with its companion FFprobe. The Mac backend uses AVFoundation through FFmpeg for camera and screen capture, and can use VideoToolbox for recording. Allow camera, microphone and screen-recording access as needed. MIDI input and feedback use CoreMIDI.
@@ -20,7 +36,7 @@ cd app
 cargo run --locked --release
 ```
 
-Successful CI runs offer development artifacts, and tagged releases (`v*`) publish Windows (`LiveMix-Setup-Windows-x64-<version>.exe`, `LiveMix-Windows-x64.zip`) and macOS Apple Silicon (`LiveMix-macOS-arm64-<version>.dmg`, `LiveMix-macOS-arm64.zip`) bundles plus `SHA256SUMS.txt` via `.github/workflows/release.yml`. To build the macOS bundle locally on Apple Silicon:
+Successful CI runs offer development artifacts, and tagged releases (`v*`) publish Windows x64 (`LiveMix-Setup-Windows-x64-<version>.exe` and `LiveMix-Windows-x64.zip`, bundling FFmpeg, `livemix_vcam.dll`, `whisper-cli.exe` and Title templates) and Linux x64 (`LiveMix-Linux-x64.tar.gz`, bundling `whisper-cli` and Title templates) plus `SHA256SUMS.txt` via `.github/workflows/release.yml`. The macOS CI job in `release.yml` is currently paused; to build the macOS bundle locally on Apple Silicon:
 
 ```sh
 ./scripts/package-macos.sh
@@ -43,6 +59,7 @@ The bundle is ad-hoc signed for Apple Silicon execution. On first launch from Ga
 | OMT | Supply matching native `libomt.dll` and `libvmx.dll` on Windows, or `libomt.dylib` and `libvmx.dylib` on macOS. Place both beside the executable or set `LIVEMIX_OMT_DIR` to their directory. [OMT releases](https://github.com/openmediatransport/libomtnet/releases) |
 | DeckLink | Install Blackmagic Desktop Video. Windows uses its installed interfaces. On Mac, set `LIVEMIX_DECKLINK_FFMPEG` to a DeckLink-enabled FFmpeg build for discovery, modes and ordinary capture/playback. Graphics Only uses the installed DeckLink framework directly for playback. Configure connectors in Desktop Video Setup. [Blackmagic keying documentation](https://sdk-doc.blackmagicdesign.com/decklink-sdk/HighLevel/keying.html) |
 | Virtual Camera (Windows) | Build and register `livemix_vcam.dll` from [vcam-win](../vcam-win/README.md) (requires Visual Studio 2022 C++ Build Tools and Admin `regsvr32`). Enable under **Settings → External Output → Virtual Cam**. On macOS, use NDI Output with NDI Virtual Input. |
+| Live Caption | **Browser Web Speech** uses installed Chrome or Edge (no API key). **Offline Local Whisper AI** uses `whisper-cli` (bundled in Windows/Linux releases) plus optional downloaded GGML models stored persistently under `%LOCALAPPDATA%\LiveMix\models` (or the per-user LiveMix data folder). **Deepgram Cloud** requires a user-supplied Deepgram API key (`wss://`). |
 | PTZ | A VISCA-over-IP camera reachable by UDP, normally on port 52381. |
 
 

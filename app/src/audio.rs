@@ -221,6 +221,22 @@ impl Buffer {
         self.data.back().copied()
     }
 
+    pub fn drain_peaks(&mut self) -> Option<[f32; 2]> {
+        if self.data.is_empty() {
+            return None;
+        }
+        let mut peaks = [0u16; 2];
+        for [left, right] in self.data.drain(..) {
+            peaks[0] = peaks[0].max(left.unsigned_abs());
+            peaks[1] = peaks[1].max(right.unsigned_abs());
+        }
+        Some([peaks[0] as f32 / 32768.0, peaks[1] as f32 / 32768.0])
+    }
+
+    pub fn drain_stereo(&mut self) -> Vec<[i16; 2]> {
+        self.data.drain(..).collect()
+    }
+
     pub fn set_effects(&mut self, effects: &Effects) {
         let mut processing = effects.clone();
         processing.hide_in_mixer = false;

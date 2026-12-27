@@ -1,6 +1,6 @@
 # Contributing to LiveMix
 
-LiveMix needs operators who can test actual productions as much as it needs Rust contributors. Check the [roadmap](docs/ROADMAP.md) and [open issues](https://github.com/mrbocao/livemix/issues) for an existing report before starting work.
+LiveMix needs operators who can test actual productions as much as it needs Rust contributors. Check the [roadmap](docs/ROADMAP.md) and [open issues](https://github.com/aliefadityanugraha/livemix/issues) for an existing report before starting work.
 
 | If you have… | A useful first contribution |
 | --- | --- |
@@ -13,7 +13,7 @@ LiveMix needs operators who can test actual productions as much as it needs Rust
 
 ## Start here: test without building
 
-Download or build LiveMix, then run `livemix --report` and `livemix --selftest <folder>` and paste the output into a [hardware report](https://github.com/mrbocao/livemix/issues/new?template=hardware_test_report.yml). The [Testing guide](docs/TESTING.md) lists every layer, from that five-minute check to a 30-minute production rehearsal, with the exact command and what to report for each.
+Download or build LiveMix, then run `livemix --report` and `livemix --selftest <folder>` and paste the output into a [hardware report](https://github.com/aliefadityanugraha/livemix/issues/new?template=hardware_test_report.yml). The [Testing guide](docs/TESTING.md) lists every layer, from that five-minute check to a 30-minute production rehearsal, with the exact command and what to report for each.
 
 ## Report a problem
 

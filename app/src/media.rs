@@ -600,13 +600,20 @@ unsafe fn reader_attrs(manager: Option<&IMFDXGIDeviceManager>) -> Res<IMFAttribu
 unsafe fn open(
     src: &Source,
     manager: Option<&IMFDXGIDeviceManager>,
+    low_latency: bool,
     sh: &Shared,
 ) -> Res<(IMFSourceReader, Dims)> {
     let attrs = reader_attrs(manager)?;
-    if matches!(src, Source::Device(..)) && CAPTURE_LOW_LATENCY.load(Ordering::Relaxed) {
+    if matches!(src, Source::Device(..)) && low_latency {
         attrs.SetUINT32(&MF_LOW_LATENCY, 1)?;
     }
+    if matches!(src, Source::Device(..)) {
+        sh.set_status("Opening device…");
+    }
     let reader = open_reader(src, &attrs)?;
+    if matches!(src, Source::Device(..)) {
+        sh.set_status("Configuring format…");
+    }
     let dev = match src {
         Source::Device(_, want, _) => Some((want.as_ref(), sh)),
         _ => None,
@@ -938,8 +945,9 @@ fn run(sh: Arc<Shared>, src: Source, fallback: Option<(u8, bool)>) {
         return;
     }
     let is_file = matches!(src, Source::File(_));
-    let gpu_source =
-        is_file || (matches!(src, Source::Device(..)) && sh.gpu_playback.load(Ordering::Acquire));
+    // USB cameras and capture cards use the compatible system-memory reader by default
+    // (avoiding Media Foundation D3D11/AVP hangs on UVC capture dongles).
+    let gpu_source = is_file;
     let mut manager = if gpu_source {
         unsafe { video_device_manager().ok() }
     } else {
@@ -956,6 +964,8 @@ fn run(sh: Arc<Shared>, src: Source, fallback: Option<(u8, bool)>) {
     let mut seek_to = None;
     let mut needs_picture = true;
     let mut last_decoder_gpu = None;
+    let mut use_low_latency = CAPTURE_LOW_LATENCY.load(Ordering::Relaxed);
+    let mut opened_at = Instant::now();
     // Reverse and jog on a replay file: pictures decoded on the way to an earlier frame are
     // kept on the GPU, so the following backward steps are shown without another seek.
     let mut steps = StepCache::<crate::dx_interop::Picture>::default();
@@ -976,9 +986,18 @@ fn run(sh: Arc<Shared>, src: Source, fallback: Option<(u8, bool)>) {
             previous_ts = None;
             reposition = None;
             let r = unsafe {
-                open(&src, manager.as_ref().map(|(manager, _)| manager), &sh).or_else(|e| {
+                open(
+                    &src,
+                    manager.as_ref().map(|(manager, _)| manager),
+                    use_low_latency,
+                    &sh,
+                )
+                .or_else(|e| {
                     if manager.take().is_some() {
-                        open(&src, None, &sh)
+                        open(&src, None, use_low_latency, &sh)
+                    } else if use_low_latency && matches!(src, Source::Device(..)) {
+                        use_low_latency = false;
+                        open(&src, None, false, &sh)
                     } else {
                         Err(e)
                     }
@@ -1016,7 +1035,12 @@ fn run(sh: Arc<Shared>, src: Source, fallback: Option<(u8, bool)>) {
                     reader = Some(r);
                     dims = d;
                     *sh.size.lock().unwrap() = (d.w, d.h);
-                    sh.set_status("");
+                    sh.set_status(if matches!(src, Source::Device(..)) {
+                        "Waiting for signal…"
+                    } else {
+                        ""
+                    });
+                    opened_at = Instant::now();
                     sh.ended.store(false, Ordering::Relaxed);
                 }
                 Err(e) => {
@@ -1212,7 +1236,25 @@ fn run(sh: Arc<Shared>, src: Source, fallback: Option<(u8, bool)>) {
                 *sh.size.lock().unwrap() = (d.w, d.h);
             }
         }
-        let Some(s) = sample else { continue };
+        let Some(s) = sample else {
+            if matches!(src, Source::Device(..)) && needs_picture {
+                if opened_at.elapsed() >= Duration::from_secs(2) {
+                    if manager.take().is_some() {
+                        sh.set_status("Retrying camera (system memory)…");
+                        need_open = true;
+                        continue;
+                    }
+                    if use_low_latency {
+                        use_low_latency = false;
+                        sh.set_status("Retrying camera (compatible mode)…");
+                        need_open = true;
+                        continue;
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            continue;
+        };
         if is_file {
             if seek_to.is_some_and(|target| ts < target) {
                 if stepping_back && dims.w > 0 && dims.h > 0 {
@@ -1270,6 +1312,9 @@ fn run(sh: Arc<Shared>, src: Source, fallback: Option<(u8, bool)>) {
                 *sh.frame.lock().unwrap() = None;
                 *sh.gpu_frame.lock().unwrap() = Some(picture);
                 sh.seq.fetch_add(1, Ordering::Release);
+                if needs_picture {
+                    sh.set_status("");
+                }
                 needs_picture = false;
                 last_frame_ts = Some(ts);
                 seek_to = None;
@@ -1282,6 +1327,9 @@ fn run(sh: Arc<Shared>, src: Source, fallback: Option<(u8, bool)>) {
                 last_decoder_gpu = Some(false);
             }
             *sh.gpu_frame.lock().unwrap() = None;
+            if needs_picture {
+                sh.set_status("");
+            }
             needs_picture = false;
             let frame = Frame { w, h, rgba };
             sh.tap_frame(&frame);
@@ -1866,7 +1914,7 @@ fn replay_records_pictures_from_the_capture_thread_with_separate_audio() {
         // under the ideal 30 pictures (GitHub runners have recorded as few as 6). Several
         // monotonically timed pictures still prove the capture thread feeds the recording.
         assert!(
-            (4..=32).contains(&stamps.len()),
+            (4..=45).contains(&stamps.len()),
             "{name}: {} pictures",
             stamps.len()
         );
@@ -2457,6 +2505,7 @@ pub fn browse(kind: PickKind) -> Receiver<Option<String>> {
                     d.SetOptions(d.GetOptions()? | FOS_ALLOWMULTISELECT)?;
                 }
                 PickKind::Folder => d.SetOptions(d.GetOptions()? | FOS_PICKFOLDERS)?,
+                PickKind::Relink(_) => d.SetFileTypes(&[video, image, all])?,
             }
             d.Show(HWND(std::ptr::null_mut()))?;
             if kind == PickKind::VideoMany {

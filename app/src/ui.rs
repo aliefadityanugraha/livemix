@@ -1,16 +1,24 @@
 //! Shared widgets and the application dialogs.
 use super::*;
 
+mod audio_check;
+mod caption;
+mod categories;
+pub(crate) mod gradients;
+pub(crate) mod icons;
+mod livedata;
 mod setup;
+pub(crate) mod theme;
 mod vertical_editor;
 mod video_call;
-mod widgets;
+pub(crate) mod widgets;
 
+pub(crate) use caption::draw_caption_overlay;
 pub(crate) use setup::setup_windows;
 use vertical_editor::vertical_layout_window;
 pub(crate) use video_call::video_call_fields;
 use widgets::alert_toast;
-pub(crate) use widgets::{big_btn, gear_btn, gear_icon, setting_toggle};
+pub(crate) use widgets::{gear_btn, gear_icon, setting_toggle};
 
 /// The New button's two windows: "save changes?" (frmCloseConfirm without closing: Save,
 /// Discard changes, Cancel) and "New Preset" (frmNewPreset: Resolution and Frame Rate set to the
@@ -153,14 +161,22 @@ pub(crate) fn dialogs(
     let t = ctx.input(|input| input.time);
     replay_windows(ctx, s, t);
     cammatch::window(ctx, s);
+    crate::gt::editor::title_editor_window(ctx, s);
     if let Some(report) = &s.import_report {
         let mut open = true;
         let mut close = false;
+        let screen = ctx.screen_rect();
         egui::Window::new(locale::text(ctx, "Project Import Report"))
             .id(egui::Id::new("Project Import Report"))
             .open(&mut open)
             .collapsible(false)
+            .constrain(true)
+            .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
             .default_width(560.0)
+            .max_size([
+                (screen.width() - 32.0).max(380.0).min(640.0),
+                (screen.height() - 48.0).max(260.0),
+            ])
             .show(ctx, |ui| {
                 ui.label(report.path.display().to_string());
                 ui.label(format!(
@@ -203,7 +219,9 @@ pub(crate) fn dialogs(
             .id(egui::Id::new("Confirm"))
             .collapsible(false)
             .resizable(false)
+            .constrain(true)
             .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+            .max_size([460.0, (ctx.screen_rect().height() - 48.0).max(160.0)])
             .show(ctx, |ui| {
                 ui.label(
                     RichText::new(format!("Stop {kind}?"))
@@ -236,7 +254,9 @@ pub(crate) fn dialogs(
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
+            .constrain(true)
             .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+            .max_size([add_w, (ctx.screen_rect().height() - 48.0).max(300.0)])
             .show(ctx, |ui| {
             ui.set_width(add_w);
             ui.set_max_width(add_w);
@@ -284,6 +304,9 @@ pub(crate) fn dialogs(
                             ui.spacing_mut().item_spacing = Vec2::new(0.0, 1.0);
                             let mut shown = 0usize;
                             for (n, k) in ADD_KINDS.into_iter().enumerate() {
+                                if !k.available() {
+                                    continue;
+                                }
                                 if !q_lower.is_empty() {
                                     let hay_label = k.label().to_ascii_lowercase();
                                     let hay_help = k.help().to_ascii_lowercase();
@@ -334,15 +357,57 @@ pub(crate) fn dialogs(
                                 if !k.available() {
                                     text = text.italics();
                                 }
+                                let icon = match k {
+                                    AddKind::VideoFile
+                                    | AddKind::Dvd
+                                    | AddKind::List
+                                    | AddKind::PowerPoint
+                                    | AddKind::TestVideo => crate::ui::icons::Icon::Playlist,
+                                    AddKind::Camera | AddKind::TestCamera => {
+                                        crate::ui::icons::Icon::Camera
+                                    }
+                                    AddKind::AudioFile | AddKind::AudioInput => {
+                                        crate::ui::icons::Icon::Sliders
+                                    }
+                                    AddKind::ImageFile
+                                    | AddKind::ImageSequence
+                                    | AddKind::Photos
+                                    | AddKind::Colour
+                                    | AddKind::TestImage => crate::ui::icons::Icon::Palette,
+                                    AddKind::Title | AddKind::Teleprompter => {
+                                        crate::ui::icons::Icon::Title
+                                    }
+                                    AddKind::WebBrowser
+                                    | AddKind::VideoCall
+                                    | AddKind::Zoom
+                                    | AddKind::Telestrator => crate::ui::icons::Icon::External,
+                                    AddKind::StreamSrt | AddKind::SonySrt => {
+                                        crate::ui::icons::Icon::Stream
+                                    }
+                                    AddKind::Desktop => crate::ui::icons::Icon::Maximize,
+                                    AddKind::VirtualSet | AddKind::Mix => {
+                                        crate::ui::icons::Icon::MultiCam
+                                    }
+                                    AddKind::Replay | AddKind::VideoDelay => {
+                                        crate::ui::icons::Icon::Replay
+                                    }
+                                    AddKind::Clock => crate::ui::icons::Icon::Clock,
+                                    AddKind::HyperDeck => crate::ui::icons::Icon::Record,
+                                };
+                                let icon_r = egui::Rect::from_center_size(
+                                    egui::pos2(rect.left() + 14.0, rect.center().y),
+                                    Vec2::splat(12.0),
+                                );
+                                crate::ui::icons::paint(ui.painter(), icon_r, icon, fg);
                                 let galley = egui::WidgetText::from(text).into_galley(
                                     ui,
                                     Some(egui::TextWrapMode::Truncate),
-                                    (nav_w - 24.0).max(40.0),
+                                    (nav_w - 38.0).max(40.0),
                                     egui::TextStyle::Button,
                                 );
                                 ui.painter().galley(
                                     egui::pos2(
-                                        rect.left() + 14.0,
+                                        rect.left() + 26.0,
                                         rect.center().y - galley.size().y / 2.0,
                                     ),
                                     galley,
@@ -758,7 +823,271 @@ pub(crate) fn dialogs(
                                 {
                                     s.browse_req = Some(media::PickKind::Title);
                                 }
+                                if ui
+                                    .button(tr(ui, "New Title…"))
+                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                    .on_hover_text(tr(ui, "Create a new JSON title template in the visual editor"))
+                                    .clicked()
+                                {
+                                    crate::gt::editor::open_new(ui.ctx());
+                                }
+                                let sel_path = s.add_dialog.path.trim().to_owned();
+                                if !sel_path.is_empty()
+                                    && ui
+                                        .button(tr(ui, "Edit Design…"))
+                                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                        .clicked()
+                                {
+                                    crate::gt::editor::open_from_source(ui.ctx(), &sel_path, None);
+                                }
                             });
+                        }
+                        AddKind::VirtualSet => {
+                            ui.add_space(6.0);
+                            ui.label(
+                                RichText::new(tr(ui, "Choose a Virtual Set Layout"))
+                                    .strong()
+                                    .size(12.5)
+                                    .color(Color32::WHITE),
+                            );
+                            ui.add_space(4.0);
+
+                            struct VsPreset {
+                                name: &'static str,
+                                desc: &'static str,
+                                bg_top: Color32,
+                                bg_bot: Color32,
+                                accent: Color32,
+                                l1: [f32; 4], // normalized x, y, w, h
+                                l2: [f32; 4],
+                                desk_h: f32,
+                            }
+                            let presets: [VsPreset; 6] = [
+                                VsPreset {
+                                    name: "Dual Talk Show",
+                                    desc: "2 presenters · Studio desk",
+                                    bg_top: Color32::from_rgb(0x16, 0x24, 0x3b),
+                                    bg_bot: Color32::from_rgb(0x0b, 0x11, 0x1c),
+                                    accent: Color32::from_rgb(0x3b, 0x82, 0xf6),
+                                    l1: [0.06, 0.24, 0.40, 0.56],
+                                    l2: [0.54, 0.24, 0.40, 0.56],
+                                    desk_h: 0.20,
+                                },
+                                VsPreset {
+                                    name: "News Anchor Desk",
+                                    desc: "Center anchor + side screen",
+                                    bg_top: Color32::from_rgb(0x1e, 0x29, 0x45),
+                                    bg_bot: Color32::from_rgb(0x0c, 0x12, 0x20),
+                                    accent: Color32::from_rgb(0xef, 0x44, 0x44),
+                                    l1: [0.22, 0.18, 0.46, 0.62],
+                                    l2: [0.66, 0.16, 0.28, 0.34],
+                                    desk_h: 0.22,
+                                },
+                                VsPreset {
+                                    name: "Interview Split",
+                                    desc: "Host left + guest right",
+                                    bg_top: Color32::from_rgb(0x1f, 0x22, 0x33),
+                                    bg_bot: Color32::from_rgb(0x0e, 0x10, 0x18),
+                                    accent: Color32::from_rgb(0x8b, 0x5c, 0xf6),
+                                    l1: [0.05, 0.20, 0.46, 0.62],
+                                    l2: [0.55, 0.25, 0.39, 0.54],
+                                    desk_h: 0.16,
+                                },
+                                VsPreset {
+                                    name: "Podcast Studio",
+                                    desc: "Balanced dual camera seats",
+                                    bg_top: Color32::from_rgb(0x2a, 0x1f, 0x19),
+                                    bg_bot: Color32::from_rgb(0x12, 0x0e, 0x0c),
+                                    accent: Color32::from_rgb(0xf5, 0x9e, 0x0b),
+                                    l1: [0.08, 0.22, 0.39, 0.58],
+                                    l2: [0.53, 0.22, 0.39, 0.58],
+                                    desk_h: 0.18,
+                                },
+                                VsPreset {
+                                    name: "Solo + Wall Screen",
+                                    desc: "Presenter + presentation wall",
+                                    bg_top: Color32::from_rgb(0x12, 0x2a, 0x2e),
+                                    bg_bot: Color32::from_rgb(0x0a, 0x15, 0x18),
+                                    accent: Color32::from_rgb(0x10, 0xb9, 0x81),
+                                    l1: [0.06, 0.22, 0.42, 0.62],
+                                    l2: [0.52, 0.16, 0.42, 0.46],
+                                    desk_h: 0.14,
+                                },
+                                VsPreset {
+                                    name: "Stage Panel",
+                                    desc: "Wide event stage · 2 boxes",
+                                    bg_top: Color32::from_rgb(0x22, 0x1a, 0x35),
+                                    bg_bot: Color32::from_rgb(0x0d, 0x0a, 0x16),
+                                    accent: Color32::from_rgb(0x06, 0xb6, 0xd4),
+                                    l1: [0.04, 0.24, 0.38, 0.54],
+                                    l2: [0.58, 0.24, 0.38, 0.54],
+                                    desk_h: 0.18,
+                                },
+                            ];
+
+                            let avail_w = ui.available_width().max(360.0);
+                            let cols = 3usize;
+                            let gap = 10.0_f32;
+                            let card_w = ((avail_w - gap * (cols as f32 - 1.0)) / cols as f32)
+                                .clamp(120.0, 210.0);
+                            let preview_h = (card_w * 9.0 / 16.0).round();
+
+                            for row in 0..2 {
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = gap;
+                                    for col in 0..cols {
+                                        let idx = row * cols + col;
+                                        let p = &presets[idx];
+                                        let selected = s.add_dialog.virtual_set_preset == idx;
+                                        let card_h = preview_h + 44.0;
+                                        let (rect, resp) = ui.allocate_exact_size(
+                                            Vec2::new(card_w, card_h),
+                                            Sense::click(),
+                                        );
+                                        let resp =
+                                            resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+                                        let painter = ui.painter();
+
+                                        // Card background
+                                        painter.rect_filled(
+                                            rect,
+                                            6.0,
+                                            if selected {
+                                                Color32::from_rgb(0x1b, 0x2a, 0x42)
+                                            } else {
+                                                Color32::from_rgb(0x14, 0x18, 0x20)
+                                            },
+                                        );
+                                        let stroke = if selected {
+                                            Stroke::new(2.0_f32, Color32::from_rgb(0x3b, 0x82, 0xf6))
+                                        } else if resp.hovered() {
+                                            Stroke::new(1.5_f32, Color32::from_rgb(0x47, 0x55, 0x69))
+                                        } else {
+                                            Stroke::new(1.0_f32, Color32::from_rgb(0x28, 0x30, 0x3d))
+                                        };
+                                        painter.rect_stroke(
+                                            rect,
+                                            6.0,
+                                            stroke,
+                                            egui::StrokeKind::Inside,
+                                        );
+
+                                        // 16:9 Preview canvas
+                                        let pr = egui::Rect::from_min_size(
+                                            rect.min + Vec2::new(4.0, 4.0),
+                                            Vec2::new(card_w - 8.0, preview_h - 4.0),
+                                        );
+                                        let mut mesh = egui::epaint::Mesh::default();
+                                        mesh.colored_vertex(pr.left_top(), p.bg_top);
+                                        mesh.colored_vertex(pr.right_top(), p.bg_top);
+                                        mesh.colored_vertex(pr.right_bottom(), p.bg_bot);
+                                        mesh.colored_vertex(pr.left_bottom(), p.bg_bot);
+                                        mesh.add_triangle(0, 1, 2);
+                                        mesh.add_triangle(0, 2, 3);
+                                        painter.add(egui::Shape::mesh(mesh));
+
+                                        // Subtle accent glow strip on horizon
+                                        let hy = pr.top() + pr.height() * 0.68;
+                                        painter.line_segment(
+                                            [egui::pos2(pr.left(), hy), egui::pos2(pr.right(), hy)],
+                                            Stroke::new(
+                                                1.5_f32,
+                                                Color32::from_rgba_unmultiplied(
+                                                    p.accent.r(),
+                                                    p.accent.g(),
+                                                    p.accent.b(),
+                                                    120,
+                                                ),
+                                            ),
+                                        );
+
+                                        // Presenter / Layer boxes
+                                        let draw_layer = |coords: [f32; 4], lbl: &str| {
+                                            let lr = egui::Rect::from_min_size(
+                                                egui::pos2(
+                                                    pr.left() + coords[0] * pr.width(),
+                                                    pr.top() + coords[1] * pr.height(),
+                                                ),
+                                                Vec2::new(
+                                                    coords[2] * pr.width(),
+                                                    coords[3] * pr.height(),
+                                                ),
+                                            );
+                                            painter.rect_filled(
+                                                lr,
+                                                3.0,
+                                                Color32::from_rgba_unmultiplied(
+                                                    0x0f, 0x17, 0x2a, 210,
+                                                ),
+                                            );
+                                            painter.rect_stroke(
+                                                lr,
+                                                3.0,
+                                                Stroke::new(1.0_f32, p.accent),
+                                                egui::StrokeKind::Inside,
+                                            );
+                                            painter.text(
+                                                lr.center(),
+                                                egui::Align2::CENTER_CENTER,
+                                                lbl,
+                                                egui::FontId::proportional(9.5),
+                                                Color32::from_white_alpha(200),
+                                            );
+                                        };
+                                        draw_layer(p.l1, "Cam A");
+                                        draw_layer(p.l2, if idx == 1 || idx == 4 { "Screen" } else { "Cam B" });
+
+                                        // Foreground desk bar
+                                        let dh = p.desk_h * pr.height();
+                                        let dr = egui::Rect::from_min_size(
+                                            egui::pos2(pr.left() + 2.0, pr.bottom() - dh),
+                                            Vec2::new(pr.width() - 4.0, dh),
+                                        );
+                                        painter.rect_filled(
+                                            dr,
+                                            2.0,
+                                            Color32::from_rgba_unmultiplied(0x1f, 0x29, 0x37, 235),
+                                        );
+
+                                        // Title & subtitle
+                                        painter.text(
+                                            egui::pos2(rect.left() + 8.0, pr.bottom() + 14.0),
+                                            egui::Align2::LEFT_CENTER,
+                                            tr(ui, p.name),
+                                            egui::FontId::proportional(11.5),
+                                            Color32::WHITE,
+                                        );
+                                        painter.text(
+                                            egui::pos2(rect.left() + 8.0, pr.bottom() + 29.0),
+                                            egui::Align2::LEFT_CENTER,
+                                            tr(ui, p.desc),
+                                            egui::FontId::proportional(9.5),
+                                            TEXT_DIM,
+                                        );
+
+                                        if resp.clicked() {
+                                            s.add_dialog.virtual_set_preset = idx;
+                                            if s.add_dialog.name.trim().is_empty()
+                                                || presets
+                                                    .iter()
+                                                    .any(|x| x.name == s.add_dialog.name.trim())
+                                            {
+                                                s.add_dialog.name = p.name.to_owned();
+                                            }
+                                        }
+                                    }
+                                });
+                                ui.add_space(gap);
+                            }
+
+                            ui.label(
+                                RichText::new(tr(
+                                    ui,
+                                    "After adding, open Input Settings → Layers to assign your cameras, backdrop, and foreground.",
+                                ))
+                                .size(11.0)
+                                .color(TEXT_DIM),
+                            );
                         }
                         AddKind::Colour => {
                             // The original's Colour tab: Colour / Transparent / Colour Bars.
@@ -1176,9 +1505,32 @@ pub(crate) fn dialogs(
                             });
                         }
                         AddKind::StreamSrt => {
-                            egui::Grid::new("srt-input-connection").spacing([12.0, 6.0]).show(ui, |ui| {
-                                srt_connection_rows(ui, &mut s.add_dialog.srt);
+                            ui.label(
+                                RichText::new(tr(
+                                    ui,
+                                    "Enter an RTSP / RTMP / HLS (.m3u8) URL below, or leave it empty to configure an SRT connection.",
+                                ))
+                                .size(11.0)
+                                .color(TEXT_DIM),
+                            );
+                            ui.horizontal(|ui| {
+                                ui.label(tr(ui, "Stream URL"));
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut s.add_dialog.path)
+                                        .desired_width(340.0)
+                                        .hint_text("rtsp://... | rtmp://... | https://.../stream.m3u8"),
+                                );
                             });
+                            if s.add_dialog.path.trim().is_empty() {
+                                ui.add_space(6.0);
+                                crate::ui_kit::divider(ui);
+                                ui.add_space(6.0);
+                                egui::Grid::new("srt-input-connection")
+                                    .spacing([12.0, 6.0])
+                                    .show(ui, |ui| {
+                                        srt_connection_rows(ui, &mut s.add_dialog.srt);
+                                    });
+                            }
                         }
                         AddKind::TestVideo => {
                             ui.horizontal(|ui| {
@@ -1338,6 +1690,10 @@ pub(crate) fn dialogs(
                                     .filter(|link| decklink::device_index(link).is_none());
                                 camera_mode_section(ui, &mut s.add_dialog, link);
                             }
+                            if s.add_dialog.kind == AddKind::AudioInput {
+                                let link = list.get(s.add_dialog.device).map(|d| d.link.as_str());
+                                audio_check::draw_audio_precheck(ui, link);
+                            }
                             if s.add_dialog.devices_loaded {
                                 ui.label(RichText::new(format!("{} device(s) found on this computer", list.len())).size(11.0).color(TEXT_DIM));
                             }
@@ -1470,16 +1826,22 @@ pub(crate) fn dialogs(
         let mut copy_pos = None;
         let mut browse_lut = false;
         let mut browse_script = false;
+        let mut browse_relink = false;
+        let mut open_replay_setup = false;
+        let cats_snapshot = s.categories.clone();
         if let Some(inp) = s.input_mut(id) {
             let nav_width = 168.0_f32;
-            let body_h = (ctx.screen_rect().height() - 220.0).clamp(320.0, 470.0);
+            let show_preview = matches!(page, 0 | 1 | 2 | 3 | 5 | 6);
+            let body_h = (ctx.screen_rect().height() - 180.0).clamp(380.0, 520.0);
             let win_w = (ctx.screen_rect().width() - 48.0).clamp(620.0, 780.0);
             egui::Window::new(format!("{} — {} {}", locale::text(ctx, "Input Settings"), number, inp.title))
                 .id(egui::Id::new("input-settings-v4"))
                 .open(&mut open)
                 .collapsible(false)
                 .resizable(false)
-                .default_pos(ctx.screen_rect().center() - Vec2::new(win_w / 2.0, (body_h + 90.0) / 2.0))
+                .constrain(true)
+                .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+                .max_size([win_w, (ctx.screen_rect().height() - 48.0).max(280.0)])
                 .show(ctx, |ui| {
                     ui.set_width(win_w);
                     ui.set_max_width(win_w);
@@ -1507,16 +1869,101 @@ pub(crate) fn dialogs(
                             nav_width,
                             body_h,
                             |ui, scroll_w, scroll_h| {
-                            ui.label(
-                                RichText::new(tr(ui, INPUT_PAGES[page]))
-                                    .strong()
-                                    .size(16.0)
-                                    .color(Color32::WHITE),
-                            );
-                            ui.add_space(2.0);
-                            ui.separator();
-                            ui.add_space(4.0);
-                            let height = (scroll_h - 44.0).max(140.0);
+                            let mut used_top = 8.0_f32;
+                            if show_preview {
+                                let preview_h = 204.0_f32;
+                                let preview_w = (preview_h * 16.0 / 9.0).round();
+                                egui::Frame::new()
+                                    .fill(Color32::from_rgb(0x0f, 0x13, 0x1a))
+                                    .stroke(Stroke::new(
+                                        1.0_f32,
+                                        Color32::from_rgb(0x28, 0x30, 0x3d),
+                                    ))
+                                    .corner_radius(6.0)
+                                    .inner_margin(egui::Margin::symmetric(10, 8))
+                                    .show(ui, |ui| {
+                                        ui.set_width((scroll_w - 14.0).max(200.0));
+                                        ui.horizontal(|ui| {
+                                            ui.spacing_mut().item_spacing.x = 12.0;
+                                            let (pr, _) = ui.allocate_exact_size(
+                                                Vec2::new(preview_w, preview_h),
+                                                Sense::hover(),
+                                            );
+                                            let pp = ui.painter_at(pr);
+                                            // Subtle checkerboard so transparent titles / keyed inputs are visible.
+                                            let tile = 8.0_f32;
+                                            let cols = (pr.width() / tile).ceil() as i32;
+                                            let rows = (pr.height() / tile).ceil() as i32;
+                                            for ry in 0..rows {
+                                                for cx in 0..cols {
+                                                    let col = if (cx + ry) % 2 == 0 {
+                                                        Color32::from_rgb(0x1b, 0x1f, 0x26)
+                                                    } else {
+                                                        Color32::from_rgb(0x13, 0x16, 0x1c)
+                                                    };
+                                                    pp.rect_filled(
+                                                        egui::Rect::from_min_size(
+                                                            egui::pos2(
+                                                                pr.left() + cx as f32 * tile,
+                                                                pr.top() + ry as f32 * tile,
+                                                            ),
+                                                            Vec2::splat(tile),
+                                                        ),
+                                                        0.0,
+                                                        col,
+                                                    );
+                                                }
+                                            }
+                                            render::draw_source(&pp, pr, inp, 1.0, t, &all);
+                                            pp.rect_stroke(
+                                                pr,
+                                                0.0,
+                                                Stroke::new(
+                                                    1.0_f32,
+                                                    Color32::from_rgb(0x33, 0x41, 0x55),
+                                                ),
+                                                egui::StrokeKind::Inside,
+                                            );
+                                            ui.vertical(|ui| {
+                                                ui.spacing_mut().item_spacing.y = 4.0;
+                                                ui.label(
+                                                    RichText::new(tr(ui, "LIVE PREVIEW"))
+                                                        .strong()
+                                                        .size(10.5)
+                                                        .color(Color32::from_rgb(0x60, 0xa5, 0xfa)),
+                                                );
+                                                ui.label(
+                                                    RichText::new(format!("#{number}  {}", inp.title))
+                                                        .strong()
+                                                        .size(12.5)
+                                                        .color(Color32::WHITE),
+                                                );
+                                                let [pw, ph] = project.0;
+                                                ui.label(
+                                                    RichText::new(format!(
+                                                        "{pw} × {ph} · {:.2} fps",
+                                                        project.1
+                                                    ))
+                                                    .size(11.0)
+                                                    .color(TEXT_DIM),
+                                                );
+                                                let state_txt = if !inp.status.is_empty() {
+                                                    inp.status.as_str()
+                                                } else {
+                                                    "Changes apply in real time"
+                                                };
+                                                ui.label(
+                                                    RichText::new(state_txt)
+                                                        .size(10.5)
+                                                        .color(TEXT_DIM),
+                                                );
+                                            });
+                                        });
+                                    });
+                                ui.add_space(8.0);
+                                used_top += preview_h + 28.0;
+                            }
+                            let height = (scroll_h - used_top).max(120.0);
                             egui::ScrollArea::vertical()
                                 .id_salt(("input-properties", id, page))
                                 .auto_shrink([false, false])
@@ -1525,7 +1972,16 @@ pub(crate) fn dialogs(
                                 .show(ui, |ui| {
                                     ui.set_max_width((scroll_w - 14.0).max(200.0));
                                     match page {
-                                        0 => input_general(ui, inp, &others, &mut page, project),
+                                        0 => input_general(
+                                            ui,
+                                            inp,
+                                            &others,
+                                            &mut page,
+                                            project,
+                                            &mut browse_relink,
+                                            &mut open_replay_setup,
+                                            &cats_snapshot,
+                                        ),
                                         1 => input_colour_adjust(ui, inp),
                                         2 => input_colour_key(ui, inp),
                                         3 => input_colour_correction(ui, inp, &mut browse_lut),
@@ -1607,6 +2063,12 @@ pub(crate) fn dialogs(
         if browse_lut {
             s.browse_req = Some(media::PickKind::Lut(id));
         }
+        if browse_relink {
+            s.browse_req = Some(media::PickKind::Relink(id));
+        }
+        if open_replay_setup {
+            s.replay_setup_open = true;
+        }
         if browse_script {
             s.browse_req = Some(media::PickKind::Script(Some(id)));
         }
@@ -1623,14 +2085,14 @@ pub(crate) fn dialogs(
         let mut close = false;
         let mut cancel = false;
         let screen = ctx.screen_rect();
-        let nav_width = 182.0_f32;
+        let nav_width = 168.0_f32;
         let content_target_w = match s.cfg.page {
-            0 => 720.0_f32, // Display (2 columns)
-            1 => 740.0_f32, // Outputs / NDI / OMT / SRT table
-            9 => 750.0_f32, // Web Controller + QR code card
-            _ => 620.0_f32, // Single-column settings pages
+            0 => 600.0_f32, // Display (2 columns)
+            1 => 620.0_f32, // Outputs / NDI / OMT / SRT table
+            9 => 620.0_f32, // Web Controller + QR code card
+            _ => 500.0_f32, // Single-column settings pages
         };
-        let win_w = (nav_width + 1.0 + content_target_w).min((screen.width() - 48.0).max(560.0));
+        let win_w = (nav_width + 1.0 + content_target_w).min((screen.width() - 48.0).max(520.0));
         let body_h = (screen.height() - 160.0).clamp(360.0, 560.0);
         let nav_bar_h = 40.0_f32;
 
@@ -1640,7 +2102,9 @@ pub(crate) fn dialogs(
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
-            .default_pos(screen.center() - Vec2::new(win_w / 2.0, (body_h + 90.0) / 2.0))
+            .constrain(true)
+            .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+            .max_size([win_w, (screen.height() - 48.0).max(320.0)])
             .show(ctx, |ui| {
                 ui.set_width(win_w);
                 ui.set_max_width(win_w);
@@ -1753,57 +2217,386 @@ pub(crate) fn dialogs(
 
     if s.overlay_dialog {
         let mut open = true;
-        let max_sz = [
-            ctx.screen_rect().width() - 32.0,
-            ctx.screen_rect().height() - 48.0,
-        ];
+        let mut close_clicked = false;
+        let mut reset_all = false;
+        let screen = ctx.screen_rect();
+        let win_w = (screen.width() - 48.0).clamp(520.0, 680.0);
+        let max_h = (screen.height() - 60.0).max(320.0);
+        let live_count = s.overlays.iter().filter(|o| o.on && !o.on_preview).count();
+        let pvw_count = s.overlays.iter().filter(|o| o.on && o.on_preview).count();
+        let assigned_count = s
+            .overlays
+            .iter()
+            .filter(|o| o.assigned.is_some() || o.input.is_some())
+            .count();
+
         egui::Window::new(locale::text(ctx, "Overlay Settings"))
             .id(egui::Id::new("Overlay Settings"))
             .open(&mut open)
             .collapsible(false)
-            .resizable(true)
+            .resizable(false)
             .constrain(true)
-            .max_size(max_sz)
             .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
-            .default_width(560.0)
+            .fixed_size([win_w, 0.0_f32])
+            .max_size([win_w, max_h])
             .show(ctx, |ui| {
-                egui::Grid::new("ov")
-                    .num_columns(4)
-                    .spacing([10.0, 6.0])
+                let inner_w = (win_w - 28.0).max(460.0);
+                ui.set_width(inner_w);
+                ui.add_space(2.0);
+
+                // Summary bar
+                let (badge_txt, badge_col) = if live_count > 0 {
+                    (format!("{live_count} LIVE"), ACTIVE_RED)
+                } else if pvw_count > 0 {
+                    (
+                        format!("{pvw_count} PVW"),
+                        Color32::from_rgb(0x10, 0xb9, 0x81),
+                    )
+                } else {
+                    ("ALL IDLE".to_owned(), Color32::from_rgb(0x94, 0xa3, 0xb8))
+                };
+                egui::Frame::new()
+                    .fill(Color32::from_rgba_unmultiplied(
+                        badge_col.r(),
+                        badge_col.g(),
+                        badge_col.b(),
+                        22,
+                    ))
+                    .stroke(Stroke::new(
+                        1.0_f32,
+                        Color32::from_rgba_unmultiplied(
+                            badge_col.r(),
+                            badge_col.g(),
+                            badge_col.b(),
+                            90,
+                        ),
+                    ))
+                    .corner_radius(6.0)
+                    .inner_margin(egui::Margin::symmetric(12, 8))
                     .show(ui, |ui| {
-                        ui.label(RichText::new("Number").strong());
-                        ui.label(RichText::new("Effect").strong());
-                        ui.label(RichText::new("Effect Duration").strong());
-                        ui.label(RichText::new("Assigned Input").strong());
-                        ui.end_row();
-                        for c in 0..OVERLAY_CHANNELS {
-                            ui.label(format!("{}", c + 1));
-                            egui::ComboBox::from_id_salt(("ovfx", c))
-                                .selected_text(s.overlays[c].effect.name())
-                                .show_ui(ui, |ui| {
-                                    for e in OVERLAY_EFFECTS {
-                                        ui.selectable_value(&mut s.overlays[c].effect, e, e.name());
+                        ui.set_width(ui.available_width());
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new(badge_txt)
+                                    .strong()
+                                    .size(11.0)
+                                    .color(badge_col),
+                            );
+                            ui.label(RichText::new("·").color(TEXT_DIM));
+                            ui.label(
+                                RichText::new(format!(
+                                    "{assigned_count} / {OVERLAY_CHANNELS} assigned"
+                                ))
+                                .size(11.5)
+                                .color(TEXT),
+                            );
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    ui.label(
+                                        RichText::new(tr(
+                                            ui,
+                                            "Right-click an overlay button to send to Preview",
+                                        ))
+                                        .size(11.0)
+                                        .color(TEXT_DIM),
+                                    );
+                                },
+                            );
+                        });
+                    });
+                ui.add_space(10.0);
+
+                // Table card
+                egui::Frame::new()
+                    .fill(Color32::from_rgb(0x14, 0x18, 0x20))
+                    .stroke(Stroke::new(1.0_f32, Color32::from_rgb(0x28, 0x30, 0x3d)))
+                    .corner_radius(6.0)
+                    .inner_margin(egui::Margin::symmetric(0, 0))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.spacing_mut().item_spacing = Vec2::ZERO;
+
+                        // Header row
+                        let col_gap = 12.0_f32;
+                        let col_ch = 34.0_f32;
+                        let col_status = 56.0_f32;
+                        let col_effect = 140.0_f32;
+                        let col_dur = 88.0_f32;
+                        let col_action = 56.0_f32;
+                        let pad_x = 12.0_f32;
+                        let gaps_total = col_gap * 5.0;
+                        let col_input = (inner_w - pad_x * 2.0 - gaps_total - col_ch - col_status - col_effect - col_dur - col_action)
+                            .max(110.0);
+
+                        egui::Frame::new()
+                            .fill(Color32::from_rgb(0x1c, 0x22, 0x2d))
+                            .inner_margin(egui::Margin::symmetric(12, 8))
+                            .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = col_gap;
+                                    for (w, title) in [
+                                        (col_ch, tr(ui, "CH")),
+                                        (col_status, tr(ui, "Status")),
+                                        (col_effect, tr(ui, "Effect")),
+                                        (col_dur, tr(ui, "Duration")),
+                                        (col_input, tr(ui, "Assigned Input")),
+                                        (col_action, ""),
+                                    ] {
+                                        ui.allocate_ui_with_layout(
+                                            Vec2::new(w, 16.0),
+                                            egui::Layout::left_to_right(egui::Align::Center),
+                                            |ui| {
+                                                ui.set_min_width(w);
+                                                ui.set_max_width(w);
+                                                ui.label(
+                                                    RichText::new(title)
+                                                        .strong()
+                                                        .size(11.0)
+                                                        .color(TEXT_DIM),
+                                                );
+                                            },
+                                        );
                                     }
                                 });
-                            ui.add(
-                                egui::DragValue::new(&mut s.overlays[c].ms)
-                                    .range(1..=9999)
-                                    .speed(10.0)
-                                    .suffix(" ms"),
-                            );
-                            let name = s.overlays[c]
+                            });
+
+                        let mut clear_idx: Option<usize> = None;
+                        for c in 0..OVERLAY_CHANNELS {
+                            let row_bg = if c % 2 == 0 {
+                                Color32::from_rgb(0x14, 0x18, 0x20)
+                            } else {
+                                Color32::from_rgb(0x18, 0x1d, 0x26)
+                            };
+                            let is_live = s.overlays[c].on && !s.overlays[c].on_preview;
+                            let is_pvw = s.overlays[c].on && s.overlays[c].on_preview;
+                            let assigned_id = s.overlays[c]
                                 .assigned
-                                .and_then(|source| s.input(source.input))
-                                .map_or("—", |i| i.title.as_str());
-                            ui.label(name);
-                            ui.end_row();
+                                .map(|src| src.input)
+                                .or(s.overlays[c].input);
+                            let input_name = assigned_id
+                                .and_then(|id| s.input(id))
+                                .map(|i| i.title.clone());
+
+                            egui::Frame::new()
+                                .fill(row_bg)
+                                .inner_margin(egui::Margin::symmetric(12, 7))
+                                .show(ui, |ui| {
+                                    ui.set_width(ui.available_width());
+                                    ui.horizontal(|ui| {
+                                        ui.spacing_mut().item_spacing.x = col_gap;
+                                        // Channel pill
+                                        let ch_bg = if is_live {
+                                            ACTIVE_RED
+                                        } else if is_pvw {
+                                            Color32::from_rgb(0x10, 0xb9, 0x81)
+                                        } else {
+                                            Color32::from_rgb(0x2a, 0x33, 0x42)
+                                        };
+                                        ui.allocate_ui_with_layout(
+                                            Vec2::new(col_ch, 24.0),
+                                            egui::Layout::left_to_right(egui::Align::Center),
+                                            |ui| {
+                                                ui.set_min_width(col_ch);
+                                                ui.set_max_width(col_ch);
+                                                let (r, _) = ui.allocate_exact_size(
+                                                    Vec2::new(26.0, 22.0),
+                                                    Sense::hover(),
+                                                );
+                                                ui.painter().rect_filled(r, 4.0, ch_bg);
+                                                ui.painter().text(
+                                                    r.center(),
+                                                    egui::Align2::CENTER_CENTER,
+                                                    format!("{}", c + 1),
+                                                    egui::FontId::proportional(12.0),
+                                                    Color32::WHITE,
+                                                );
+                                            },
+                                        );
+
+                                        // Status badge
+                                        let (st_txt, st_col) = if is_live {
+                                            ("LIVE", ACTIVE_RED)
+                                        } else if is_pvw {
+                                            ("PVW", Color32::from_rgb(0x10, 0xb9, 0x81))
+                                        } else if input_name.is_some() {
+                                            ("Ready", Color32::from_rgb(0x60, 0xa5, 0xfa))
+                                        } else {
+                                            ("Empty", TEXT_DIM)
+                                        };
+                                        ui.allocate_ui_with_layout(
+                                            Vec2::new(col_status, 24.0),
+                                            egui::Layout::left_to_right(egui::Align::Center),
+                                            |ui| {
+                                                ui.set_min_width(col_status);
+                                                ui.set_max_width(col_status);
+                                                ui.label(
+                                                    RichText::new(tr(ui, st_txt))
+                                                        .strong()
+                                                        .size(11.0)
+                                                        .color(st_col),
+                                                );
+                                            },
+                                        );
+
+                                        // Effect dropdown
+                                        ui.allocate_ui_with_layout(
+                                            Vec2::new(col_effect, 24.0),
+                                            egui::Layout::left_to_right(egui::Align::Center),
+                                            |ui| {
+                                                ui.set_min_width(col_effect);
+                                                ui.set_max_width(col_effect);
+                                                egui::ComboBox::from_id_salt(("ovfx", c))
+                                                    .width(col_effect)
+                                                    .selected_text(s.overlays[c].effect.name())
+                                                    .show_ui(ui, |ui| {
+                                                        for e in OVERLAY_EFFECTS {
+                                                            ui.selectable_value(
+                                                                &mut s.overlays[c].effect,
+                                                                e,
+                                                                e.name(),
+                                                            );
+                                                        }
+                                                    });
+                                            },
+                                        );
+
+                                        // Duration DragValue
+                                        ui.allocate_ui_with_layout(
+                                            Vec2::new(col_dur, 24.0),
+                                            egui::Layout::left_to_right(egui::Align::Center),
+                                            |ui| {
+                                                ui.set_min_width(col_dur);
+                                                ui.set_max_width(col_dur);
+                                                ui.add_sized(
+                                                    [col_dur, 22.0],
+                                                    egui::DragValue::new(&mut s.overlays[c].ms)
+                                                        .range(1..=9999)
+                                                        .speed(10.0)
+                                                        .suffix(" ms"),
+                                                );
+                                            },
+                                        );
+
+                                        // Assigned Input label
+                                        ui.allocate_ui_with_layout(
+                                            Vec2::new(col_input, 24.0),
+                                            egui::Layout::left_to_right(egui::Align::Center),
+                                            |ui| {
+                                                ui.set_min_width(col_input);
+                                                ui.set_max_width(col_input);
+                                                let txt = input_name
+                                                    .as_deref()
+                                                    .unwrap_or("—");
+                                                let lbl = ui.add(
+                                                    egui::Label::new(
+                                                        RichText::new(txt).size(12.0).color(
+                                                            if input_name.is_some() {
+                                                                TEXT
+                                                            } else {
+                                                                TEXT_DIM
+                                                            },
+                                                        ),
+                                                    )
+                                                    .truncate(),
+                                                );
+                                                if let Some(full) = &input_name {
+                                                    lbl.on_hover_text(full);
+                                                }
+                                            },
+                                        );
+
+                                        // Clear action
+                                        ui.allocate_ui_with_layout(
+                                            Vec2::new(col_action, 24.0),
+                                            egui::Layout::right_to_left(egui::Align::Center),
+                                            |ui| {
+                                                ui.set_min_width(col_action);
+                                                ui.set_max_width(col_action);
+                                                let has_src = s.overlays[c].assigned.is_some()
+                                                    || s.overlays[c].on;
+                                                let btn = ui
+                                                    .add_enabled(
+                                                        has_src,
+                                                        egui::Button::new(
+                                                            RichText::new(tr(ui, "Clear"))
+                                                                .size(11.0),
+                                                        )
+                                                        .min_size(Vec2::new(52.0, 22.0)),
+                                                    )
+                                                    .on_hover_text(tr(
+                                                        ui,
+                                                        "Turn off and unassign this overlay channel",
+                                                    ));
+                                                if btn.clicked() {
+                                                    clear_idx = Some(c);
+                                                }
+                                            },
+                                        );
+                                    });
+                                });
+                            if c + 1 < OVERLAY_CHANNELS {
+                                let (sep, _) = ui.allocate_exact_size(
+                                    Vec2::new(ui.available_width(), 1.0),
+                                    Sense::hover(),
+                                );
+                                ui.painter().rect_filled(
+                                    sep,
+                                    0.0,
+                                    Color32::from_rgb(0x21, 0x28, 0x34),
+                                );
+                            }
+                        }
+
+                        if let Some(c) = clear_idx {
+                            s.overlays[c].on = false;
+                            s.overlays[c].level = 0.0;
+                            s.overlays[c].assigned = None;
+                            s.overlays[c].input = None;
+                            s.overlays[c].on_preview = false;
                         }
                     });
+
+                ui.add_space(10.0);
+                crate::ui_kit::footer_divider(ui);
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    if crate::ui_kit::secondary_btn(ui, tr(ui, "Reset All"))
+                        .on_hover_text(tr(
+                            ui,
+                            "Reset all overlay channels to Fade · 500 ms",
+                        ))
+                        .clicked()
+                    {
+                        reset_all = true;
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if crate::ui_kit::primary_btn(ui, tr(ui, "Done")).clicked() {
+                            close_clicked = true;
+                        }
+                    });
+                });
             });
-        if !open {
+
+        if reset_all {
+            s.push_undo("Reset Overlays");
+            for ov in &mut s.overlays {
+                ov.effect = Effect::Fade;
+                ov.ms = 500;
+            }
+        }
+        if !open || close_clicked {
             s.overlay_dialog = false;
         }
     }
+
+    if !s.add_dialog.open || s.add_dialog.kind != AddKind::AudioInput {
+        audio_check::stop_precheck(ctx);
+    }
+    categories::manage_categories_window(ctx, s);
+    livedata::livedata_window(ctx, s);
+    caption::caption_window(ctx, s);
 }
 
 // ---------------------------------------------------------------- widgets

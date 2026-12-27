@@ -46,9 +46,13 @@ cargo test --locked --release -- --skip desktop_capture_delivers_frames --skip f
 cargo check --locked --target aarch64-apple-darwin   # after: rustup target add aarch64-apple-darwin
 ```
 
-CI runs the first two on Windows and macOS, plus the FFmpeg tests on macOS. The two skipped tests
-need an interactive desktop or a physical camera (layer 3). A failing test on your machine is a useful
-report: include the full output and your `livemix --report`.
+CI runs the first two on Windows and macOS (with Linux x64 release packaging in `.github/workflows/release.yml`), plus the FFmpeg tests on macOS. Targeted module unit tests can be run directly:
+
+```powershell
+cargo test --locked -- caption:: livedata:: ui::theme:: vertical
+```
+
+The two skipped tests need an interactive desktop or a physical camera (layer 3). A failing test on your machine is a useful report: include the full output and your `livemix --report`.
 
 When you fix a bug, add the test that would have caught it, using synthetic data. Keep proprietary
 media, templates and logs out of the repository.
@@ -65,6 +69,7 @@ cargo test --release <filter> -- --ignored    # run the ones whose path contains
 
 | Filter | Needs | What it checks |
 | --- | --- | --- |
+| `caption::`, `livedata::`, `ui::theme::` | None (unit tests) | Live Caption pipeline, Live Data bindings, theme defaults and serde compatibility |
 | `ffmpeg_media::` , `audio::` | FFmpeg and FFprobe | Decoding, probing, audio round trips |
 | `ffmpeg_media::` (D3D11VA test) | A D3D11VA hardware decoder | Hardware decode path on Windows |
 | `media::` | A hardware D3D11 adapter or encoder | GPU upload and hardware encode |

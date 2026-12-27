@@ -14,28 +14,120 @@ pub(crate) fn top_bar(ctx: &egui::Context, s: &mut Switcher) {
                 ui.spacing_mut().item_spacing.x = 3.0;
                 ui.label(RichText::new(tr(ui, "Preset")).strong().color(Color32::WHITE));
                 ui.add_space(4.0);
-                if bar_btn(ui, "New", s.new_step != NewStep::Idle).on_hover_text(tr(ui, "Start a new blank preset with a video format you choose")).clicked() {
+                use crate::ui::icons::{bar_icon_btn, Icon};
+                if bar_icon_btn(ui, Icon::FileNew, "New", s.new_step != NewStep::Idle).on_hover_text(tr(ui, "Start a new blank preset with a video format you choose")).clicked() {
                     s.press_new();
                 }
-                if bar_btn(ui, "Open", false).on_hover_text(tr(ui, "Choose a project preset")).clicked() {
+                if bar_icon_btn(ui, Icon::Folder, "Open", false).on_hover_text(tr(ui, "Choose a project preset")).clicked() {
                     if s.outputs_busy() {
                         s.notice(STOP_OUTPUTS_MSG);
                     } else {
                         s.browse_req = Some(media::PickKind::PresetOpen);
                     }
                 }
-                if bar_btn(ui, "Save", false).on_hover_text(tr(ui, "Save changes to currently open Preset file (Ctrl+S)")).clicked() {
+                if bar_icon_btn(ui, Icon::Save, "Save", false).on_hover_text(tr(ui, "Save changes to currently open Preset file (Ctrl+S)")).clicked() {
                     s.save_preset();
                 }
-                if bar_btn(ui, "Save As", false).on_hover_text(tr(ui, "Save to a new Preset file")).clicked() {
+                if bar_icon_btn(ui, Icon::Save, "Save As", false).on_hover_text(tr(ui, "Save to a new Preset file")).clicked() {
                     s.browse_req = Some(media::PickKind::PresetSave);
                 }
-                if bar_btn(ui, "Last", false).on_hover_text(tr(ui, "Restore the last automatic project copy")).clicked() {
+                if bar_icon_btn(ui, Icon::History, "Last", false).on_hover_text(tr(ui, "Restore the last automatic project copy")).clicked() {
                     if s.outputs_busy() {
                         s.notice(STOP_OUTPUTS_MSG);
                     } else {
                         s.load_last_preset();
                     }
+                }
+                ui.menu_button(
+                    RichText::new(tr(ui, "Bundle")).size(12.0),
+                    |ui| {
+                        if ui.button(tr(ui, "Export Bundle (.zip)…")).clicked() {
+                            let safe = if s.preset_name.trim().is_empty() {
+                                "livemix-project".to_owned()
+                            } else {
+                                s.preset_name
+                                    .chars()
+                                    .map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+                                    .collect()
+                            };
+                            let dest = media::storage_folder().join(format!("{safe}.zip"));
+                            match crate::bundle::export_bundle(s, &dest) {
+                                Ok(report) if report.missing_files.is_empty() => s.notice(&format!(
+                                    "Bundle exported: {} ({} assets)",
+                                    report.path, report.asset_count
+                                )),
+                                Ok(report) => s.notice(&format!(
+                                    "Bundle exported: {} ({} assets, {} missing)",
+                                    report.path,
+                                    report.asset_count,
+                                    report.missing_files.len()
+                                )),
+                                Err(e) => s.alert(&format!("Bundle export failed: {e}")),
+                            }
+                            ui.close_menu();
+                        }
+                        if ui.button(tr(ui, "Import Latest Bundle (.zip)…")).clicked() {
+                            if s.outputs_busy() {
+                                s.notice(STOP_OUTPUTS_MSG);
+                            } else {
+                                let dir = media::storage_folder();
+                                let latest = std::fs::read_dir(&dir)
+                                    .ok()
+                                    .into_iter()
+                                    .flatten()
+                                    .flatten()
+                                    .map(|e| e.path())
+                                    .filter(|p| {
+                                        p.extension()
+                                            .and_then(|e| e.to_str())
+                                            .is_some_and(|e| e.eq_ignore_ascii_case("zip"))
+                                    })
+                                    .max_by_key(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok());
+                                if let Some(zip_path) = latest {
+                                    let out_dir = crate::bundle::default_import_dir(&zip_path);
+                                    match crate::bundle::import_bundle(s, &zip_path, &out_dir) {
+                                        Ok(report) => s.notice(&format!(
+                                            "Bundle imported ({} assets)",
+                                            report.asset_count
+                                        )),
+                                        Err(e) => s.alert(&format!("Bundle import failed: {e}")),
+                                    }
+                                } else {
+                                    s.notice(&format!(
+                                        "No .zip bundle found in {}",
+                                        dir.display()
+                                    ));
+                                }
+                            }
+                            ui.close_menu();
+                        }
+                    },
+                );
+                let can_undo = s.history.can_undo();
+                let undo_tip = s
+                    .history
+                    .undo_label()
+                    .map_or_else(|| "Undo (Ctrl+Z)".to_owned(), |l| format!("Undo: {l} (Ctrl+Z)"));
+                if ui
+                    .add_enabled_ui(can_undo, |ui| bar_icon_btn(ui, Icon::Undo, "", false))
+                    .inner
+                    .on_hover_text(undo_tip)
+                    .clicked()
+                {
+                    s.undo_last();
+                }
+                let can_redo = s.history.can_redo();
+                let redo_tip = s
+                    .history
+                    .redo_label()
+                    .map_or_else(|| "Redo (Ctrl+Y)".to_owned(), |l| format!("Redo: {l} (Ctrl+Y)"));
+                if ui
+                    .add_enabled_ui(can_redo, |ui| bar_icon_btn(ui, Icon::Redo, "", false))
+                    .inner
+                    .on_hover_text(redo_tip)
+                    .clicked()
+                {
+                    s.redo_last();
                 }
                 let screen_w = ctx.screen_rect().width();
                 let cur = ui.cursor().min.x;
@@ -46,7 +138,7 @@ pub(crate) fn top_bar(ctx: &egui::Context, s: &mut Switcher) {
                 }
                 for slot in 0..2 {
                     let label = if slot == 0 { "Fullscreen" } else { "Fullscreen 2" };
-                    if bar_btn(ui, label, s.fullscreen[slot]).on_hover_text(src_name(s, s.cfg.fs_source[slot])).clicked() {
+                    if bar_icon_btn(ui, Icon::Maximize, label, s.fullscreen[slot]).on_hover_text(src_name(s, s.cfg.fs_source[slot])).clicked() {
                         toggle_fullscreen(s, slot);
                     }
                 }
@@ -65,24 +157,83 @@ pub(crate) fn top_bar(ctx: &egui::Context, s: &mut Switcher) {
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 3.0;
-                    if bar_btn(ui, "?", false).on_hover_text(
+                    if bar_icon_btn(ui, Icon::Help, "", false).on_hover_text(
                         "Shortcuts (Default Keyboard): Q–P = input 1–10 to Preview · A–L = Cut input 1–9 · Z–M = Fade input 1–7 · . = Fade Preview 0.5 s · 0 = Cut Preview · 1–4 = Fade Preview 1–4 s · PgUp/PgDn or [ ] = previous/next input · Ctrl+S = save",
                     ).clicked() {
                         s.notice("Q–P Preview · A–L Cut · Z–M Fade · . Fade Preview · 0 Cut Preview · 1–4 Fade 1–4 s · PgUp/PgDn previous/next");
                     }
-                    if bar_btn(ui, "Settings", s.settings_open).clicked() {
+                    if bar_icon_btn(ui, Icon::Gear, "Settings", s.settings_open).clicked() {
                         s.settings_open = !s.settings_open;
                     }
-                    if bar_btn(ui, "Camera Match", s.cam_match.open).on_hover_text(tr(ui, "Compare two cameras and match their picture")).clicked() {
+                    if bar_icon_btn(ui, Icon::Palette, "Camera Match", s.cam_match.open).on_hover_text(tr(ui, "Compare two cameras and match their picture")).clicked() {
                         s.cam_match.open = !s.cam_match.open;
                         s.cam_match.reset_measurements();
                     }
-                    if bar_btn(ui, "Pause Inputs", false).on_hover_text(tr(ui, "Pause all currently playing video inputs")).clicked() {
+                    if bar_icon_btn(ui, Icon::Title, "Title Editor", crate::gt::editor::is_open(ui.ctx()))
+                        .on_hover_text(tr(ui, "Create or edit JSON title templates"))
+                        .clicked()
+                    {
+                        crate::gt::editor::toggle(ui.ctx());
+                    }
+                    let ld_label = if s.livedata.timer.running {
+                        format!("{} {}", tr(ui, "Timer"), s.livedata.timer.formatted())
+                    } else {
+                        tr(ui, "Live Data").to_owned()
+                    };
+                    if bar_icon_btn(ui, Icon::Clock, &ld_label, s.livedata.dialog_open || s.livedata.timer.running)
+                        .on_hover_text(tr(ui, "Event Countdown Timer, Scoreboard & JSON/CSV Live Data"))
+                        .clicked()
+                    {
+                        s.livedata.dialog_open = !s.livedata.dialog_open;
+                    }
+                    let cap_label = if s.caption.cfg.enabled {
+                        if s.caption.paused {
+                            tr(ui, "Caption (Paused)").to_owned()
+                        } else {
+                            tr(ui, "Caption LIVE").to_owned()
+                        }
+                    } else {
+                        tr(ui, "Caption").to_owned()
+                    };
+                    if bar_icon_btn(ui, Icon::Caption, &cap_label, s.caption.dialog_open || (s.caption.cfg.enabled && !s.caption.paused))
+                        .on_hover_text(tr(ui, "Live Caption overlay, safe zones, manual override & SRT/VTT export"))
+                        .clicked()
+                    {
+                        s.caption.dialog_open = !s.caption.dialog_open;
+                    }
+                    let playing_videos = s
+                        .inputs
+                        .iter()
+                        .filter(|i| {
+                            i.playing
+                                && i.kind.playable()
+                                && !matches!(i.kind, Kind::AudioFile { .. })
+                        })
+                        .count();
+                    let can_pause = playing_videos > 0 || s.playlist.is_some();
+                    let pause_label = if playing_videos > 0 {
+                        format!("{} ({playing_videos})", tr(ui, "Pause Inputs"))
+                    } else {
+                        tr(ui, "Pause Inputs").to_owned()
+                    };
+                    let pause_tip = if can_pause {
+                        tr(ui, "Pause all currently playing video inputs, PlayList, and Replay")
+                    } else {
+                        tr(ui, "No video inputs currently playing")
+                    };
+                    if ui
+                        .add_enabled_ui(can_pause, |ui| bar_btn(ui, &pause_label, can_pause))
+                        .inner
+                        .on_hover_text(pause_tip)
+                        .clicked()
+                    {
+                        let had_playlist = s.playlist.is_some();
                         let paused = s.pause_video_inputs();
-                        let message = match paused {
-                            0 => tr(ui, "Pause sent to video inputs and Replay").to_owned(),
-                            1 => tr(ui, "1 video input paused").to_owned(),
-                            count => format!("{count} {}", tr(ui, "video inputs paused")),
+                        let message = match (paused, had_playlist) {
+                            (0, true) => tr(ui, "PlayList stopped and pause sent to Replay").to_owned(),
+                            (0, false) => tr(ui, "Pause sent to video inputs and Replay").to_owned(),
+                            (1, _) => tr(ui, "1 video input paused").to_owned(),
+                            (count, _) => format!("{count} {}", tr(ui, "video inputs paused")),
                         };
                         s.notice(&message);
                     }
@@ -1172,6 +1323,9 @@ pub(crate) fn center_column(ui: &mut egui::Ui, s: &mut Switcher, w: f32, h: f32)
                 s.ftb_on = !s.ftb_on;
             }
             if s.cfg.show_overlays {
+                let btn_w = ((bw - 6.0) / 4.0).floor().max(18.0);
+                let btn_h = 22.0_f32;
+                let cr = ui.style().visuals.widgets.inactive.corner_radius;
                 for row in (0..OVERLAY_CHANNELS).step_by(4) {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 2.0;
@@ -1179,6 +1333,7 @@ pub(crate) fn center_column(ui: &mut egui::Ui, s: &mut Switcher, w: f32, h: f32)
                         for c in row..row + 4 {
                             let ch = &s.overlays[c];
                             let on = ch.on;
+                            let assigned = ch.assigned.is_some();
                             let tip = if on {
                                 let name = ch
                                     .input
@@ -1197,17 +1352,40 @@ pub(crate) fn center_column(ui: &mut egui::Ui, s: &mut Switcher, w: f32, h: f32)
                             } else {
                                 format!("Overlay {}: assign a source on an input box first", c + 1)
                             };
-                            let label = RichText::new((c + 1).to_string()).strong().color(if on {
-                                Color32::BLACK
+                            let (r, resp) =
+                                ui.allocate_exact_size(Vec2::new(btn_w, btn_h), Sense::click());
+                            let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+                            let fill = if on {
+                                CYAN
+                            } else if resp.hovered() {
+                                BTN.gamma_multiply(1.25)
                             } else {
-                                TEXT
-                            });
-                            let button = egui::Button::new(label).fill(if on { CYAN } else { BTN });
-                            if ui
-                                .add_sized([(bw - 6.0) / 4.0, 20.0], button)
-                                .on_hover_text(tip)
-                                .clicked()
-                            {
+                                BTN
+                            };
+                            ui.painter().rect_filled(r, cr, fill);
+                            if assigned && !on {
+                                ui.painter().rect_stroke(
+                                    r,
+                                    cr,
+                                    Stroke::new(1.0_f32, CYAN.gamma_multiply(0.8)),
+                                    egui::StrokeKind::Inside,
+                                );
+                            } else if resp.hovered() {
+                                ui.painter().rect_stroke(
+                                    r,
+                                    cr,
+                                    Stroke::new(1.0_f32, Color32::from_white_alpha(110)),
+                                    egui::StrokeKind::Inside,
+                                );
+                            }
+                            ui.painter().text(
+                                r.center(),
+                                egui::Align2::CENTER_CENTER,
+                                (c + 1).to_string(),
+                                egui::FontId::proportional(12.0),
+                                if on { Color32::BLACK } else { TEXT },
+                            );
+                            if resp.on_hover_text(tip).clicked() {
                                 s.toggle_overlay_channel(c);
                             }
                         }
@@ -1383,17 +1561,44 @@ pub(crate) fn draw_vertical_canvas(
             }
         }
     }
-    for ov in vl.overlays.iter().rev() {
+    for (oi, ov) in vl.overlays.iter().enumerate().rev() {
         if ov.opacity > 0.0 {
             if let Some(inp) = ov.input.and_then(|id| s.input(id)) {
                 let ov_rect = egui::Rect::from_min_size(
                     rect.min + Vec2::new(ov.x * rect.width(), ov.y * rect.height()),
                     Vec2::new(ov.w * rect.width(), ov.h * rect.height()),
                 );
-                draw_source(painter, ov_rect, inp, ov.opacity, t, &s.inputs);
+                let rot_steps = ov.rotate % 4;
+                if rot_steps == 0 {
+                    draw_source(painter, ov_rect, inp, ov.opacity, t, &s.inputs);
+                } else {
+                    let tmp_layer = egui::LayerId::new(
+                        egui::Order::Background,
+                        egui::Id::new(("vertical-ov-rotate-tmp", oi)),
+                    );
+                    let tmp_painter = egui::Painter::new(painter.ctx().clone(), tmp_layer, ov_rect);
+                    draw_source(&tmp_painter, ov_rect, inp, ov.opacity, t, &s.inputs);
+                    let shapes = painter.ctx().graphics_mut(|g| {
+                        std::mem::take(g.entry(tmp_layer))
+                            .all_entries()
+                            .cloned()
+                            .collect()
+                    });
+                    let rot = egui::emath::Rot2::from_angle(
+                        f32::from(rot_steps) * std::f32::consts::FRAC_PI_2,
+                    );
+                    let origin = ov_rect.center();
+                    for clipped in painter.ctx().tessellate(shapes, 1.0) {
+                        if let egui::epaint::Primitive::Mesh(mut mesh) = clipped.primitive {
+                            mesh.rotate(rot, origin);
+                            painter.add(egui::Shape::mesh(mesh));
+                        }
+                    }
+                }
             }
         }
     }
+    draw_caption_overlay(painter, rect, &s.caption, true);
 }
 
 pub(crate) fn draw_overlay_channels(
@@ -1451,6 +1656,7 @@ pub(crate) fn draw_output_opts(
     });
     if overlays && allows_overlays(s, s.output) && transition_allows_overlays {
         draw_overlay_channels(painter, rect, s, t, false);
+        draw_caption_overlay(painter, rect, &s.caption, rect.height() > rect.width());
     }
     if let Some(tr) = &s.trans {
         if let Some(stinger) = &tr.stinger {
@@ -1839,16 +2045,17 @@ pub(crate) fn bottom_bar(ctx: &egui::Context, s: &mut Switcher, t: f64) {
         .frame(egui::Frame::new().fill(ctx.style().visuals.window_fill()).inner_margin(egui::Margin::symmetric(2, 4)))
         .show(ctx, |ui| {
             ui.horizontal_centered(|ui| {
+                use crate::ui::icons::{big_icon_btn, Icon};
                 ui.spacing_mut().item_spacing.x = 3.0;
-                if big_btn(ui, "Add Input", false, None).on_hover_text(tr(ui, "Add a new Input such as a Video, Camera or Image")).clicked() {
+                if big_icon_btn(ui, Icon::Plus, "Add Input", false, None).on_hover_text(tr(ui, "Add a new Input such as a Video, Camera or Image")).clicked() {
                     s.add_dialog.open = true;
                 }
-                ui.add_space(14.0);
+                ui.add_space(10.0);
                 let red = ACTIVE_RED;
                 if gear_btn(ui, s.rec_setup, "Configure Recording").clicked() {
                     s.rec_setup = !s.rec_setup;
                 }
-                if big_btn(ui, &timer_label(locale::text(ctx, "Record"), s.rec, t), s.rec.is_some(), Some(red)).on_hover_text(tr(ui, "Start or stop Recording")).clicked() {
+                if big_icon_btn(ui, Icon::Record, &timer_label(locale::text(ctx, "Record"), s.rec, t), s.rec.is_some(), Some(red)).on_hover_text(tr(ui, "Start or stop Recording")).clicked() {
                     // frmmain::zzo @0x1ab0c: start at once; stopping asks first (RecordingConfirm).
                     if s.rec.is_some() {
                         if s.cfg.recording_confirm {
@@ -1860,9 +2067,9 @@ pub(crate) fn bottom_bar(ctx: &egui::Context, s: &mut Switcher, t: f64) {
                         s.rec = Some(t);
                     }
                 }
-                ui.add_space(14.0);
+                ui.add_space(10.0);
                 external_menu(ui, s);
-                if big_btn(ui, "External", s.external[0].open || s.decklink_active[0] || s.vcam_active, Some(red)).on_hover_text(tr(ui, "Start or stop External Output 1 and Virtual Camera")).clicked() {
+                if big_icon_btn(ui, Icon::External, "External", s.external[0].open || s.decklink_active[0] || s.vcam_active, Some(red)).on_hover_text(tr(ui, "Start or stop External Output 1 and Virtual Camera")).clicked() {
                     s.toggle_external_route(0);
                 }
                 ui.add_space(14.0);
@@ -1912,7 +2119,7 @@ pub(crate) fn bottom_bar(ctx: &egui::Context, s: &mut Switcher, t: f64) {
                     Some((_, false)) => Some(amber),
                     _ => Some(red),
                 };
-                let stream_resp = big_btn(ui, &stream_label, btn_active, btn_color)
+                let stream_resp = big_icon_btn(ui, Icon::Stream, &stream_label, btn_active, btn_color)
                     .on_hover_text(if cd_step.is_some() {
                         tr(ui, "Click again to cancel").into()
                     } else if !status.is_empty() {
@@ -2005,7 +2212,7 @@ pub(crate) fn bottom_bar(ctx: &egui::Context, s: &mut Switcher, t: f64) {
                 if gear_btn(ui, s.mc_setup, "Configure recording of multiple camera inputs").clicked() {
                     s.mc_setup = !s.mc_setup;
                 }
-                if big_btn(ui, &timer_label("MultiCorder", s.multicorder, t), s.multicorder.is_some(), Some(red)).on_hover_text(tr(ui, "Start or Stop MultiCorder")).clicked() {
+                if big_icon_btn(ui, Icon::MultiCam, &timer_label("MultiCorder", s.multicorder, t), s.multicorder.is_some(), Some(red)).on_hover_text(tr(ui, "Start or Stop MultiCorder")).clicked() {
                     if s.multicorder.is_some() {
                         if s.cfg.recording_confirm {
                             s.confirm_stop = Some("MultiCorder");
@@ -2022,11 +2229,11 @@ pub(crate) fn bottom_bar(ctx: &egui::Context, s: &mut Switcher, t: f64) {
                         }
                     }
                 }
-                ui.add_space(14.0);
+                ui.add_space(10.0);
                 if gear_btn(ui, s.playlist_setup, "Configure a PlayList of Inputs").clicked() {
                     s.playlist_setup = !s.playlist_setup;
                 }
-                if big_btn(ui, "PlayList", s.playlist.is_some(), Some(HOVER)).on_hover_text(tr(ui, "Start or Stop a PlayList of Inputs")).clicked() {
+                if big_icon_btn(ui, Icon::Playlist, "PlayList", s.playlist.is_some(), Some(HOVER)).on_hover_text(tr(ui, "Start or Stop a PlayList of Inputs")).clicked() {
                     if s.playlist.is_some() {
                         s.playlist = None;
                     } else if s.inputs.iter().all(|i| s.playlist_off.contains(&i.id)) {
@@ -2038,17 +2245,17 @@ pub(crate) fn bottom_bar(ctx: &egui::Context, s: &mut Switcher, t: f64) {
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 3.0;
-                    if big_btn(ui, "Snapshot", false, None).on_hover_text(tr(ui, "Take image snapshot of Output (saved in Pictures\\LiveMix)")).clicked() {
+                    if big_icon_btn(ui, Icon::Camera, "Snapshot", false, None).on_hover_text(tr(ui, "Take image snapshot of Output (saved in Pictures\\LiveMix)")).clicked() {
                         s.snapshot_req = true;
                     }
-                    if big_btn(ui, "Replay", s.replay_arm, None).clicked() {
+                    if big_icon_btn(ui, Icon::Replay, "Replay", s.replay_arm, None).clicked() {
                         s.replay_open = true;
                         s.replay_setup_open = s.replay_session.is_empty();
                     }
-                    if big_btn(ui, "Audio Mixer", s.show_mixer, Some(Color32::from_rgb(0x00, 0x64, 0x00))).on_hover_text(tr(ui, "Show or hide audio mixer pane")).clicked() {
+                    if big_icon_btn(ui, Icon::Sliders, "Audio Mixer", s.show_mixer, Some(Color32::from_rgb(0x00, 0x64, 0x00))).on_hover_text(tr(ui, "Show or hide audio mixer pane")).clicked() {
                         s.show_mixer = !s.show_mixer;
                     }
-                    if big_btn(ui, "Overlay", s.overlay_dialog, None).on_hover_text(tr(ui, "Configure overlay settings")).clicked() {
+                    if big_icon_btn(ui, Icon::Layers, "Overlay", s.overlay_dialog, None).on_hover_text(tr(ui, "Configure overlay settings")).clicked() {
                         s.overlay_dialog = !s.overlay_dialog;
                     }
                 });
