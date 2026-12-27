@@ -1401,6 +1401,40 @@ pub(crate) fn dialogs(
                                                 }
                                             } else {
                                                 // Network tab: NDI & OMT sources with thumbnails
+                                                if crate::ndi::runtime_location().is_none() {
+                                                    egui::Frame::new()
+                                                        .fill(Color32::from_rgba_unmultiplied(245, 158, 11, 22))
+                                                        .stroke(egui::Stroke::new(
+                                                            1.0_f32,
+                                                            Color32::from_rgba_unmultiplied(245, 158, 11, 95),
+                                                        ))
+                                                        .corner_radius(6.0_f32)
+                                                        .inner_margin(egui::Margin::symmetric(10, 7))
+                                                        .show(ui, |ui| {
+                                                            ui.set_max_width(ui.available_width());
+                                                            ui.add(
+                                                                egui::Label::new(
+                                                                    RichText::new(tr(
+                                                                        ui,
+                                                                        "NDI Runtime is not installed. To receive NDI sources, download and install the free NDI Tools / Runtime, then restart LiveMix.",
+                                                                    ))
+                                                                    .size(11.5)
+                                                                    .color(Color32::from_rgb(252, 211, 77)),
+                                                                )
+                                                                .wrap(),
+                                                            );
+                                                            ui.add_space(2.0);
+                                                            ui.hyperlink_to(
+                                                                RichText::new(tr(
+                                                                    ui,
+                                                                    "Download NDI Tools / Runtime (ndi.video/tools)",
+                                                                ))
+                                                                .size(11.5),
+                                                                crate::ndi::NDI_DOWNLOAD_URL,
+                                                            );
+                                                        });
+                                                    ui.add_space(6.0);
+                                                }
                                                 let net_rows: Vec<(&str, &String)> = d
                                                     .ndi_sources
                                                     .iter()

@@ -917,7 +917,7 @@ th { background: var(--bg-deep); color: var(--muted); font-size: 11.5px; font-we
     <a class="brand" href="#top">
       <img src="./icon.png" alt="LiveMix Logo" width="30" height="30">
       <span>LiveMix</span>
-      <span class="ver-badge">v0.0.1-alpha.8</span>
+      <span class="ver-badge">v0.0.1-alpha.10</span>
     </a>
 
     <nav class="nav-links" aria-label="Primary navigation">
@@ -972,7 +972,7 @@ th { background: var(--bg-deep); color: var(--muted); font-size: 11.5px; font-we
           <div class="stage-tags">
             <span class="tag-pvw">PVW</span>
             <span class="tag-pgm">PGM</span>
-            <span id="stageLabel">Switching Desk &middot; LiveMix v0.0.1-alpha.8</span>
+            <span id="stageLabel">Switching Desk &middot; LiveMix v0.0.1-alpha.10</span>
           </div>
           <span id="stageSpec">Click monitor to inspect full size</span>
         </div>
@@ -980,7 +980,7 @@ th { background: var(--bg-deep); color: var(--muted); font-size: 11.5px; font-we
           <img id="stageImg" src="./screenshots/screen.png" alt="LiveMix Switching Desk">
         </div>
         <div class="stage-bar" role="tablist" aria-label="Hero monitor views">
-          <button class="stage-btn active" type="button" data-src="./screenshots/screen.png" data-label="Switching Desk · LiveMix v0.0.1-alpha.8" data-alt="LiveMix Switching Desk">
+          <button class="stage-btn active" type="button" data-src="./screenshots/screen.png" data-label="Switching Desk · LiveMix v0.0.1-alpha.10" data-alt="LiveMix Switching Desk">
             <span>Switching Desk</span><span class="idx">01</span>
           </button>
           <button class="stage-btn" type="button" data-src="./screenshots/live-caption.png" data-label="Live Caption · Browser Web Speech & Local Whisper AI" data-alt="Live Caption Dialog">
@@ -1325,7 +1325,7 @@ xattr -cr /Applications/LiveMix.app</code></pre>
                   <tr><td><strong>Virtual Camera DLL</strong></td><td><span class="badge-ok">Bundled</span></td><td><span class="badge-na">Win Only</span></td><td><code>livemix_vcam.dll</code> with optional UAC <code>regsvr32</code> during setup.</td></tr>
                   <tr><td><strong>Whisper CLI</strong></td><td><span class="badge-ok">Bundled</span></td><td><span class="badge-ok">Bundled</span></td><td>Placed under <code>dependencies/whisper/</code>. GGML models download on demand.</td></tr>
                   <tr><td><strong>Title Templates</strong></td><td><span class="badge-ok">Bundled</span></td><td><span class="badge-ok">Bundled</span></td><td>Stored under <code>titles/</code> beside the executable (plus built-in JSON templates).</td></tr>
-                  <tr><td><strong>NDI Runtime</strong></td><td><span class="badge-opt">Optional</span></td><td><span class="badge-opt">Optional</span></td><td>Install NDI Runtime or place <code>Processing.NDI.Lib.x64.dll</code> beside <code>livemix.exe</code>.</td></tr>
+                  <tr><td><strong>NDI Runtime</strong></td><td><span class="badge-opt">Optional</span></td><td><span class="badge-opt">Optional</span></td><td>Not bundled &mdash; download free <a href="https://ndi.video/tools/" target="_blank" rel="noopener">NDI Tools / Runtime (ndi.video/tools)</a> and restart LiveMix (or place <code>Processing.NDI.Lib.x64.dll</code> beside <code>livemix.exe</code>).</td></tr>
                   <tr><td><strong>OMT Runtime</strong></td><td><span class="badge-opt">Optional</span></td><td><span class="badge-opt">Optional</span></td><td>Place matching <code>libomt</code> &amp; <code>libvmx</code> libraries beside executable or set <code>LIVEMIX_OMT_DIR</code>.</td></tr>
                   <tr><td><strong>DeckLink SDI</strong></td><td><span class="badge-opt">Optional</span></td><td><span class="badge-opt">Optional</span></td><td>Requires Blackmagic Desktop Video driver installed on the host.</td></tr>
                   <tr><td><strong>Web Browser / Speech</strong></td><td><span class="badge-opt">Optional</span></td><td><span class="badge-opt">Optional</span></td><td>Uses installed Google Chrome or Microsoft Edge (no login required).</td></tr>
@@ -1466,7 +1466,7 @@ cargo test --locked --release -- --skip desktop_capture_delivers_frames --skip f
       <div class="timeline">
         <div class="tl-item">
           <div class="tl-top">
-            <span class="tl-ver">Unreleased — Current Development</span>
+            <span class="tl-ver">v0.0.1-alpha.10 — 2026-12-27</span>
             <span class="tl-tag">Latest</span>
           </div>
           <ul>

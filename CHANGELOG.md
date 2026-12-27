@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.0.1-alpha.10 — 2026-12-27
 
 - **Live Caption & Subtitles** (`app/src/caption/`, `app/src/ui/caption.rs`, `app/assets/web/caption.html`): non-blocking 16 kHz mono PCM audio tap with bounded ring buffer, direct system microphone/loopback capture (`audio.rs` `Buffer::drain_stereo`) and live Audio Signal VU meter, failover state machine, and `.srt`/`.vtt` export. Supports three engines:
   1. **Browser Web Speech** (Chrome / Edge) controlled either in the **background headless** directly inside LiveMix or via the standalone `/caption/` studio page (with automatic mic release to prevent Intel SST conflicts and exponential-backoff auto-reconnect).

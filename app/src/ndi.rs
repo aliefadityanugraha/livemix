@@ -128,6 +128,9 @@ fn loaded_path_cell() -> &'static OnceLock<Option<PathBuf>> {
     &PATH
 }
 
+/// Official download page for the free NDI Tools / Runtime installer.
+pub const NDI_DOWNLOAD_URL: &str = "https://ndi.video/tools/";
+
 /// Returns the path of the loaded NDI runtime library, if found/available on disk.
 pub fn runtime_location() -> Option<String> {
     if let Some(Some(p)) = loaded_path_cell().get() {
@@ -221,7 +224,7 @@ fn api() -> Result<&'static Api, String> {
     })
     .as_ref()
     .ok_or_else(|| {
-        "NDI runtime unavailable. Install the 64-bit NDI Runtime or NDI Tools (or place Processing.NDI.Lib.x64.dll beside LiveMix) and restart LiveMix."
+        "NDI runtime not found. Download and install the free NDI Tools / Runtime from https://ndi.video/tools/ (or place Processing.NDI.Lib.x64.dll beside LiveMix), then restart LiveMix."
             .into()
     })
 }
@@ -280,7 +283,7 @@ fn api() -> Result<&'static Api, String> {
     })
     .as_ref()
     .ok_or_else(|| {
-        "NDI runtime unavailable. Install the Mac runtime or set LIVEMIX_NDI_DIR.".into()
+        "NDI runtime not found. Download and install NDI Tools / Runtime from https://ndi.video/tools/ (or set LIVEMIX_NDI_DIR), then restart LiveMix.".into()
     })
 }
 

@@ -236,6 +236,26 @@ pub(crate) fn show(ui: &mut egui::Ui, s: &Switcher) {
                 TEXT_DIM
             },
         );
+        if ndi_path.is_none() {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 5.0;
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(tr(
+                            ui,
+                            "To use NDI, install NDI Tools / Runtime and restart LiveMix:",
+                        ))
+                        .size(11.0)
+                        .color(TEXT_DIM),
+                    )
+                    .wrap(),
+                );
+                ui.hyperlink_to(
+                    RichText::new("ndi.video/tools").size(11.0),
+                    crate::ndi::NDI_DOWNLOAD_URL,
+                );
+            });
+        }
         info_row(
             ui,
             "Live Caption (Local AI)",
@@ -287,6 +307,8 @@ pub(crate) fn show(ui: &mut egui::Ui, s: &Switcher) {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
             ui.hyperlink_to("ndi.video", "https://ndi.video/");
+            ui.label(RichText::new("·").color(TEXT_DIM));
+            ui.hyperlink_to("Download NDI Tools", crate::ndi::NDI_DOWNLOAD_URL);
             ui.label(RichText::new("·").color(TEXT_DIM));
             ui.hyperlink_to("NDI Legal / License", "https://ndi.video/legal/");
             ui.label(RichText::new("·").color(TEXT_DIM));
