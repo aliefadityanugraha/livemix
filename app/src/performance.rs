@@ -135,7 +135,7 @@ impl Monitor {
             unsafe { adapter_budget(renderer) }.unwrap_or(DEFAULT_TRANSFER_BUDGET);
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(not(windows))]
     pub fn set_adapter(&mut self, _renderer: &str) {}
 
     pub fn update(&mut self, now: Instant, transfer_bytes: impl FnOnce() -> u64) {
@@ -196,7 +196,7 @@ impl CpuTimes {
         }
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(not(windows))]
     fn read() -> Self {
         let process = unsafe {
             let mut usage: libc::rusage = std::mem::zeroed();

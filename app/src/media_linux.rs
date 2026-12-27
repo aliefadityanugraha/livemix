@@ -4,7 +4,7 @@ pub(crate) use crate::ffmpeg_media::publish;
 pub use crate::media_common::*;
 
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
@@ -101,8 +101,13 @@ fn capture_v4l2(shared: &Shared, dev_path: &str, mode: Option<CamMode>) {
             &format!("{}x{}", m.w, m.h),
         ]);
     }
-    cmd.args(["-i", dev_path]);
-    if !read_video(shared, cmd) && !shared.stop.load(Relaxed) {
+    cmd.args([
+        "-i",
+        dev_path,
+        "-vf",
+        "scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2",
+    ]);
+    if !crate::ffmpeg_media::read_video(shared, cmd) && !shared.stop.load(Relaxed) {
         shared.set_status("Could not open V4L2 camera. Check device permissions and FFmpeg.");
     }
 }
@@ -110,48 +115,19 @@ fn capture_v4l2(shared: &Shared, dev_path: &str, mode: Option<CamMode>) {
 fn capture_x11(shared: &Shared) {
     let display = std::env::var("DISPLAY").unwrap_or_else(|_| ":0.0".into());
     let mut cmd = crate::stream::command();
-    cmd.args(["-f", "x11grab", "-framerate", "30", "-i", &display]);
-    if !read_video(shared, cmd) && !shared.stop.load(Relaxed) {
-        shared.set_status("Could not capture desktop via X11. Check DISPLAY and FFmpeg.");
-    }
-}
-
-fn read_video(shared: &Shared, mut cmd: Command) -> bool {
-    let (w, h) = (1280usize, 720usize);
     cmd.args([
+        "-f",
+        "x11grab",
+        "-framerate",
+        "30",
+        "-i",
+        &display,
         "-vf",
         "scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2",
-        "-an",
-        "-pix_fmt",
-        "rgba",
-        "-f",
-        "rawvideo",
-        "-v",
-        "error",
-        "pipe:1",
-    ])
-    .stdout(Stdio::piped())
-    .stderr(Stdio::null());
-    let Ok(mut child) = cmd.spawn() else {
-        return false;
-    };
-    let Some(mut stdout) = child.stdout.take() else {
-        let _ = child.kill();
-        return false;
-    };
-    let mut frame_buf = vec![0u8; w * h * 4];
-    use std::io::Read;
-    let mut got_any = false;
-    while !shared.stop.load(Relaxed) {
-        if stdout.read_exact(&mut frame_buf).is_err() {
-            break;
-        }
-        got_any = true;
-        publish(shared, w, h, frame_buf.clone());
+    ]);
+    if !crate::ffmpeg_media::read_video(shared, cmd) && !shared.stop.load(Relaxed) {
+        shared.set_status("Could not capture desktop via X11. Check DISPLAY and FFmpeg.");
     }
-    let _ = child.kill();
-    let _ = child.wait();
-    got_any
 }
 
 pub(crate) fn record_thread(
@@ -181,7 +157,7 @@ pub fn browse(kind: PickKind) -> Receiver<Option<String>> {
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
         let is_folder = matches!(kind, PickKind::Folder);
-        let is_save = matches!(kind, PickKind::PresetSave);
+        let is_save = matches!(kind, PickKind::PresetSave | PickKind::SettingsSave);
         let out = if is_folder {
             Command::new("zenity")
                 .args(["--file-selection", "--directory"])

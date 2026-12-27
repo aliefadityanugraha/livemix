@@ -109,19 +109,31 @@ fn api() -> Result<&'static Api, String> {
     }).as_ref().ok_or_else(|| "OMT SDK unavailable. Set LIVEMIX_OMT_DIR to the directory containing libomt.dll and libvmx.dll.".into())
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(not(windows))]
 fn api() -> Result<&'static Api, String> {
     static API: OnceLock<Option<Api>> = OnceLock::new();
+    let (codec_name, lib_name) = if cfg!(target_os = "macos") {
+        ("libvmx.dylib", "libomt.dylib")
+    } else {
+        ("libvmx.so", "libomt.so")
+    };
     API.get_or_init(|| {
-        let dirs = [
+        let mut dirs: Vec<PathBuf> = [
             std::env::var_os("LIVEMIX_OMT_DIR").map(PathBuf::from),
             std::env::current_exe().ok().and_then(|p| p.parent().map(PathBuf::from)),
             std::env::var_os("HOME").map(PathBuf::from).map(|p| p.join("Library/Application Support/LiveMix/lib")),
-        ];
-        for dir in dirs.into_iter().flatten().filter(|path| path.is_absolute()) {
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        if !cfg!(target_os = "macos") {
+            dirs.push(PathBuf::from("/usr/local/lib"));
+            dirs.push(PathBuf::from("/usr/lib"));
+        }
+        for dir in dirs.into_iter().filter(|path| path.is_absolute()) {
             unsafe {
-                let Ok(codec) = libloading::Library::new(dir.join("libvmx.dylib")) else { continue };
-                if let Ok(library) = libloading::Library::new(dir.join("libomt.dylib")) {
+                let Ok(codec) = libloading::Library::new(dir.join(codec_name)) else { continue };
+                if let Ok(library) = libloading::Library::new(dir.join(lib_name)) {
                     if let Some(api) = Api::load(|name| library.get::<unsafe extern "C" fn()>(name).ok().map(|p| *p as *const ())) {
                         std::mem::forget(codec);
                         std::mem::forget(library);
@@ -131,7 +143,7 @@ fn api() -> Result<&'static Api, String> {
             }
         }
         None
-    }).as_ref().ok_or_else(|| "OMT SDK unavailable. Set LIVEMIX_OMT_DIR to the directory containing libomt.dylib and libvmx.dylib.".into())
+    }).as_ref().ok_or_else(|| format!("OMT SDK unavailable. Set LIVEMIX_OMT_DIR to the directory containing {lib_name} and {codec_name}."))
 }
 
 pub struct DirectRecording(Arc<AtomicBool>);

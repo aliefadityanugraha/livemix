@@ -295,6 +295,16 @@ fn executable() -> Option<PathBuf> {
             "/Applications/{name}.app/Contents/MacOS/{name}"
         )));
     }
+    #[cfg(target_os = "linux")]
+    for path in [
+        "/usr/bin/google-chrome",
+        "/usr/bin/google-chrome-stable",
+        "/usr/bin/chromium",
+        "/usr/bin/chromium-browser",
+        "/usr/bin/microsoft-edge",
+    ] {
+        paths.push(PathBuf::from(path));
+    }
     paths.into_iter().find(|path| path.is_file())
 }
 

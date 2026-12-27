@@ -11,6 +11,8 @@ use std::time::Duration;
 const GPU_DECODER: (&str, &str, &str) = ("d3d11va", "d3d11", "D3D11VA");
 #[cfg(target_os = "macos")]
 const GPU_DECODER: (&str, &str, &str) = ("videotoolbox", "videotoolbox_vld", "VideoToolbox");
+#[cfg(not(any(windows, target_os = "macos")))]
+const GPU_DECODER: (&str, &str, &str) = ("vaapi", "vaapi", "VAAPI");
 
 #[derive(Clone, Copy)]
 struct VideoMetadata {
@@ -135,7 +137,7 @@ fn deinterlacing_touches_only_flagged_frames() {
     assert_eq!(deinterlace_filter(9), None);
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(not(windows))]
 pub(crate) fn play(shared: &Shared, path: &str, deinterlace: u8) {
     play_configured(shared, path, deinterlace, false, None);
 }
@@ -313,7 +315,7 @@ struct ReadResult {
     completed: bool,
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(not(windows))]
 pub(crate) fn read_video(shared: &Shared, cmd: Command) -> bool {
     let mut shown = false;
     read_video_attempt(shared, cmd, false, |frame| {

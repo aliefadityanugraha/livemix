@@ -588,6 +588,12 @@ pub(crate) fn dialogs(
                                             .arg(&user_dir)
                                             .spawn();
                                     }
+                                    #[cfg(target_os = "linux")]
+                                    {
+                                        let _ = std::process::Command::new("xdg-open")
+                                            .arg(&user_dir)
+                                            .spawn();
+                                    }
                                 }
                             });
 

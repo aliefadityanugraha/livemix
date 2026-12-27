@@ -143,16 +143,12 @@ pub fn runtime_location() -> Option<String> {
             .find(|p| p.is_absolute() && p.is_file())
             .map(|p| p.display().to_string())
     }
-    #[cfg(target_os = "macos")]
+    #[cfg(not(windows))]
     {
         candidate_paths()
             .into_iter()
             .find(|p| p.is_absolute() && p.is_file())
             .map(|p| p.display().to_string())
-    }
-    #[cfg(not(any(windows, target_os = "macos")))]
-    {
-        None
     }
 }
 
@@ -256,7 +252,39 @@ fn candidate_paths() -> Vec<PathBuf> {
     paths
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(not(any(windows, target_os = "macos")))]
+fn candidate_paths() -> Vec<PathBuf> {
+    let names = ["libndi.so", "libndi.so.6", "libndi.so.5"];
+    let mut paths = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            for name in names {
+                paths.push(dir.join(name));
+            }
+        }
+    }
+    for var in [
+        "LIVEMIX_NDI_DIR",
+        "NDI_RUNTIME_DIR_V6",
+        "NDI_RUNTIME_DIR_V5",
+    ] {
+        if let Some(p) = std::env::var_os(var) {
+            let base = PathBuf::from(p);
+            for name in names {
+                paths.push(base.join(name));
+            }
+        }
+    }
+    for dir in ["/usr/local/lib", "/usr/lib", "/usr/lib/x86_64-linux-gnu"] {
+        let base = PathBuf::from(dir);
+        for name in names {
+            paths.push(base.join(name));
+        }
+    }
+    paths
+}
+
+#[cfg(not(windows))]
 fn api() -> Result<&'static Api, String> {
     static API: OnceLock<Option<Api>> = OnceLock::new();
     API.get_or_init(|| {
